@@ -1,0 +1,40 @@
+# One process and hostname; Amp workspace users have isolated accounts.
+app = "lox-quince"
+primary_region = "iad"
+kill_signal = "SIGTERM"
+kill_timeout = "60s"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PUBLIC_URL = "https://lox-quince.fly.dev"
+
+[processes]
+  app = "-database /data/reviews.db"
+
+[http_service]
+  processes = ["app"]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[http_service.checks]]
+  method = "GET"
+  path = "/healthz"
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "10s"
+
+[[mounts]]
+  source = "quince_data"
+  destination = "/data"
+
+[[vm]]
+  cpu_kind = "performance"
+  cpus = 1
+  memory = "2gb"
+
+# No replicas: one process owns the SQLite volume. Use fly deploy --ha=false.
