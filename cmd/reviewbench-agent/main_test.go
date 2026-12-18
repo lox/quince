@@ -1,0 +1,174 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"ampcode.com/lox/quince/internal/reviews"
+)
+
+func TestReviewContinuation(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		calls int
+		ok    bool
+	}{
+		{"valid", 1, true},
+		{"repair", 2, true},
+		{"invalid twice", 2, false},
+		{"wrong continuation", 2, false},
+		{"truncated", 1, false},
+		{"malformed stream", 1, false},
+		{"wrong result", 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+			t.Setenv("SCENARIO", tc.name)
+			t.Setenv("CALLS", filepath.Join(dir, "calls"))
+			t.Setenv("AMP_API_KEY", "fixture")
+			t.Setenv("HTTPS_PROXY", "http://proxy.invalid:8080")
+			script := `#!/bin/sh
+set -eu
+id=T-00000000-0000-0000-0000-000000000123
+other=T-00000000-0000-0000-0000-000000000456
+case "$*" in
+  'threads export '*) echo '{"meta":{"threadAgent":{"pluginAgentModeKey":"reviewbot-v1"}}}'; exit;;
+  'threads archive '*)
+    while [ "$1" != --settings-file ]; do shift; done
+    grep -Fq '"amp.proxy":"http://proxy.invalid:8080"' "$2"
+    touch "$CALLS.archived"; exit;;
+esac
+echo "$*" >> "$CALLS"
+prompt=$(cat)
+answer='{"summary":"ok","findings":[]}'
+case "$*" in
+  "threads continue $id "*)
+    case "$prompt" in *'Do not review again.'*) ;; *) exit 1;; esac
+    if [ "$SCENARIO" = 'wrong continuation' ]; then id=$other; fi
+    if [ "$SCENARIO" = 'invalid twice' ]; then answer=bad; fi;;
+  *) case "$SCENARIO" in repair|'invalid twice'|'wrong continuation') answer=bad;; esac;;
+esac
+printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$id"
+if [ "$SCENARIO" = truncated ]; then exit 0; fi
+if [ "$SCENARIO" = 'malformed stream' ]; then echo broken; fi
+if [ "$SCENARIO" = 'wrong result' ]; then id=$other; fi
+printf '{"type":"result","session_id":"%s","result":"%s"}\n' "$id" "$(printf %s "$answer" | sed 's/"/\\"/g')"
+echo '{"type":"result","is_error":true,"error":"User cancelled"}'
+`
+			if err := os.WriteFile(filepath.Join(dir, "amp"), []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("RB_REPO", dir)
+			t.Setenv("RB_NWO", "org/repo")
+			t.Setenv("RB_PR_NUMBER", "1")
+			t.Setenv("RB_BASE", "base")
+			t.Setenv("RB_HEAD", "head")
+			t.Setenv("RB_OUT", filepath.Join(dir, "out"))
+			t.Setenv("RB_DIFF", filepath.Join(dir, "diff"))
+			if err := os.WriteFile(os.Getenv("RB_DIFF"), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			err := run()
+			if _, err := os.Stat(os.Getenv("CALLS") + ".archived"); err != nil {
+				t.Fatal("thread was not archived using the benchmark proxy")
+			}
+			calls, _ := os.ReadFile(os.Getenv("CALLS"))
+			_, stat := os.Stat(os.Getenv("RB_OUT"))
+			if (err == nil) != tc.ok || (stat == nil) != tc.ok || strings.Count(string(calls), "\n") != tc.calls {
+				t.Fatalf("run: %v, output: %v, calls: %s", err, stat, calls)
+			}
+		})
+	}
+}
+
+func TestSecondReviewer(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, scenario string
+		calls                int
+		files                []string
+	}{
+		{"v1 never escalates", "reviewbot-v1", "", 1, []string{"a.go:1", "a.go:2"}},
+		{"v2 adds non-overlapping findings", "reviewbot-v2", "", 2, []string{"a.go:1", "a.go:2", "a.go:3"}},
+		{"v2 keeps the first review when the second fails", "reviewbot-v2", "second fails", 2, []string{"a.go:1", "a.go:2"}},
+		{"v2 keeps the first review when the second stalls", "reviewbot-v2", "second stalls", 2, []string{"a.go:1", "a.go:2"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			limit := reviews.EscalationLimit
+			reviews.EscalationLimit = time.Second
+			t.Cleanup(func() { reviews.EscalationLimit = limit })
+			dir := t.TempDir()
+			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+			t.Setenv("SCENARIO", tc.scenario)
+			t.Setenv("CALLS", filepath.Join(dir, "calls"))
+			t.Setenv("AMP_API_KEY", "fixture")
+			t.Setenv("RB_CONFIG_MODE", tc.mode)
+			script := `#!/bin/sh
+set -eu
+first=T-00000000-0000-0000-0000-000000000001
+second=T-00000000-0000-0000-0000-000000000002
+case "$*" in
+  "threads export $first "*) echo '{"meta":{"threadAgent":{"pluginAgentModeKey":"reviewbot-v1"}}}'; exit;;
+  "threads export $second "*) echo '{"meta":{"threadAgent":{"pluginAgentModeKey":"reviewbot-v1-escalate"}}}'; exit;;
+  'threads archive '*) exit;;
+esac
+echo "$*" >> "$CALLS"
+cat >/dev/null
+h='{"severity":"high","title":"t","message":"m","suggestion":"s","path":"a.go","startLine":'
+case "$*" in
+  *'--mode reviewbot-v1-escalate'*)
+    if [ "$SCENARIO" = 'second fails' ]; then exit 1; fi
+    if [ "$SCENARIO" = 'second stalls' ]; then
+      # A plugin child holds stdout, but not stderr, after the CLI stops.
+      printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$second"
+      sleep 30 2>&- &
+      exec sleep 30 2>&-
+    fi
+    id=$second; answer="{\"summary\":\"two\",\"findings\":[${h}1},${h}3}]}";;
+  *) id=$first; answer="{\"summary\":\"one\",\"findings\":[${h}1},${h}2}]}";;
+esac
+printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$id"
+printf '{"type":"result","session_id":"%s","result":"%s"}\n' "$id" "$(printf %s "$answer" | sed 's/"/\\"/g')"
+`
+			if err := os.WriteFile(filepath.Join(dir, "amp"), []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("RB_REPO", dir)
+			t.Setenv("RB_NWO", "org/repo")
+			t.Setenv("RB_PR_NUMBER", "1")
+			t.Setenv("RB_BASE", "base")
+			t.Setenv("RB_HEAD", "head")
+			t.Setenv("RB_OUT", filepath.Join(dir, "out"))
+			t.Setenv("RB_DIFF", filepath.Join(dir, "diff"))
+			diff := "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -0,0 +1,3 @@\n+one\n+two\n+three\n"
+			if err := os.WriteFile(os.Getenv("RB_DIFF"), []byte(diff), 0600); err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			if err := run(); err != nil {
+				t.Fatal(err)
+			}
+			if elapsed := time.Since(start); elapsed > 10*time.Second {
+				t.Fatalf("run took %s", elapsed)
+			}
+			calls, _ := os.ReadFile(os.Getenv("CALLS"))
+			out, _ := os.ReadFile(os.Getenv("RB_OUT"))
+			var got struct{ Findings []finding }
+			if err := json.Unmarshal(out, &got); err != nil {
+				t.Fatal(err)
+			}
+			var files []string
+			for _, f := range got.Findings {
+				files = append(files, fmt.Sprintf("%s:%d", f.File, f.StartLine))
+			}
+			if strings.Count(string(calls), "\n") != tc.calls || strings.Join(files, ",") != strings.Join(tc.files, ",") {
+				t.Fatalf("calls: %s findings: %v", calls, files)
+			}
+		})
+	}
+}

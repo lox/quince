@@ -1,0 +1,330 @@
+# Reviews integration
+
+Quince runs one Go process with a separate encrypted SQLite ledger per Amp user. The owner approves repositories in the browser. Agents can only [read review state](#inspect-reviews-from-an-agent).
+
+## Ownership and execution authority
+
+Choose an individual Amp user to administer each integration. Their existing Amp
+login controls configuration, cancellation and manual reruns. An account
+can administer several Apps; other service users cannot see or operate them.
+There is no implicit organisation membership, shared admin role or delegation.
+
+Use **one public GitHub App**, with separate explicitly approved installations for
+`lox` and `sporevm`. Private Apps still work, but can only be installed on their
+owning account. Each integration stores one App ID, private key, webhook secret
+and webhook URL. Its installations select a named execution credential and contain
+repository/project rows. Enabling a row is the repository approval: there is no
+second allowlist, owner-wide approval or automatic enrolment.
+
+A webhook signature authenticates the App, not permission to spend credits.
+Intake additionally matches the approved installation, repository name and numeric
+repository ID before recording work. GitHub verifies new installation owner IDs
+and repository IDs on save; subsequent execution verifies the App/installation/
+owner again and uses a token restricted to that repository. Repository recreation
+or transfer does not inherit approval. Unknown installations and repositories are
+rejected without creating jobs. A pull request event from a configured
+installation's repository with no row is still rejected, but the repository is
+listed under **Awaiting approval** on the configure page; **Enable** saves an
+enabled row through the same verified save, and **Ignore** hides it until the
+repository is recreated with a new ID. All installations of an App use its one webhook
+URL; the account segment routes to an isolated service account, never grants access.
+
+Browser login is **not an execution credential**. The service discards the OAuth grant after sign-in.
+Use an [Amp service account](https://ampcode.com/docs/collaborate/workspaces#service-accounts)
+API key, authorised to launch orbs in the mapped projects. A workspace admin creates
+it under **Workspace Settings → Service Accounts → Generate an API Key**. This
+requires Enterprise, or Team with a payment method. Threads belong to the service
+account and usage is billed to its workspace. Connect its GitHub access separately
+so the orb can clone the mapped repositories; service App credentials never supply
+that access. Ensure the execution account loads the pinned review-mode plugin.
+
+Store the key once under a name such as `reviews-bot`; each installation explicitly
+selects it. Both installations can share one credential, or use separate service
+accounts for different trust/billing boundaries. Personal Amp API keys also work.
+The service does not prove the key's owner or introspect its scopes before launch.
+Keep **Members Can Drive Threads** off unless workspace members should be able to
+use the account's connected access. When enabled, new service-account orb threads
+are workspace-shared and multiplayer; do not assume the service's visibility
+setting overrides Amp workspace policy.
+
+All configuration and credentials have one source of truth: the encrypted
+`reviews/config/v1` record in the owner's database (payload version 2). App keys
+live on integrations; execution keys live in the account's named credential map,
+never duplicated per installation. Job snapshots contain settings, identity and
+execution-credential bindings and PR context, never keys. No reviews environment
+configuration or second management app exists. Blank secret fields retain values.
+Settings default at integration level, with optional repository overrides.
+Changes fence only affected queued/running jobs; a shared key change fences all
+jobs using that key. Committed revocation does not depend on the browser remaining
+connected. GitHub identity verification does not hold the execution mutex; a
+concurrent config save rejects the stale candidate rather than overwriting it.
+Pausing/removing already verified configuration needs no GitHub request.
+
+Removing an installation or repository retains history and cleanup access to its
+original named execution key. Drain cleanup before rotating that key: old jobs
+never borrow a replacement to archive threads or read usage. Saved execution
+credentials are retained even when no installation currently selects them.
+
+## Configure a review integration
+
+1. Install the GitHub App on selected repositories. Required repository permissions: **Checks: read/write**,
+   **Contents: read**, **Pull requests: read** (plus GitHub's mandatory metadata
+   read). Subscribe to **Pull request** and **Check run** events.
+2. In **Reviews**, choose **Add review integration**. The overview
+   shows existing integrations and review history; **Configure** opens an existing
+   integration. Store the App ID, PEM private key and webhook secret once. Add a
+   named Amp execution credential, then installation sections with their owner,
+   installation ID and chosen credential.
+3. Add `owner/repo` rows to the single **Repositories** list, typed or picked
+   with **Add from GitHub…**, which lists the repositories that saved, verified
+   installations can see (using a metadata-only installation token). Listing
+   approves nothing. The Amp `namespace/project` defaults to the same name. Each row belongs to the
+   installation whose owner matches its prefix, and a row with no matching
+   installation is rejected on save. Explicitly enable the desired rows; new rows
+   start disabled. The mapped project must contain that repository, grant the execution
+   account access and allow fetching the exact PR commits, including fork heads.
+   Each review confirms the project exists for the execution key before launching;
+   if it does not, the review fails with that message instead of pausing the account.
+4. Install [pinned-models.js](reviews/pinned-models.js) in the execution account's
+   **User or Workspace Plugins repository** (once, not additionally in each
+   project). Replace the legacy all-purpose plugin with this production-only
+   version: it removes the evaluation judge and message-triggered shell setup hook.
+   Keep evaluation tooling separate from production execution accounts. It registers
+   `reviewbot-v1` with main model `openai/gpt-6.2-sol`, medium reasoning and the same
+   Oracle model at high reasoning, and `reviewbot-v1-escalate` with
+   `deepseek/deepseek-v4.1-flash` at high reasoning (see
+   [Escalation](#escalation)). Plugin provisioning is a separate operator step;
+   this feature never changes global plugins, so deploying a model change here does
+   nothing until the updated file is reinstalled in that repository.
+5. Copy the account/App-specific webhook URL displayed after saving into the App
+   settings. A signed ping verifies delivery even while paused, but does not
+   authorise repositories. Select default severity threshold, private/workspace
+   visibility and a 5–120 minute timeout, then enable the integration. Repository
+   rows may override these defaults.
+
+Enabling also scans **all approved, mapped repositories**, not only repositories
+already seen in webhooks. Review project setup runs before the prompt: keep setup,
+plugins and project secrets trusted and minimal. The prompt's instruction to treat
+PR content as data is not a sandbox against malicious repository code. GitHub App
+keys/tokens are never passed to the CLI or review orb. Amp/project access comes
+from the execution account and project, not a GitHub credential injected by the
+service.
+
+Reviews leave full test suites, builds and repository-wide checks to CI: the
+prompt allows only the narrowest test that settles a specific suspected defect.
+
+### Escalation
+
+When the first review has two or more high or critical findings on changed lines,
+the service runs a second, independent review in `reviewbot-v1-escalate` with the
+same prompt, within the same job timeout. It adds the second reviewer's findings
+that do not overlap any first finding's lines in the same file, up to 20 findings,
+and notes the addition in the summary. A failed or unparseable second review
+publishes the first review unchanged. The second reviewer stops after 7 minutes
+even when the job timeout allows more. Three minutes of the job timeout are kept
+back for stopping the second reviewer, the final GitHub check and publication, and
+escalation is skipped unless at least two minutes beyond that remain; in practice a
+5-minute timeout never escalates. The check links the first reviewer's thread.
+
+On diffs with at least 1,000 added or modified lines the second reviewer starts
+alongside the first, because those PRs almost always escalate, provided a spare
+host execution slot is free and, on a re-review, the previous review would itself
+have escalated; otherwise it runs after the first review as usual. If
+the first review then does not escalate, the second run is stopped and its thread
+archived.
+
+The first review is saved before escalation. If the service shuts down or the job
+times out during the second review or the final GitHub check, the job is left
+unknown rather than cancelled (an owner cancellation, revoked configuration or
+superseded PR still cancels it without findings); recovery archives any running thread and, once Amp shows every thread
+stopped, re-checks authorization and the PR and publishes the first review alone,
+or closes the check as cancelled if the PR has moved on. Review history shows each
+escalation's outcome: findings added, stopped as unneeded, or failed with its
+error. The second model usually bills Amp credits, about $0.11 per escalated
+review in ReviewBench runs.
+
+When either reviewer finishes with an answer that is not valid review JSON, the
+service asks the same thread once to resend only the JSON before treating the
+review as failed.
+
+The Docker image includes a pinned native Amp CLI; Node is only a build tool, not
+a review service runtime. For non-container deployment install the version pinned
+in `Dockerfile` on the service PATH. The Go executor uses the official CLI's
+`--execute --stream-json --orb-execute` protocol, as the old Amp SDK did. Each call
+has an isolated temporary HOME and a minimal environment. It rejects a stream
+whose mode is not the one requested (`reviewbot-v1` or `reviewbot-v1-escalate`); this verifies the mode key, **not cryptographic
+attestation of its model definition**. Keep the execution account's plugin under
+operator control.
+
+Size the host for the native CLI and its plugin subprocesses as well as the Go
+service, even though review inference runs in remote orbs. The deployment baseline
+is 1 GB. One review's CLI processes measured about 213 MiB
+(about 255 MiB at their peaks) and the service with its sidecars about 80 MiB, so
+the 1 GB host runs three at once, about 850 MiB at peak: three host slots. Raise
+the slot count only with the host's memory.
+
+## Lifecycle and operational limits
+
+The history list shows each PR's title, frozen head, outcome, findings by severity,
+elapsed time and Amp credits without expanding the row. A completed review with
+blocking findings is distinct from a failed review execution. Elapsed time includes
+queue time and all attempts, and the queued part is shown separately for reviews
+recorded since start times were stored; running values update on refresh. Each
+attempt also shows the tokens and turns its CLI stream reported, available as soon
+as the attempt ends; this has no cost and never replaces Amp's usage. Costs sum recorded
+usage across attempts, marking incomplete totals as partial rather than treating
+missing usage as zero. The separate provider estimate is not an additional charge.
+
+The 30-day overview includes all reviews created today (so far) and the preceding
+29 UTC days, not just the latest 100 history rows. Daily charts show reviews by
+outcome, the average time waiting in the queue and reviewing, recorded costs on a
+shared USD scale for Amp credits and provider estimates, and how long unknown
+outcomes paused the queue. Wait times count reviews with a stored start time and
+still-queued reviews, which count their wait so far; review time counts only
+reviews that started, from their latest claim until they ended or became unknown.
+Each review records when its unknown outcome began and ended, so pauses before
+this record existed are not shown. Overlapping unknown reviews count as one pause,
+split across the UTC days it covers. A review created before the window counts
+toward pauses only while it is still unknown.
+All attempts are attributed to the review's creation day, including retries and
+later usage collection; this is not a billing-date ledger. Totals show usage
+coverage and mark missing attempts as partial. Expand the daily breakdown for
+exact values; a dash means no reported usage, not zero. Refresh to update.
+
+- Signed `opened`, `reopened`, `synchronize` and `ready_for_review` events enqueue
+  non-draft PRs. `closed` and `converted_to_draft` are accepted; the live GitHub
+  state check cancels closed/draft work, so delayed events cannot cancel a reopened
+  PR. Other actions do not launch reviews. Delivery IDs deduplicate; an active or unknown head cannot
+  be enqueued again. GitHub's **Re-run** on the Amp Review check and **Re-run all
+  checks** (a `check_suite` rerequest) both rerun the head's latest review; the
+  suite's own checks name its PRs, so fork PRs rerun too.
+  Explicit reruns use stored base/head SHAs and PR text, while
+  reauthorising against current mappings/settings. Superseded heads do not execute.
+- A new head on a PR that already has a successful review is an incremental
+  re-review: the job freezes that review's head and published findings, and the
+  prompt asks for an in-depth review of the changes since, a re-check of each
+  earlier finding and the complete set of findings for the PR. A force-push or
+  rebase that drops the earlier head falls back to a full review. Explicit reruns
+  always review the whole PR.
+- Persist and atomically claim before dispatch. Two active reviews per service
+  account, oldest queued first, and never two for one pull request: a newer head
+  waits until its running review notices it is superseded and stops. Three host
+  slots with FIFO waiters leave one for another account or an early second
+  reviewer. At most 100 queued/running jobs and ten Apps per account. Each App
+  supports twenty installations, each with at most one hundred repository rows;
+  an account stores at most twenty execution keys. Apps and installations in one
+  account share its two active reviews. No replicas: the
+  service's existing process/volume lock remains required.
+- Live PR state is checked before launch, every ten seconds during execution and
+  before publication. Exact base/head comparisons select changed right-side lines.
+  As in the source service, advancing the base does not invalidate a frozen review
+  or trigger another paid review of the same head. A new head supersedes it.
+  Missing patches cannot produce annotations; comparisons at GitHub's 300-file
+  limit fail explicitly. Validated JSON permits at most 20 findings; unanchored
+  findings are omitted before calculating the conclusion. A blocking severity
+  yields `failure`, advisory findings `neutral`, none `success`. If findings are
+  omitted, the free-form summary is replaced with an omission notice, matching
+  the source check publisher so discarded claims do not remain in the summary.
+  If the publication checkpoint fails, closing the check sends only a failure or
+  cancellation message, never the findings; any computed result stays in history.
+- Safe GitHub reads retry at most three times. Check creation/publication never
+  automatically replays an ambiguous write. Definite HTTP rejections (such as
+  401/403/422) fail the job without pausing the account; timeouts, transport errors
+  and server errors remain ambiguous. Only an explicit terminal transient
+  Amp result can continue the known thread, at most twice within the job timeout.
+  Malformed/truncated streams or uncertain launches remain `unknown`. Cancellation
+  signals the CLI; if remote cancellation cannot be confirmed, the outcome also
+  remains unknown, marked stopped: recovery archives its threads and closes the
+  check as cancelled without publishing any late answer. A job timeout is handled
+  the same way, except that a saved first review can still publish alone. Any unknown outcome pauses new executions for that account,
+  without occupying a host execution slot; other accounts keep running. Inspect
+  GitHub and stop the external execution before acknowledging a rerun, or choose
+  **Resolve without re-running** (also available when paused). Resolve records the
+  owner's acknowledgement; it does not stop a remote orb or repair a GitHub check.
+  GitHub reruns cannot acknowledge unknown outcomes. To close a check left open,
+  use **Close GitHub check** on the failed or cancelled review: it reads the check
+  and, only if GitHub still shows it in progress, closes it as cancelled without
+  findings.
+- To merge despite blocking findings, use **Accept findings** on that review with
+  a short reason. It works only while the PR is still at the reviewed head: it
+  turns the check `neutral`, which passes a required check, and its title and
+  summary name who accepted the findings and why. The findings stay annotated on
+  their lines. A new commit gets a normal review, which must be accepted again if
+  it still blocks, and a rerun starts unaccepted. Only the integration's owner
+  can accept, as with reruns. The acceptance is saved as pending before GitHub
+  is updated, and the update is sent once, even if the browser disconnects. If
+  GitHub rejects it, the review can be accepted again. If GitHub's answer is
+  lost, the review shows **Accepting** until maintenance reads the check back:
+  a neutral check confirms the acceptance, and one still failing five minutes
+  later releases it.
+- A restart, such as a deploy, or a lost stream leaves interrupted work unknown
+  rather than cancelling it. Recovery can requeue pre-dispatch work,
+  discover an already-created check, or confirm a completed publication by its
+  App, external ID, SHA and conclusion. It never guesses that an uncertain launch
+  failed. SIGTERM detaches the pinned CLI from an orb thread, which keeps running
+  remotely. While the PR is still current, recovery waits for the recorded threads
+  to stop (archiving them once the latest attempt's job timeout has passed), then publishes the
+  first reviewer's final answer from `amp threads export` like a live review; a
+  thread that ended without valid review JSON fails the job and closes its check.
+  Once a PR is closed, draft or superseded instead, recovery archives each recorded thread that
+  is still working, which stops its executor. When `amp threads export` then shows
+  each thread idle, recovery closes its still-open check as cancelled (no findings)
+  and the account resumes, normally within two maintenance passes. A launch
+  that ended before Amp named its first reviewer's thread is looked up by its unique thread
+  title (`Review owner/repo#N · <job>`, with ` · second` for the second reviewer)
+  in the execution account's thread list,
+  a minute after the launch ended (or after recovery first sees a crashed one),
+  reading up to ten pages. Found threads are recorded by reviewer and handled as above;
+  a second reviewer's answer is never published as the first. When the
+  list reaches back past the launch and has no first reviewer's thread, no review ran: the
+  job fails, its check closes as a failure and the account resumes. Other
+  persistently unknown jobs, such as an uncertain check creation or publication,
+  need the owner.
+  Check creation recovery is bounded to 1,000 checks for the commit.
+- A failed finalization database write stops the worker and propagates through
+  the service's supervised process. After storage is healthy, restart recovery
+  handles the last durable checkpoint; the worker never silently leaves a review
+  running while continuing to dispatch new work.
+- Reconciliation runs every five minutes, at most 1,000 open PRs per mapped
+  repository and ten new reviews per pass. It considers PRs updated between five
+  minutes and seven days ago, and never repeats a known head. Older/missing events
+  require a GitHub redelivery or a new PR event. Dependency errors leave the next
+  pass to retry reads rather than manufacturing a successful review.
+- A published review archives its threads and reads their usage straight after
+  publication, before releasing its execution slot, so its orb stops billing;
+  other outcomes wait for cleanup because their remote thread may still be working.
+  Cleanup then processes up to twenty terminal records per minute. Successful archival
+  and usage capture are persisted separately; failed archival retries on later
+  passes. Amp limits usage reads to about 60 per hour per user, so a failed read
+  retries after 15 minutes, 1, 2 and 4 hours; only then is usage recorded explicitly
+  as unavailable, not as zero. Amp credits and
+  provider list-price estimates are separate. The UI shows the latest 100 reviews
+  plus the next unresolved outcome when older,
+  linked checks/threads, frozen SHAs, findings, stage and errors; all history remains
+  stored. Filters by configured repository, exact pull request number and status
+  search all stored history and show the newest 100 matches. There is no retention
+  deletion, historical pagination or spend budget yet.
+
+## Inspect reviews from an agent
+
+The standalone `/mcp` endpoint exposes exactly two read-only tools. They admit only the account owner’s own Amp threads and read only that account’s reviews. Private, thread-group-shared
+and workspace-shared threads can read them, so workspace members who can open
+such a thread see its review state, including findings on private repositories.
+Public threads are refused.
+
+- `list_reviews` takes optional exact `repository`, `number` and `status` filters
+  (other statuses are refused) and returns the newest 100 matching reviews. It
+  also returns `paused_by`, the unknown review that is stopping the account from
+  starting others even when it is older than that page, and the account's
+  `running` and `queued` counts.
+- `get_review` takes a review ID and adds the reviewer summary and findings, the
+  second reviewer's outcome, each Amp thread with its archive state and usage,
+  the check run ID and the job's settings. Both tools report `accepted` (who,
+  why and when) once GitHub confirms the owner's acceptance of a blocking
+  review's findings, and `accepting` while that confirmation is pending.
+
+Times are RFC 3339 UTC. Costs report how many attempts recorded usage, so a
+partial or missing total is visible; a thread's `credits_usd` is null until its
+usage is recorded. Neither tool returns the PR body or any
+credential. Resolving, accepting, rerunning, cancelling and closing checks stay
+in the browser.

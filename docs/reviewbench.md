@@ -1,0 +1,57 @@
+# ReviewBench submission
+
+[Registration #144](https://github.com/review-bench/ReviewBench/pull/144) merged as `lox-reviewbot`. Keep that name and the existing public image:
+
+`ghcr.io/lox/amp-mcp-gateway-reviewbench@sha256:1439f72f65017907d076a558e7d7048c515014a4c7e02123d515179b6d75c782`
+
+The gateway repository retains its publisher and historical evaluation data. Exclude this digest from package cleanup. A service rename or webhook cutover requires no ReviewBench change. For a future release, coordinate one publisher, test the candidate separately, and update the existing registration by PR only after verifying public pull by digest. Retain the previous digest for rollback. Never submit a second agent or silently move the registered image.
+
+[ReviewBench](https://review-bench.ai/) scores reviewers on 219 frozen public PRs.
+A vendor supplies a `linux/amd64` image on `ghcr.io`, pinned by digest, that
+follows its [agent contract](https://github.com/review-bench/ReviewBench/blob/main/AGENT_CONTRACT.md):
+one container per PR, checkout at `/work/repo`, findings JSON at `$RB_OUT`, and
+egress only to declared hosts. There is no GitHub App or API access.
+
+[`cmd/reviewbench-agent`](../cmd/reviewbench-agent) runs the same review as the
+service: the `reviewbot-v1` mode from [pinned-models.js](reviews/pinned-models.js),
+the embedded methodology and severity rubric, `ParseResult` validation and
+changed-line anchoring. Differences from production: the Amp CLI runs locally in
+the container rather than in an orb (there is nothing to clone from), and the
+prompt says the checkout is already at head. It fails the PR unless the thread
+records plugin mode `reviewbot-v1` (locally run plugin modes report their base
+mode, `medium`, in the stream, so the stream's label is not checked). Each finding's message is
+`[severity] title: message Suggested fix: suggestion`.
+
+The `mode` configuration label picks the reviewer. `reviewbot-v1` (the default)
+is the first reviewer alone. `reviewbot-v2` is what production runs: when the
+first review finds two or more high or critical issues on changed lines, the
+`reviewbot-v1-escalate` mode reviews the PR again, and its findings that don't
+overlap the first review's lines are added. It starts and stops as production's
+would, with the container's limit standing in for the job timeout. If the second
+reviewer fails or stalls, the first review is kept. Unlike production, the second
+reviewer never starts early on large diffs, so v2 runs take longer.
+Set `RB_AMP_LOG_FILE` to keep
+the Amp CLI's log, for example when a run hangs.
+
+## Build and try
+
+```sh
+docker build --platform linux/amd64 -f cmd/reviewbench-agent/Dockerfile -t amp-review-bench .
+# from a ReviewBench clone; spends Amp credits
+scripts/try-agent.sh amp-review-bench --pr 0 -e AMP_API_KEY
+```
+
+The key must belong to an account that may run `reviewbot-v1` threads. The agent
+keeps the thread private and archives it after the last attempt. It shares the
+service’s limit of three calls in one thread under one deadline. It retries
+explicit transient failures after 5 then 20 seconds. If a completed answer fails
+validation and a call remains, it asks once for corrected JSON without another
+review. It never retries a truncated stream or accepts a different thread.
+
+To score locally, follow ReviewBench's
+[offline evaluation](https://github.com/review-bench/ReviewBench/blob/main/docs/OFFLINE_EVAL.md)
+with judge `claude-sonnet-5`. Its `models.json` example also needs
+`"compat": { "forceAdaptiveThinking": true }` and `"maxTokens": 8192` (as in its
+Harbor export); otherwise Anthropic rejects every judge call and the matcher
+reports invalid JSON. Use `--concurrency 1` unless the Anthropic key allows more
+concurrent connections.
