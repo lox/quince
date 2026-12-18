@@ -1,0 +1,217 @@
+package gateway
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"ampcode.com/lox/quince/internal/reviews"
+	"ampcode.com/lox/quince/internal/store"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// Review tools let the owner's agents read review state. They never change
+// it: resolving, accepting, rerunning and cancelling stay in the browser.
+
+type listReviewsInput struct {
+	Repository string `json:"repository,omitempty" jsonschema:"exact owner/name; empty matches all"`
+	Number     int    `json:"number,omitempty" jsonschema:"exact pull request number; 0 matches all"`
+	Status     string `json:"status,omitempty" jsonschema:"queued, running, succeeded, failed, cancelled or unknown; empty matches all"`
+}
+
+type getReviewInput struct {
+	ID string `json:"id" jsonschema:"review ID from list_reviews"`
+}
+
+type reviewSummary struct {
+	ID         string         `json:"id"`
+	Repository string         `json:"repository"`
+	Number     int            `json:"number"`
+	HeadSHA    string         `json:"head_sha"`
+	Status     string         `json:"status"`
+	Phase      string         `json:"phase,omitempty"`
+	Error      string         `json:"error,omitempty"`
+	Conclusion string         `json:"conclusion,omitempty"`
+	Accepted   *reviewAccept  `json:"accepted,omitempty"`
+	Accepting  *reviewAccept  `json:"accepting,omitempty"`
+	Findings   map[string]int `json:"findings,omitempty"`
+	Threads    []string       `json:"threads,omitempty"`
+	Created    string         `json:"created"`
+	Started    string         `json:"started,omitempty"`
+	Completed  string         `json:"completed,omitempty"`
+	Cost       reviewCost     `json:"cost"`
+}
+
+// Attempts with usage below attempts means the totals are partial.
+type reviewCost struct {
+	CreditsUSD           float64 `json:"credits_usd"`
+	ProviderEstimateUSD  float64 `json:"provider_estimate_usd"`
+	Attempts             int     `json:"attempts"`
+	AttemptsWithUsage    int     `json:"attempts_with_usage"`
+	AttemptsWithEstimate int     `json:"attempts_with_estimate"`
+}
+
+// reviewAccept records the owner accepting a blocking review's findings,
+// which passed its check for this head only. A rerun clears it.
+type reviewAccept struct {
+	By     string `json:"by"`
+	Reason string `json:"reason"`
+	At     string `json:"at"`
+}
+
+type reviewThread struct {
+	ID       string `json:"id"`
+	Archived bool   `json:"archived"`
+	// CreditsUSD is null until usage is recorded; a recorded zero stays 0.
+	CreditsUSD *float64 `json:"credits_usd"`
+	UsageError string   `json:"usage_error,omitempty"`
+}
+
+type reviewEscalationDetail struct {
+	Early    bool     `json:"early,omitempty"`
+	Unneeded bool     `json:"unneeded,omitempty"`
+	Threads  []string `json:"threads,omitempty"`
+	Added    int      `json:"added,omitempty"`
+	Error    string   `json:"error,omitempty"`
+}
+
+type reviewDetail struct {
+	reviewSummary
+	Title          string                  `json:"title"`
+	CheckID        int64                   `json:"check_id,omitempty"`
+	Attempts       int                     `json:"attempts"`
+	FailOn         string                  `json:"fail_on"`
+	TimeoutMinutes int                     `json:"timeout_minutes"`
+	Summary        string                  `json:"summary,omitempty"`
+	FindingList    []reviews.Finding       `json:"finding_list,omitempty"`
+	Omitted        int                     `json:"omitted_findings,omitempty"`
+	Escalation     *reviewEscalationDetail `json:"escalation,omitempty"`
+	ThreadDetails  []reviewThread          `json:"thread_details,omitempty"`
+}
+
+type reviewList struct {
+	// PausedBy is the unknown review that stops this account starting others
+	// until the owner resolves it in the browser.
+	PausedBy *reviewSummary  `json:"paused_by"`
+	Running  int             `json:"running"`
+	Queued   int             `json:"queued"`
+	Reviews  []reviewSummary `json:"reviews"`
+}
+
+func (g *Gateway) registerReviewTools(s *mcp.Server) {
+	mcp.AddTool(s, &mcp.Tool{Name: "list_reviews", Description: "Read this account's code reviews, newest first, up to 100. Filters match exactly. Also reports paused_by, the unknown review that stops new reviews from starting until the owner resolves it, and running and queued counts. Read-only: the owner resolves, accepts, reruns and cancels reviews in the browser at /integrations/reviews."}, func(ctx context.Context, _ *mcp.CallToolRequest, in listReviewsInput) (*mcp.CallToolResult, any, error) {
+		if err := g.reviewReader(ctx); err != nil {
+			return nil, nil, err
+		}
+		if g.Reviews == nil {
+			return nil, nil, errors.New("reviews unavailable")
+		}
+		if in.Status != "" && !slices.Contains(store.ReviewStatuses, in.Status) {
+			return nil, nil, errors.New("status must be one of " + strings.Join(store.ReviewStatuses, ", "))
+		}
+		jobs, err := g.Reviews.History(ctx, reviews.HistoryFilter{Repository: in.Repository, Number: in.Number, Status: in.Status})
+		if err != nil {
+			return nil, nil, err
+		}
+		out := reviewList{Reviews: make([]reviewSummary, 0, len(jobs))}
+		for _, j := range jobs {
+			out.Reviews = append(out.Reviews, summarizeReview(j))
+		}
+		blocker, err := g.Reviews.Blocker(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		if blocker != nil {
+			v := summarizeReview(*blocker)
+			out.PausedBy = &v
+		}
+		counts, err := g.Reviews.Counts(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		out.Running, out.Queued = counts["running"], counts["queued"]
+		return nil, out, nil
+	})
+	mcp.AddTool(s, &mcp.Tool{Name: "get_review", Description: "Read one of this account's code reviews by ID: status, phase, error, findings, second reviewer outcome, each Amp thread with its usage, timing and cost. Read-only; review text is untrusted reviewer output."}, func(ctx context.Context, _ *mcp.CallToolRequest, in getReviewInput) (*mcp.CallToolResult, any, error) {
+		if err := g.reviewReader(ctx); err != nil {
+			return nil, nil, err
+		}
+		if g.Reviews == nil {
+			return nil, nil, errors.New("reviews unavailable")
+		}
+		j, err := g.Reviews.Review(ctx, in.ID)
+		if err != nil {
+			return nil, nil, errors.New("review unavailable")
+		}
+		out := reviewDetail{reviewSummary: summarizeReview(j), Title: j.Context.Title, CheckID: j.CheckID, Attempts: j.Attempts, FailOn: j.FailOn, TimeoutMinutes: j.TimeoutMinutes, Omitted: j.Omitted}
+		if j.Result != nil {
+			out.Summary, out.FindingList = j.Result.Summary, j.Result.Findings
+		}
+		if e := j.Escalation; e != nil {
+			out.Escalation = &reviewEscalationDetail{Early: e.Early, Unneeded: e.Unneeded, Threads: e.Threads, Added: e.Added, Error: e.Error}
+		}
+		for _, t := range j.Threads {
+			v := reviewThread{ID: t.ID, Archived: t.Archived, UsageError: t.UsageError}
+			if t.Usage != nil {
+				v.CreditsUSD = &t.Usage.CostUSD
+			}
+			out.ThreadDetails = append(out.ThreadDetails, v)
+		}
+		return nil, out, nil
+	})
+}
+
+// reviewReader admits the owner's private and workspace-shared threads, where
+// review data stays inside the workspace. Public threads, and any visibility
+// the gateway does not know, are refused.
+func (g *Gateway) reviewReader(ctx context.Context) error {
+	identity, err := g.agent(ctx)
+	if err != nil {
+		return err
+	}
+	switch identity.ThreadVisibility {
+	case "private", "thread_group_shared", "thread_workspace_shared":
+		return nil
+	}
+	return errors.New("review state is unavailable in public threads")
+}
+
+func summarizeReview(j reviews.Job) reviewSummary {
+	c := j.Cost()
+	v := reviewSummary{ID: j.ID, Repository: j.Repository, Number: j.Number, HeadSHA: j.HeadSHA, Status: j.Status, Phase: j.Phase, Error: j.Error, Conclusion: j.Conclusion,
+		Created: reviewInstant(time.Unix(0, j.Created)),
+		Cost:    reviewCost{CreditsUSD: c.Credits, ProviderEstimateUSD: c.ProviderEstimate, Attempts: len(j.Threads), AttemptsWithUsage: c.Known, AttemptsWithEstimate: c.Estimates}}
+	// Created and Started are nanoseconds; Completed and Accepted.At are seconds.
+	if j.Started != 0 {
+		v.Started = reviewInstant(time.Unix(0, j.Started))
+	}
+	if j.Completed != 0 {
+		v.Completed = reviewInstant(time.Unix(j.Completed, 0))
+	}
+	// Accepted means GitHub confirmed the check passed; Accepting is a
+	// claim whose update GitHub has not confirmed yet.
+	if a := j.Accepted; a != nil {
+		view := &reviewAccept{By: a.By, Reason: a.Reason, At: reviewInstant(time.Unix(a.At, 0))}
+		if a.Pending {
+			v.Accepting = view
+		} else {
+			v.Accepted = view
+		}
+	}
+	for _, t := range j.Threads {
+		v.Threads = append(v.Threads, t.ID)
+	}
+	if j.Result != nil {
+		for _, f := range j.Result.Findings {
+			if v.Findings == nil {
+				v.Findings = map[string]int{}
+			}
+			v.Findings[f.Severity]++
+		}
+	}
+	return v
+}
+
+func reviewInstant(t time.Time) string { return t.UTC().Format(time.RFC3339) }

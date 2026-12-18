@@ -1,0 +1,69 @@
+package gateway
+
+import (
+	"embed"
+	"html/template"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"ampcode.com/lox/quince/internal/browserauth"
+	"ampcode.com/lox/quince/internal/reviews"
+	"ampcode.com/lox/quince/internal/webui"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type Config struct {
+	BaseURL, Database, AmpUserID string
+	Demo                         bool
+}
+
+type Gateway struct {
+	cfg     Config
+	Reviews *reviews.Service
+}
+
+//go:embed assets/reviews.js
+var assets embed.FS
+
+var page = template.Must(template.New("page").Funcs(reviewTemplateFuncs).Funcs(template.FuncMap{
+	"iso": func(epoch int64) string { return time.Unix(epoch, 0).UTC().Format(time.RFC3339) },
+}).Parse(`<!doctype html>
+<html lang="en" class="dashboard"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quince</title><link rel="stylesheet" href="/assets/ui.css"></head>
+<body><a class="skip" href="#main">Skip to content</a><header class="topbar"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>Quince</a>{{template "user-menu" .}}</header>
+<main id="main">{{template "reviews" .}}</main></body></html>` + webui.UserMenu + reviewsHTML))
+
+func (g *Gateway) render(w http.ResponseWriter, r *http.Request, data map[string]any) {
+	data["User"] = browserauth.User(r.Context())
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := page.Execute(w, data); err != nil {
+		slog.Error("render reviews", "error", err)
+	}
+}
+
+func parseForm(w http.ResponseWriter, r *http.Request, limit int64) error {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	return r.ParseForm()
+}
+
+func (g *Gateway) UI() http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("GET /{$}", http.RedirectHandler("/integrations/reviews", http.StatusSeeOther))
+	mux.Handle("GET /assets/reviews.js", http.FileServerFS(assets))
+	g.registerReviews(mux)
+	return http.NewCrossOriginProtection().Handler(mux)
+}
+
+func (g *Gateway) mcpHandler() http.Handler {
+	s := mcp.NewServer(&mcp.Implementation{Name: "quince", Version: "1"}, nil)
+	g.registerReviewTools(s)
+	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 1 << 20})
+}
+
+func New(cfg Config, service *reviews.Service, v *AmpVerifier) (*Gateway, http.Handler) {
+	g := &Gateway{cfg: cfg, Reviews: service}
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", g.ampAuthenticated(v.verifier, g.mcpHandler()))
+	mux.Handle("/", g.UI())
+	return g, mux
+}
