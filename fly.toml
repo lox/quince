@@ -9,6 +9,7 @@ kill_timeout = "60s"
 
 [env]
   PUBLIC_URL = "https://lox-quince.fly.dev"
+  AMP_LOGIN_CLIENT_ID = "client_01MA5GPWS4A65J4A3728CPAKSY"
 
 [processes]
   app = "-database /data/reviews.db"
