@@ -191,6 +191,19 @@ printf '{"type":"result","session_id":"%s","result":"%s"}\n' "$id" "$(printf %s 
 			if _, err := os.Stat(path); !os.IsNotExist(err) {
 				t.Fatalf("unexpected default capture: %v", err)
 			}
+			if tc.mode == "reviewbot-v1" && tc.scenario == "" {
+				t.Setenv("RB_CAPTURE_CANDIDATES", "1")
+				if err := os.Mkdir(path, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := run(); err != nil {
+					t.Fatalf("capture failure prevented publication: %v", err)
+				}
+				t.Setenv("RB_OUT", path)
+				if err := run(); err == nil || !strings.Contains(err.Error(), "RB_OUT") {
+					t.Fatalf("expected output collision, got %v", err)
+				}
+			}
 			if !strings.HasPrefix(tc.scenario, "full") {
 				return
 			}

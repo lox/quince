@@ -58,15 +58,17 @@ For a separate judging pass, run the locally built image with capture enabled
 from a ReviewBench checkout (spends Amp credits). For example:
 
 ```sh
-scripts/try-agent.sh amp-review-bench --set full --pr 9 -e AMP_API_KEY \
-  -e RB_CONFIG_MODE=reviewbot-v2 -e RB_CAPTURE_CANDIDATES=1
 key=DisciplinedSoftware_Codebase-Conversion_1-4b46d68c
-mkdir -p candidates
-cp "${TRY_AGENT_WORK:-$PWD/.try-agent}/out/$key/candidates.json" "candidates/$key.json"
+capture="${TRY_AGENT_WORK:-$PWD/.try-agent}/out/$key/candidates.json"
+scripts/try-agent.sh amp-review-bench --set full --pr 9 -e AMP_API_KEY \
+  -e RB_CONFIG_MODE=reviewbot-v2 -e RB_CAPTURE_CANDIDATES=1 &&
+  jq -e '.findings | type == "array"' "$capture" >/dev/null &&
+  mkdir -p candidates && cp "$capture" "candidates/$key.json"
 ```
 
 Copy the file before rerunning that key: `try-agent.sh` clears its work output
 and copies only `/work/out/findings.json` to `./findings/<key>.json`.
+If capture fails, the agent logs a warning and still publishes the review.
 The optional `/work/out/candidates.json` uses the same `pr`, `agent` and
 `findings` format, with `producer` set to the reviewer mode. It lists all
 anchored `reviewbot-v1` findings followed by any `reviewbot-v1-escalate`

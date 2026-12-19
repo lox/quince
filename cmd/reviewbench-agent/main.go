@@ -98,6 +98,10 @@ func run() (err error) {
 		return err
 	}
 	capture := env("RB_CAPTURE_CANDIDATES") == "1"
+	candidatePath := filepath.Join(filepath.Dir(env("RB_OUT")), "candidates.json")
+	if capture && filepath.Clean(env("RB_OUT")) == candidatePath {
+		return fmt.Errorf("RB_OUT conflicts with candidate capture at %s", candidatePath)
+	}
 	candidates := []finding{}
 	// review runs one reviewer with production's retries, archives its
 	// thread, and returns its validated result anchored to changed lines.
@@ -182,7 +186,10 @@ func run() (err error) {
 	}
 	fmt.Fprintf(os.Stderr, "agent: %d finding(s), %d omitted off changed lines\n", len(findings), omitted)
 	if capture {
-		return write(filepath.Join(filepath.Dir(env("RB_OUT")), "candidates.json"), candidates)
+		// try-agent.sh skips copying published findings on a nonzero exit.
+		if err := write(candidatePath, candidates); err != nil {
+			fmt.Fprintf(os.Stderr, "agent: candidate capture failed: %v\n", err)
+		}
 	}
 	return nil
 }
