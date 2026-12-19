@@ -100,10 +100,11 @@ type Auth struct {
 }
 
 type pendingState struct {
-	nonce    string
-	verifier string
-	expires  time.Time
-	source   netip.Prefix
+	dashboardQuery string
+	nonce          string
+	verifier       string
+	expires        time.Time
+	source         netip.Prefix
 }
 
 type cookieValue struct {
@@ -240,7 +241,11 @@ func (a *Auth) Require(next http.Handler) http.Handler {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			login := "/login"
+			if r.Method == http.MethodGet && (r.URL.Path == "/" || r.URL.Path == "/integrations/reviews") {
+				login += dashboardQuery(r)
+			}
+			http.Redirect(w, r, login, http.StatusSeeOther)
 			return
 		}
 		ctx := context.WithValue(r.Context(), subjectKey{}, session.Subject)
@@ -286,6 +291,25 @@ func (a *Auth) session(r *http.Request) (cookieValue, bool) {
 	return value, true
 }
 
+// Carry only dashboard selections through sign-in. The destination is always /.
+func dashboardQuery(r *http.Request) string {
+	if len(r.URL.RawQuery) > 2048 {
+		return ""
+	}
+	query := r.URL.Query()
+	for key := range query {
+		switch key {
+		case "app", "new", "repo", "pr", "status":
+		default:
+			query.Del(key)
+		}
+	}
+	if len(query) == 0 {
+		return ""
+	}
+	return "?" + query.Encode()
+}
+
 func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 	if a.demo {
 		a.demoLogin(w, r)
@@ -297,7 +321,7 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/login" {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = ampLoginPage.Execute(w, nil)
+		_ = ampLoginPage.Execute(w, "/auth/amp/login"+dashboardQuery(r))
 		return
 	}
 	state, err := randomString(32)
@@ -320,6 +344,8 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	now := a.now()
 	if pending, ok := a.states[previous.State]; signed && ok && pending.expires.After(now) {
+		pending.dashboardQuery = dashboardQuery(r)
+		a.states[previous.State] = pending
 		a.mu.Unlock()
 		a.redirectLogin(w, r, previous.State, pending)
 		return
@@ -345,7 +371,7 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expires := now.Add(stateTTL)
-	pending := pendingState{nonce: nonce, verifier: verifier, expires: expires, source: source}
+	pending := pendingState{nonce: nonce, verifier: verifier, expires: expires, source: source, dashboardQuery: dashboardQuery(r)}
 	a.states[state] = pending
 	a.mu.Unlock()
 	a.setSignedCookie(w, stateCookie, cookieValue{State: state, Expires: expires.Unix()}, stateTTL)
@@ -395,7 +421,7 @@ func (a *Auth) demoLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.setSignedCookie(w, sessionCookie, cookieValue{Subject: a.owner, Expires: a.now().Add(sessionTTL).Unix()}, sessionTTL)
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		http.Redirect(w, r, "/"+dashboardQuery(r), http.StatusSeeOther)
 	default:
 		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
 	}
@@ -471,7 +497,7 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	profile := a.displayProfile(ctx, idToken, token, ampID)
 	a.setSignedCookie(w, sessionCookie, cookieValue{Subject: ampID, Profile: &profile, Expires: a.now().Add(sessionTTL).Unix()}, sessionTTL)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, "/"+pending.dashboardQuery, http.StatusSeeOther)
 }
 
 func (a *Auth) displayProfile(ctx context.Context, id *oidc.IDToken, token *oauth2.Token, ampID string) Profile {
@@ -651,6 +677,6 @@ const loginShell = `<!doctype html>
 <body><div class="login-shell"><header class="login-brand"><img src="/assets/quince-logo-dark.svg" alt="Quince" width="970" height="280"><p>Amp code review for your GitHub pull requests.</p><span class="login-domain">quince.sh</span></header>
 <main>{{template "form" .}}</main></div></body></html>`
 
-var loginPage = template.Must(template.Must(template.New("login").Parse(loginShell)).Parse(`{{define "form"}}<h1>Sign in</h1><p>Enter the configured password to continue.</p>{{if .}}<p class="error" role="alert">{{.}}</p>{{end}}<form method="post" action="/login"><label for="password">Password</label><input id="password" name="password" type="password" required autofocus><button type="submit">Sign in</button></form>{{end}}`))
+var loginPage = template.Must(template.Must(template.New("login").Parse(loginShell)).Parse(`{{define "form"}}<h1>Sign in</h1><p>Enter the configured password to continue.</p>{{if .}}<p class="error" role="alert">{{.}}</p>{{end}}<form method="post"><label for="password">Password</label><input id="password" name="password" type="password" required autofocus><button type="submit">Sign in</button></form>{{end}}`))
 
-var ampLoginPage = template.Must(template.Must(template.New("amp-login").Parse(loginShell)).Parse(`{{define "form"}}<h1>Sign in with your Amp account</h1><p>Your review settings and history stay private to you.</p><a class="button primary" href="/auth/amp/login">Continue with Amp</a>{{end}}`))
+var ampLoginPage = template.Must(template.Must(template.New("amp-login").Parse(loginShell)).Parse(`{{define "form"}}<h1>Sign in with your Amp account</h1><p>Your review settings and history stay private to you.</p><a class="button primary" href="{{.}}">Continue with Amp</a>{{end}}`))
