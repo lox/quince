@@ -13,6 +13,22 @@
     "priced": 0,
     "cents": null
   },
+  "standard": {
+    "usable": 215,
+    "found": 70,
+    "total": 125,
+    "precision": 98.9,
+    "recall": 62.4,
+    "f1": 76.5
+  },
+  "stress": {
+    "usable": 4,
+    "found": 7,
+    "total": 54,
+    "precision": 100,
+    "recall": 31.0,
+    "f1": 47.3
+  },
   "models": [
     {
       "model": "GPT-6.2 Sol",

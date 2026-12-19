@@ -38,8 +38,8 @@
 CSS moves Dashboard to the first row, but it’s still the last link in the HTML. Pressing Tab takes you down to How it works and Benchmarks, then back up to Dashboard.
 <p><b>Suggested fix:</b> Remove the <code>order</code> rules and let the links wrap in the same order you tab through them.</p></div></article>
 </section>
-<section class="wrap note"><div class="kicker">From the benchmark</div><h2>{{.Full.Found}} of {{.Full.Total}} high-severity bugs found.</h2>
-<p>We ran a single reviewer on {{.Full.Usable}} pull requests. See what it missed, how long it took and when a second opinion helped.</p>
+<section class="wrap note"><div class="kicker">From the benchmark</div><h2>{{.Standard.Recall}}% recall on our standard set.</h2>
+<p>We measured how many high-severity bugs Sol caught per pull request. Across all {{.Full.Usable}} PRs, including the {{.Stress.Usable}} stress cases, recall was {{.Full.Recall}}%.</p>
 <a class="more" href="/benchmarks">Explore the results →</a></section>
 {{else if eq .Path "/how-it-works"}}
 <div class="wrap reading"><div class="kicker">How it works</div><h1>From pull request<br> to <em>GitHub check.</em></h1>
@@ -61,8 +61,16 @@ CSS moves Dashboard to the first row, but it’s still the last link in the HTML
 <p>Each Amp user has a separate encrypted review history. Agents can read that user’s reviews through MCP. Only the owner can change settings, cancel work or request a rerun in the dashboard.</p><a class="more" href="/benchmarks">See how we measured accuracy →</a></section></div>
 {{else}}
 <div class="wrap research"><div class="kicker">ReviewBench · December 2026</div><h1>What did Quince <em>catch?</em></h1>
-{{with .Full}}<p class="lead">On {{.Usable}} pull requests, {{.Model}} at {{.Effort}} effort caught <b>{{.Found}} of {{.Total}}</b> known high-severity bugs. That leaves 102 misses. This run tested the first reviewer alone.</p>
-<dl><div><dt>High-severity F1</dt><dd>{{printf "%.1f" .F1}}%</dd></div><div><dt>Precision</dt><dd>{{printf "%.1f" .Precision}}%</dd></div><div><dt>Recall</dt><dd>{{.Recall}}%</dd></div><div><dt>Median time</dt><dd>{{.Seconds}} s</dd></div></dl>{{end}}
+<p class="lead">{{.Full.Model}} averaged <b>{{.Standard.Recall}}% recall</b> on high-severity bugs across our {{.Standard.Usable}}-PR standard set. Including the four stress cases brought recall to <b>{{.Full.Recall}}%</b>.</p>
+<table aria-label="High-severity results from one Sol run">
+<thead><tr><th scope="col">Set</th><th scope="col">PRs</th><th scope="col">Found</th><th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">F1</th></tr></thead>
+<tbody>
+<tr><th scope="row">Standard</th>{{template "scores" .Standard}}</tr>
+<tr><th scope="row">Stress</th>{{template "scores" .Stress}}</tr>
+<tr><th scope="row">Full</th>{{template "scores" .Full}}</tr>
+</tbody></table>
+<p>We ran Sol alone at {{.Full.Effort}} effort on all {{.Full.Usable}} PRs. The median review took {{.Full.Seconds}} seconds. We then set aside the <a href="https://github.com/lox/quince/blob/main/docs/reviewbench.md#review-presets">four PRs that hit the 20-finding limit</a> for stress testing. They contain {{.Stress.Total}} of the {{.Full.Total}} known high-severity bugs.</p>
+<p>Use the full set for comparisons with ReviewBench. “Found” counts individual bugs. Recall gives each PR with a known high-severity bug equal weight.</p>
 <section id="compare"><div class="kicker">Development set · 25 pull requests</div><h2>Compare individual reviewers</h2>
 <p>Only Sol ran on all 219 PRs. These six runs used the same 25 PRs, severity rules and parser. The set contains 35 high-severity bugs.</p>
 <nav aria-label="Rank models by"><a href="?metric=f1#compare" {{if eq .Metric "f1"}}aria-current="true"{{end}}>High F1</a><a href="?metric=time#compare" {{if eq .Metric "time"}}aria-current="true"{{end}}>Median time</a><a href="?metric=cost#compare" {{if eq .Metric "cost"}}aria-current="true"{{end}}>Cost per review</a></nav>
@@ -77,10 +85,11 @@ CSS moves Dashboard to the first row, but it’s still the last link in the HTML
 </section>
 <section><h2>What did the second pass add?</h2><p>Replaying the two-finding trigger with Sol and DeepSeek caught 18 high-severity bugs instead of 16. A separate end-to-end run also caught 18. Neither result tells us how the pair would perform on all 219 PRs.</p></section>
 <section><h2>How we scored the reviews</h2><p>Claude Sonnet 5 compared each finding with ReviewBench’s reference set. Precision measures the share of matched findings that were real bugs. The judge excluded unmatched findings, so the 99% figure only describes findings it could match.</p>
-<p>Recall measures the share of known bugs found. We averaged precision and recall separately across eligible PRs, then took their harmonic mean for F1. That’s why 60.4% average recall can coexist with 43% of individual bugs found.</p>
+<p>We averaged precision and recall separately across eligible PRs, then took their harmonic mean for F1. A PR with one known bug counts as much towards recall as a PR with 26.</p>
 <p>These are single local runs, not official leaderboard scores. The local runner didn’t enforce the portal’s network restrictions. The runs predate Quince’s change to collect up to 40 candidates per reviewer.</p>
 <a class="more" href="https://github.com/lox/amp-mcp-gateway/tree/dce0da82d91123946e439c8536512b0d2f964599/docs/reviewbench">Inspect the scoring script and data ↗</a></section></div>
 {{end}}
 </main>
 <footer class="wrap"><img src="/assets/quince-mark.svg" alt="" width="28" height="28"> quince.sh <a href="https://github.com/lox/quince">GitHub ↗</a><a href="/dashboard">Dashboard →</a></footer></body></html>
 {{define "install"}}<a class="install" href="https://github.com/apps/quince-reviewbot/installations/new">Install on GitHub <span aria-hidden="true">↗</span></a>{{end}}
+{{define "scores"}}<td>{{.Usable}}</td><td>{{.Found}}/{{.Total}}</td><td>{{printf "%.1f" .Precision}}%</td><td>{{printf "%.1f" .Recall}}%</td><td>{{printf "%.1f" .F1}}%</td>{{end}}

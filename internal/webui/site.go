@@ -24,11 +24,12 @@ type score struct {
 
 func (s score) Dollars() float64 { return float64(s.Cents) / 100 }
 
-var results struct {
-	Full   score
-	Models []score
+type benchmarks struct {
+	Full, Standard, Stress score
+	Models                 []score
 }
 
+var results benchmarks
 var site = template.Must(template.New("site").Parse(siteHTML))
 
 func init() {
@@ -42,10 +43,9 @@ func Site(w http.ResponseWriter, r *http.Request) {
 	data := struct {
 		Head         template.HTML
 		Path, Metric string
-		Full         score
-		Last         score
-		Models       []score
-	}{Head: Head, Path: r.URL.Path, Full: results.Full}
+		benchmarks
+		Last score
+	}{Head: Head, Path: r.URL.Path, benchmarks: results}
 	if r.URL.Path == "/benchmarks" {
 		data.Models = slices.Clone(results.Models)
 		data.Metric = r.URL.Query().Get("metric")
