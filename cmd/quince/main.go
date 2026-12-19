@@ -34,16 +34,32 @@ func main() {
 	listen := flag.String("listen", ":8080", "HTTP listen address behind HTTPS proxy")
 	database := flag.String("database", "reviews.db", "primary database")
 	from := flag.String("copy-from", "", "offline: copy reviews from a stopped primary database and its linked accounts")
+	var stage string
+	flag.Func("rekey-to", "offline: rotate a stopped Quince ledger into a new directory using a new key on stdin", func(dir string) error {
+		if dir == "" {
+			return errors.New("require a new staging directory")
+		}
+		stage = dir
+		return nil
+	})
 	rollback := flag.Bool("restore-gateway-stage", false, "replace reviews in a disposable, offline gateway v1 staging copy")
 	flag.Parse()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	c := accountConfig{Config: gateway.Config{Database: *database, AmpUserID: os.Getenv("AMP_OWNER_ID"), BaseURL: os.Getenv("PUBLIC_URL")}, EncryptionKey: os.Getenv("QUINCE_STORAGE_KEY")}
 	var err error
-	if *rollback && *from == "" {
+	if flag.NArg() != 0 || stage != "" && (*from != "" || *rollback) {
+		err = errors.New("unexpected arguments or conflicting offline modes")
+	} else if stage != "" {
+		err = rekey(ctx, c, stage, os.Stdin)
+	} else if *rollback && *from == "" {
 		err = errors.New("restore requires -copy-from")
 	} else if *from != "" {
-		err = transfer(ctx, *from, os.Getenv("SOURCE_STORAGE_KEY"), c, *rollback)
+		mode := store.ExtractReviews
+		if *rollback {
+			mode = store.RestoreGateway
+		}
+		err = transfer(ctx, *from, os.Getenv("SOURCE_STORAGE_KEY"), c, mode)
 	} else {
 		err = serve(ctx, c, *listen)
 	}

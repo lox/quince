@@ -45,7 +45,7 @@ func TestCutover(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer dst.Close()
-	if err = dst.CopyReviews(ctx, src, false); err != nil {
+	if err = dst.CopyReviews(ctx, src, store.ExtractReviews); err != nil {
 		t.Fatal(err)
 	}
 	next, err := New(ctx, "owner", dst, &fakeAmp{}, gh, slots)

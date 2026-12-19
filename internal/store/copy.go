@@ -2,13 +2,25 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 )
 
-// CopyReviews replaces only the review partition of an offline staging copy.
+// CopyMode distinguishes gateway transfers from standalone storage key rotation.
+type CopyMode int
+
+const (
+	ExtractReviews CopyMode = iota
+	RestoreGateway
+	RekeyStandalone
+)
+
+// CopyReviews copies the review partition of an offline staging copy.
+// Only standalone key rotation may carry additional onboarding records.
 // Preserve revisions, scheduling and deduplication indexes, including reruns
 // with the same head. Normal intake deliberately cannot reconstruct them.
-func (s *Store) CopyReviews(ctx context.Context, src *Store, rollback bool) error {
+func (s *Store) CopyReviews(ctx context.Context, src *Store, mode CopyMode) error {
+	rollback := mode == RestoreGateway
 	var version int
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
@@ -27,16 +39,8 @@ func (s *Store) CopyReviews(ctx context.Context, src *Store, rollback bool) erro
 	if _, err = tx.ExecContext(ctx, `DELETE FROM reviews; DELETE FROM tokens WHERE id IN (?,?)`, KeyReviewsConfig, KeyReviewsPending); err != nil {
 		return err
 	}
-	for _, id := range []string{KeyReviewsConfig, KeyReviewsPending} {
-		raw, err := src.LoadToken(ctx, id)
-		if err != nil {
-			return err
-		}
-		if len(raw) > 0 {
-			if _, err = tx.ExecContext(ctx, "INSERT INTO tokens VALUES (?,?)", id, s.seal("token:"+id, raw)); err != nil {
-				return err
-			}
-		}
+	if err := copyTokens(ctx, tx, src, s, mode); err != nil {
+		return err
 	}
 	rows, err := src.db.QueryContext(ctx, `SELECT `+reviewColumns+`,cleanup,maintenance_at FROM reviews`)
 	if err != nil {
@@ -64,4 +68,40 @@ func (s *Store) CopyReviews(ctx context.Context, src *Store, rollback bool) erro
 		return err
 	}
 	return tx.Commit()
+}
+
+func copyTokens(ctx context.Context, tx *sql.Tx, src, dst *Store, mode CopyMode) error {
+	query := `SELECT id,payload FROM tokens WHERE id IN (?,?)`
+	args := []any{KeyReviewsConfig, KeyReviewsPending}
+	if mode == RekeyStandalone {
+		if err := src.CheckService(); err != nil {
+			return err
+		}
+		// The caller binds each owner and publishes the registry only after all accounts verify.
+		query = `SELECT id,payload FROM tokens WHERE id NOT IN (?,?,?)`
+		args = []any{KeyAccountIdentity, KeyAccountRegistry, KeyAccountProvisioning}
+	}
+	rows, err := src.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var payload []byte
+		if err := rows.Scan(&id, &payload); err != nil {
+			return err
+		}
+		raw, err := src.open("token:"+id, payload)
+		if err != nil {
+			return err
+		}
+		if mode != RekeyStandalone && len(raw) == 0 {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO tokens VALUES (?,?)", id, dst.seal("token:"+id, raw)); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }

@@ -1,11 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -14,9 +18,34 @@ import (
 	"golang.org/x/sync/semaphore"
 )
 
+func rekey(ctx context.Context, src accountConfig, stage string, input io.Reader) error {
+	// Accept one canonical base64 key with an optional trailing newline, never an argv secret.
+	data, err := io.ReadAll(io.LimitReader(input, 46))
+	if err != nil {
+		return err
+	}
+	key := strings.TrimSuffix(string(data), "\n")
+	old, err := base64.StdEncoding.DecodeString(src.EncryptionKey)
+	if err != nil || len(old) != 32 {
+		return errors.New("invalid source storage key")
+	}
+	raw, err := base64.StdEncoding.Strict().DecodeString(key)
+	if err != nil || len(raw) != 32 || len(key) != 44 || bytes.Equal(old, raw) {
+		return errors.New("require a different base64-encoded 32-byte key on stdin")
+	}
+	if err := os.Mkdir(stage, 0700); err != nil {
+		return err
+	}
+	dst := src
+	dst.Config.Database = filepath.Join(stage, "reviews.db")
+	dst.EncryptionKey = key
+	return transfer(ctx, src.Config.Database, src.EncryptionKey, dst, store.RekeyStandalone)
+}
+
 // Never operate on a running service. Hold both primary locks through the
 // entire transfer. A failed staging directory must be discarded as a unit.
-func transfer(ctx context.Context, from, key string, to accountConfig, rollback bool) error {
+func transfer(ctx context.Context, from, key string, to accountConfig, mode store.CopyMode) error {
+	rollback := mode == store.RestoreGateway
 	if key == to.EncryptionKey || to.Config.AmpUserID == "" {
 		return errors.New("require different keys and a primary owner")
 	}
@@ -85,11 +114,11 @@ func transfer(ctx context.Context, from, key string, to accountConfig, rollback 
 		if err != nil {
 			return err
 		}
-		if err = copyLinked(ctx, a, b, rollback); err != nil {
+		if err = copyLinked(ctx, a, b, mode); err != nil {
 			return err
 		}
 	}
-	if err = copyOwner(ctx, to.Config.AmpUserID, primary, dst, rollback); err != nil {
+	if err = copyOwner(ctx, to.Config.AmpUserID, primary, dst, mode); err != nil {
 		return err
 	}
 	return dst.SaveToken(ctx, store.KeyAccountRegistry, raw)
@@ -130,22 +159,22 @@ func destination(ctx context.Context, c accountConfig, rollback bool) (*store.St
 	return s, nil
 }
 
-func copyLinked(ctx context.Context, a, b accountConfig, rollback bool) error {
+func copyLinked(ctx context.Context, a, b accountConfig, mode store.CopyMode) error {
 	src, err := existing(ctx, a)
 	if err != nil {
 		return err
 	}
 	defer src.Close()
-	dst, err := destination(ctx, b, rollback)
+	dst, err := destination(ctx, b, mode == store.RestoreGateway)
 	if err != nil {
 		return err
 	}
 	defer dst.Close()
-	return copyOwner(ctx, b.Config.AmpUserID, src, dst, rollback)
+	return copyOwner(ctx, b.Config.AmpUserID, src, dst, mode)
 }
 
-func copyOwner(ctx context.Context, owner string, src, dst *store.Store, rollback bool) error {
-	if err := dst.CopyReviews(ctx, src, rollback); err != nil {
+func copyOwner(ctx context.Context, owner string, src, dst *store.Store, mode store.CopyMode) error {
+	if err := dst.CopyReviews(ctx, src, mode); err != nil {
 		return err
 	}
 	// Read every job back through the runtime's owner and frozen-identity checks.
