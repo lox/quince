@@ -4,6 +4,7 @@ import (
 	"cmp"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -18,11 +19,19 @@ var snapshot []byte
 
 type score struct {
 	Model, Effort                                       string
-	Precision, Recall, F1                               float64
+	Precision                                           *float64
+	Recall, F1                                          float64
 	Found, Total, Usable, Seconds, Timed, Cents, Priced int
 }
 
 func (s score) Dollars() float64 { return float64(s.Cents) / 100 }
+
+func (s score) PrecisionLabel() string {
+	if s.Precision == nil {
+		return "N/A"
+	}
+	return fmt.Sprintf("%.1f%%", *s.Precision)
+}
 
 type benchmarks struct {
 	Full, Standard, Stress score
