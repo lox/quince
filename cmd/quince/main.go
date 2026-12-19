@@ -112,7 +112,7 @@ func serve(ctx context.Context, c accountConfig, listen string) error {
 	mux.HandleFunc("/mcp", registry.workload)
 	mux.HandleFunc("POST /webhooks/reviews/{owner}/{app}", registry.reviewWebhook)
 	mux.Handle("GET /health", health(ctx, registry.accounts, "/proc/meminfo"))
-	mux.Handle("/", auth.Require(http.HandlerFunc(registry.browser)))
+	auth.RegisterSite(mux, http.HandlerFunc(registry.browser))
 	server := http.Server{Handler: securityHeaders(accountRouter(host, mux)), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second}
 	listener, err := net.Listen("tcp", listen)
 	if err != nil {

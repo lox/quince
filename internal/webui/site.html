@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en" class="site"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{if eq .Path "/"}}Quince · Code review for GitHub{{else if eq .Path "/benchmarks"}}Benchmarks · Quince{{else}}How it works · Quince{{end}}</title>
+{{.Head}}</head><body>
+<header><nav aria-label="Main" class="wrap">
+<a class="wordmark" href="/"><img src="/assets/quince-logo-dark.svg" alt="Quince" width="970" height="280"></a>
+<a href="/how-it-works" {{if eq .Path "/how-it-works"}}aria-current="page"{{end}}>How it works</a>
+<a href="/benchmarks" {{if eq .Path "/benchmarks"}}aria-current="page"{{end}}>Benchmarks</a>
+<a class="enter" href="/dashboard">Dashboard <span aria-hidden="true">↗</span></a>
+</nav></header>
+<main>
+{{if eq .Path "/"}}
+<section class="hero"><div class="wrap">
+<div><div class="kicker">Code review for GitHub</div>
+<h1>Catch bugs<br> <em>before you merge.</em></h1>
+<p>Quince reviews pull requests with Amp. It shows you the line that breaks, explains what goes wrong and suggests a fix.</p>
+{{template "install"}}</div>
+<svg class="orchard" viewBox="0 0 440 366" aria-hidden="true">
+<defs>
+<g id="leaf"><path fill="currentColor" d="M0 0Q30 -52 105 -16Q53 33 0 0"/><path fill="none" stroke="#123e30" stroke-width="2" d="M0 0Q37 -10 81 -13"/></g>
+<path id="star" fill="#fff1c2" d="M0 -12Q1 -1 10 0Q1 1 0 12Q-1 1 -10 0Q-1 -1 0 -12"/>
+</defs>
+<circle cx="217" cy="184" r="163" fill="#194e39"/>
+<g fill="none" stroke="#91bc78" stroke-width="1.4"><path d="M16 298Q144 329 186 173T380 32M173 207Q252 128 396 187M165 212Q125 91 46 82"/></g>
+<g color="#70aa66"><use href="#leaf" transform="translate(119 272) rotate(134)"/><use href="#leaf" transform="translate(159 222) rotate(208)"/><use href="#leaf" transform="translate(251 74) rotate(-103) scale(.7)"/><use href="#leaf" transform="translate(291 53) rotate(24)"/><use href="#leaf" transform="translate(346 171) rotate(-26) scale(.82)"/></g>
+<g color="#398258"><use href="#leaf" transform="translate(86 292) rotate(195) scale(.72)"/><use href="#leaf" transform="translate(182 179) rotate(-111) scale(1.4)"/><use href="#leaf" transform="translate(150 241) rotate(58) scale(1.2)"/><use href="#leaf" transform="translate(314 165) rotate(42)"/></g>
+<image href="/assets/quince-mark.svg" x="75" y="39" width="278" height="278" transform="rotate(-14 214 178)"/>
+<use href="#star" x="67" y="146"/><use href="#star" x="331" y="294"/><use href="#star" x="392" y="111"/><use href="#star" x="114" y="38"/>
+</svg></div></section>
+<section class="wrap example">
+<div><div class="kicker">A review from ReviewBench</div><h2>One key, twice.</h2>
+<p>A pull request defined <code>env</code> twice in one GitHub Actions step. The workflow would fail before it even started.</p>
+<a href="https://github.com/NightHawkATL/ntp-dashboard/blob/2378227172859b977f576fa1a1e3dfd4b52fa524/.github/workflows/grype-remediation-suggestions.yml#L29-L34" class="more">View the original lines ↗</a></div>
+<article><div class="file">grype-remediation-suggestions.yml</div>
+<pre><span>29   env:</span><span>30     GH_TOKEN: …</span><span>31     REPO: …</span><b>32   env:</b><b>33     GH_TOKEN: …</b><b>34     REPO: …</b></pre>
+<div class="finding"><strong><img src="/assets/quince-mark.svg" alt="" width="23" height="23">Quince <small>High</small></strong>
+The run-ID step declares <code>env</code> twice in the same mapping. GitHub Actions rejects the workflow definition before either a weekly scan completion or a manual dispatch can run it.
+<p><b>Suggested fix:</b> Delete the second <code>env</code> block.</p></div></article>
+</section>
+<section class="wrap note"><div class="kicker">From the benchmark</div><h2>{{.Full.Found}} of {{.Full.Total}} high-severity bugs found.</h2>
+<p>We ran a single reviewer on {{.Full.Usable}} pull requests. See what it missed, how long it took and when a second opinion helped.</p>
+<a class="more" href="/benchmarks">Explore the results →</a></section>
+{{else if eq .Path "/how-it-works"}}
+<div class="wrap reading"><div class="kicker">How it works</div><h1>From pull request<br> to <em>GitHub check.</em></h1>
+<p class="lead">Quince reviews a specific commit. When you push a new one, Quince checks the new diff instead of posting stale findings.</p>
+<section><h2>Choose the repositories</h2><p>Install the GitHub App and select the repositories you want reviewed. The Quince operator must approve each repository and connect it to an Amp project before any reviews run. Dashboard access requires an account in the configured Amp workspace.</p>{{template "install"}}</section>
+<section><h2>Review the changed lines</h2><p>Open or reopen a pull request, mark a draft ready, or push a commit. An Amp reviewer reads the diff in the context of the repository. Only findings on added or modified lines qualify for the check.</p></section>
+<section><h2>Get a second opinion when it matters</h2><p>Two or more high or critical findings trigger an independent review if time permits. On large changes of at least 1,000 added or modified lines, Quince can start that pass early and stop it if it isn’t needed.</p>
+<p>Each reviewer can propose up to 40 findings. Quince drops second-pass findings that overlap the first reviewer’s lines in the same file. It keeps up to 20, prioritising severity and giving the first reviewer the tie.</p></section>
+<section><h2>Read the check on GitHub</h2><p>The <b>Amp Review</b> check fails when a finding meets your blocking threshold. Advisory findings alone give a neutral check. No findings give a passing check, though the reviewer can still miss bugs.</p>
+<p>Each Amp user has a separate encrypted review history. Agents can read that user’s reviews through MCP. Only the owner can change settings, cancel work or request a rerun in the dashboard.</p><a class="more" href="/benchmarks">See how we measured accuracy →</a></section></div>
+{{else}}
+<div class="wrap research"><div class="kicker">ReviewBench · December 2026</div><h1>What did Quince <em>catch?</em></h1>
+{{with .Full}}<p class="lead">On {{.Usable}} pull requests, {{.Model}} at {{.Effort}} effort caught <b>{{.Found}} of {{.Total}}</b> known high-severity bugs. That leaves 102 misses. This run tested the first reviewer alone.</p>
+<dl><div><dt>High-severity F1</dt><dd>{{printf "%.1f" .F1}}%</dd></div><div><dt>Precision</dt><dd>{{printf "%.1f" .Precision}}%</dd></div><div><dt>Recall</dt><dd>{{.Recall}}%</dd></div><div><dt>Median time</dt><dd>{{.Seconds}} s</dd></div></dl>{{end}}
+<section id="compare"><div class="kicker">Development set · 25 pull requests</div><h2>Compare individual reviewers</h2>
+<p>Only Sol ran on all 219 PRs. These six runs used the same 25 PRs, severity rules and parser. The set contains 35 high-severity bugs.</p>
+<nav aria-label="Rank models by"><a href="?metric=f1#compare" {{if eq .Metric "f1"}}aria-current="true"{{end}}>High F1</a><a href="?metric=time#compare" {{if eq .Metric "time"}}aria-current="true"{{end}}>Median time</a><a href="?metric=cost#compare" {{if eq .Metric "cost"}}aria-current="true"{{end}}>Cost per review</a></nav>
+<ol>{{range .Models}}
+<li><div><b>{{.Model}}</b> <small>{{.Effort}} effort</small></div>
+{{if eq $.Metric "time"}}<meter aria-label="Median seconds" max="{{$.Last.Seconds}}" value="{{.Seconds}}"></meter><strong>{{.Seconds}} s</strong><small>{{.Timed}} timed</small>
+{{else if eq $.Metric "cost"}}<meter aria-label="Cost in cents" max="{{$.Last.Cents}}" value="{{.Cents}}"></meter><strong>${{printf "%.2f" .Dollars}}</strong><small>{{.Usable}} usable</small>
+{{else}}<meter aria-label="High F1 percent" max="100" value="{{.F1}}"></meter><strong>{{printf "%.1f" .F1}}%</strong><small>{{.Found}} found</small>{{end}}</li>{{end}}</ol>
+{{if eq .Metric "time"}}<p>Lower is faster. We timed successful final attempts only. Some models finished fewer than 25, so these medians can hide slow failures.</p>
+{{else if eq .Metric "cost"}}<p>Lower is cheaper. These are mean recorded Amp credit costs in US dollars, sometimes from partial samples. Usable counts show how many reviews returned usable results out of 25. Subscription billing differs.</p>
+{{else}}<p>Higher is better. DeepSeek and Sol each found 16 high-severity bugs, but only 12 were the same bugs. F1 balances precision and recall, giving each eligible PR equal weight.</p>{{end}}
+</section>
+<section><h2>What did the second pass add?</h2><p>Replaying the two-finding trigger with Sol and DeepSeek caught 18 high-severity bugs instead of 16. A separate end-to-end run also caught 18. Neither result tells us how the pair would perform on all 219 PRs.</p></section>
+<section><h2>How we scored the reviews</h2><p>Claude Sonnet 5 compared each finding with ReviewBench’s reference set. Precision measures the share of matched findings that were real bugs. The judge excluded unmatched findings, so the 99% figure only describes findings it could match.</p>
+<p>Recall measures the share of known bugs found. We averaged precision and recall separately across eligible PRs, then took their harmonic mean for F1. That’s why 60.4% average recall can coexist with 43% of individual bugs found.</p>
+<p>These are single local runs, not official leaderboard scores. The local runner didn’t enforce the portal’s network restrictions. The runs predate Quince’s change to collect up to 40 candidates per reviewer.</p>
+<a class="more" href="https://github.com/lox/amp-mcp-gateway/tree/dce0da82d91123946e439c8536512b0d2f964599/docs/reviewbench">Inspect the scoring script and data ↗</a></section></div>
+{{end}}
+</main>
+<footer class="wrap"><img src="/assets/quince-mark.svg" alt="" width="28" height="28"> quince.sh <a href="https://github.com/lox/quince">GitHub ↗</a><a href="/dashboard">Dashboard →</a></footer></body></html>
+{{define "install"}}<a class="install" href="https://github.com/apps/quince-reviewbot/installations/new">Install on GitHub <span aria-hidden="true">↗</span></a>{{end}}

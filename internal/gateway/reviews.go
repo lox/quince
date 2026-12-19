@@ -297,6 +297,7 @@ func reviewUsage(days []reviews.DailyUsage) any {
 
 func (g *Gateway) registerReviews(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", g.reviewsPage)
+	mux.HandleFunc("GET /dashboard", g.reviewsPage)
 	mux.HandleFunc("GET /integrations/reviews", func(w http.ResponseWriter, r *http.Request) {
 		target := url.URL{Path: "/", RawQuery: r.URL.RawQuery}
 		http.Redirect(w, r, target.String(), http.StatusPermanentRedirect)

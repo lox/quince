@@ -109,6 +109,9 @@ func TestReviewsBrowserAuthorizationAndSecretRetention(t *testing.T) {
 	if w := formRequest(h, cookie, "POST", "/integrations/reviews", values); w.Code != http.StatusSeeOther {
 		t.Fatal("blank secret fields did not retain credentials")
 	}
+	if w := formRequest(h, cookie, "GET", "/dashboard?app=lox", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Configure lox") {
+		t.Fatalf("dashboard lost the signed-in user's integration: %d", w.Code)
+	}
 	for _, query := range []string{"", "?app=lox", "?repo=lox%2Frepo&pr=1"} {
 		legacy := formRequest(h, cookie, "GET", "/integrations/reviews"+query, nil)
 		if legacy.Code != http.StatusPermanentRedirect || legacy.Header().Get("Location") != "/"+query {
@@ -432,7 +435,7 @@ func adminUI(t *testing.T, g *Gateway) (http.Handler, *http.Cookie) {
 	}
 	mux := http.NewServeMux()
 	a.Register(mux)
-	mux.Handle("/", a.Require(g.UI()))
+	a.RegisterSite(mux, g.UI())
 	r := httptest.NewRequest("POST", "/login", strings.NewReader("password=test-login"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()

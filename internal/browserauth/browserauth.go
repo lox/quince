@@ -220,6 +220,22 @@ func (a *Auth) Register(mux *http.ServeMux) {
 	mux.Handle("/logout", cop.Handler(http.HandlerFunc(a.logout)))
 }
 
+// RegisterSite keeps existing dashboard bookmarks and signed-in visits to /
+// private. Only an anonymous visit without dashboard selections sees the site.
+func (a *Auth) RegisterSite(mux *http.ServeMux, dashboard http.Handler) {
+	private := a.Require(dashboard)
+	mux.Handle("/", private)
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := a.session(r); ok || a.portalUserID != "" || dashboardQuery(r) != "" {
+			private.ServeHTTP(w, r)
+			return
+		}
+		webui.Site(w, r)
+	})
+	mux.HandleFunc("GET /how-it-works", webui.Site)
+	mux.HandleFunc("GET /benchmarks", webui.Site)
+}
+
 // Require redirects unauthenticated requests to the login page and otherwise
 // adds the authenticated subject to the request context.
 func (a *Auth) Require(next http.Handler) http.Handler {
@@ -242,7 +258,7 @@ func (a *Auth) Require(next http.Handler) http.Handler {
 				return
 			}
 			login := "/login"
-			if r.Method == http.MethodGet && (r.URL.Path == "/" || r.URL.Path == "/integrations/reviews") {
+			if r.Method == http.MethodGet && (r.URL.Path == "/" || r.URL.Path == "/dashboard" || r.URL.Path == "/integrations/reviews") {
 				login += dashboardQuery(r)
 			}
 			http.Redirect(w, r, login, http.StatusSeeOther)

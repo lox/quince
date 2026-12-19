@@ -1,5 +1,7 @@
 # Quince
 
+[Quince](https://quince.sh) reviews GitHub pull requests with Amp. Read [how it works](https://quince.sh/how-it-works), compare [benchmark results](https://quince.sh/benchmarks) or open the [private dashboard](https://quince.sh/dashboard). Signed-in users still see their reviews at `/`.
+
 Standalone GitHub App reviewer extracted from `lox/amp-mcp-gateway` at `9bd7c36943e525cb720d59f5207b5bd79a3b43f3`. Keep the GitHub App, required `Amp Review` check, execution modes and `lox-reviewbot` ReviewBench identity unchanged.
 
 Run `mise trust`, `mise install`, then `mise run check`. Build with `mise exec -- go build -o bin/quince ./cmd/quince`. For deployment use the Dockerfile, which also installs the pinned Amp CLI. Run one process on one persistent SQLite volume behind an HTTPS proxy preserving Host. Start with at least 1 GB of memory.

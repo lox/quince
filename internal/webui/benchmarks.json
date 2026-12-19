@@ -1,0 +1,95 @@
+{
+  "full": {
+    "model": "GPT-6.2 Sol",
+    "effort": "medium",
+    "precision": 99.0,
+    "recall": 60.4,
+    "f1": 75.0,
+    "found": 77,
+    "total": 179,
+    "usable": 219,
+    "seconds": 92,
+    "timed": 219,
+    "cents": null
+  },
+  "models": [
+    {
+      "model": "GPT-6.2 Sol",
+      "effort": "medium",
+      "precision": 100,
+      "recall": 53.3,
+      "f1": 69.6,
+      "found": 16,
+      "total": 35,
+      "usable": 25,
+      "seconds": 108,
+      "timed": 20,
+      "cents": 36
+    },
+    {
+      "model": "GPT-6.3 Astra",
+      "effort": "medium",
+      "precision": 100,
+      "recall": 53.3,
+      "f1": 69.6,
+      "found": 16,
+      "total": 35,
+      "usable": 25,
+      "seconds": 53,
+      "timed": 25,
+      "cents": 92
+    },
+    {
+      "model": "Gemini 4 Neon",
+      "effort": "medium",
+      "precision": 90.9,
+      "recall": 49.4,
+      "f1": 64.0,
+      "found": 18,
+      "total": 35,
+      "usable": 25,
+      "seconds": 429,
+      "timed": 25,
+      "cents": 129
+    },
+    {
+      "model": "DeepSeek V4.1 Flash",
+      "effort": "high",
+      "precision": 100,
+      "recall": 58.8,
+      "f1": 74.1,
+      "found": 16,
+      "total": 35,
+      "usable": 20,
+      "seconds": 254,
+      "timed": 16,
+      "cents": 11
+    },
+    {
+      "model": "Gemini 4 Hydrogen",
+      "effort": "high",
+      "precision": 87.5,
+      "recall": 38.1,
+      "f1": 53.1,
+      "found": 14,
+      "total": 35,
+      "usable": 19,
+      "seconds": 212,
+      "timed": 18,
+      "cents": 54
+    },
+    {
+      "model": "Grok 4.7",
+      "effort": "high",
+      "precision": 85.7,
+      "recall": 17.4,
+      "f1": 28.9,
+      "found": 8,
+      "total": 35,
+      "usable": 25,
+      "seconds": 133,
+      "timed": 21,
+      "cents": 138
+    }
+  ]
+}

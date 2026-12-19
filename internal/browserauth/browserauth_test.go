@@ -26,6 +26,33 @@ func demoAuth(t *testing.T) *Auth {
 	return a
 }
 
+func TestPublicSiteKeepsDashboardPrivate(t *testing.T) {
+	a := demoAuth(t)
+	mux := http.NewServeMux()
+	a.Register(mux)
+	a.RegisterSite(mux, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("anonymous request reached the account handler")
+	}))
+	for _, path := range []string{"/", "/how-it-works", "/benchmarks", "/benchmarks?metric=cost", "/benchmarks?metric=time"} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
+			t.Errorf("%s: %d %v", path, w.Code, w.Header())
+		}
+	}
+	for path, login := range map[string]string{
+		"/dashboard": "/login", "/dashboard?pr=42": "/login?pr=42",
+		"/?app=private": "/login?app=private", "/assets/reviews.js": "/login",
+		"/integrations/reviews?status=failed": "/login?status=failed",
+	} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != login {
+			t.Errorf("%s: %d %v", path, w.Code, w.Header())
+		}
+	}
+}
+
 func TestPublicStylesheetDoesNotExposeAuthenticatedRoutes(t *testing.T) {
 	a := demoAuth(t)
 	mux := http.NewServeMux()
