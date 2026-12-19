@@ -52,6 +52,34 @@ explicit transient failures after 5 then 20 seconds. If a completed answer fails
 validation and a call remains, it asks once for corrected JSON without another
 review. It never retries a truncated stream or accepts a different thread.
 
+## Review presets
+
+Use [ReviewBench 4055596](https://github.com/review-bench/ReviewBench/tree/4055596a2bfa9e933a086e5311116f8b1c2b118a).
+`dev` selects its 25 test PRs and `full` selects all 219. `stress` looks up
+four fixed PR keys in the full manifest and rejects missing or duplicate
+matches before starting any review. List the original indices and keys offline:
+
+```sh
+python3 docs/reviewbench.py ../ReviewBench stress
+```
+
+At this revision the output should be:
+
+```text
+9 DisciplinedSoftware_Codebase-Conversion_1-4b46d68c
+48 WhatIfWeDigDeeper_application-tracker_261-c1bdc879
+111 hoangsonww_Claude-Code-Agent-Monitor_58-cd6b385a
+195 tallclub_matimo_77-7e783139
+```
+
+To spend Amp credits, append `--run amp-review-bench` with `AMP_API_KEY`
+exported. Run from a fresh directory using absolute paths to the script and
+checkout to keep `./findings` separate from other runs. This runs the image
+built above in `reviewbot-v2` mode and stops on the first failure. Judging
+is separate.
+
+## Local scoring
+
 To score locally, follow ReviewBench's
 [offline evaluation](https://github.com/review-bench/ReviewBench/blob/main/docs/OFFLINE_EVAL.md)
 with judge `claude-sonnet-5`. Its `models.json` example also needs
