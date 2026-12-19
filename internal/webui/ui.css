@@ -570,6 +570,17 @@
   min-height: 44px;
   margin-bottom: 16px;
 }
+.login form:has([name="installation"]) {
+  margin-bottom: 16px;
+}
+.login form[action="/logout"] button {
+  background: transparent;
+  color: var(--heading);
+  border-color: var(--control);
+}
+.login form[action="/logout"] button:hover {
+  background: var(--inset);
+}
 .login button,
 .login .button {
   width: 100%;

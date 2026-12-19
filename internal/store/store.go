@@ -114,6 +114,16 @@ func (s *Store) LoadToken(ctx context.Context, id string) ([]byte, error) {
 	return s.open("token:"+id, b)
 }
 
+// Reserve inserts an immutable record only if its key is unclaimed.
+func (s *Store) Reserve(ctx context.Context, b []byte, id string) (bool, error) {
+	result, err := s.db.ExecContext(ctx, "INSERT INTO tokens VALUES (?,?) ON CONFLICT(id) DO NOTHING", id, s.seal("token:"+id, b))
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
+}
+
 // SaveToken stores b under id. See keys.go.
 // An explicit transaction ensures cancellation either rolls back before commit
 // or lets Commit finish without reporting a committed write as cancelled.

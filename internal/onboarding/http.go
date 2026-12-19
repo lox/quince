@@ -1,0 +1,155 @@
+// Package onboarding implements the staging-only, no-execution connection flow.
+package onboarding
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"html/template"
+	"io"
+	"net/http"
+	"sync"
+	"time"
+
+	"ampcode.com/lox/quince/internal/webui"
+)
+
+// OAuth verifiers, GitHub sessions and one-time tickets expire on restart.
+type cache[T any] struct {
+	mu      sync.Mutex
+	entries map[string]entry[T]
+}
+type entry[T any] struct {
+	value   T
+	expires time.Time
+}
+
+func (c *cache[T]) put(value T) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = make(map[string]entry[T])
+	}
+	now := time.Now()
+	for k, v := range c.entries {
+		if !v.expires.After(now) {
+			delete(c.entries, k)
+		}
+	}
+	if len(c.entries) >= 1024 {
+		return ""
+	}
+	k := rand.Text()
+	c.entries[k] = entry[T]{value, now.Add(10 * time.Minute)}
+	return k
+}
+
+func (c *cache[T]) get(key string, consume bool) (T, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v := c.entries[key]
+	if consume {
+		delete(c.entries, key)
+	}
+	return v.value, v.expires.After(time.Now())
+}
+
+func cookieValue(r *http.Request, name string) string {
+	c, err := r.Cookie(name)
+	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+
+func readJSON(ctx context.Context, client *http.Client, target, token string, value any) int {
+	req, err := http.NewRequestWithContext(ctx, "GET", target, nil)
+	if err != nil {
+		return 0
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	return responseJSON(client, req, value)
+}
+
+func responseJSON(client *http.Client, req *http.Request, value any) int {
+	res, err := client.Do(req)
+	if err != nil {
+		return 0
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return res.StatusCode
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, 2<<20))
+	if err != nil || json.Unmarshal(data, value) != nil {
+		return 0
+	}
+	return 200
+}
+
+func protect(mux *http.ServeMux, origin string) http.Handler {
+	for _, path := range webui.Public {
+		mux.HandleFunc("GET "+path, webui.Asset)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "strict-origin")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		if "https://"+r.Host != origin {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == "POST" {
+			// /connect explicitly checks the staging broker and tenant origins.
+			if r.URL.Path != "/connect" && r.URL.Path != "/redeem" && r.Header.Get("Origin") != origin {
+				deny(w)
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, 8192)
+			if r.ParseForm() != nil {
+				http.Error(w, "Invalid form", 400)
+				return
+			}
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func deny(w http.ResponseWriter) { render(w, view{Status: 403, Step: "denied"}) }
+
+type view struct {
+	Step, Slug, Ticket, Destination, Owner, Actor string
+	Status                                        int
+	Owners                                        []claim
+	Reserved                                      map[int64]bool
+	Partial                                       bool
+}
+
+func render(w http.ResponseWriter, v view) {
+	if v.Step == "reserved" {
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action "+v.Destination)
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if v.Status != 0 {
+		w.WriteHeader(v.Status)
+	}
+	_ = page.Execute(w, v)
+}
+
+var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
+<html lang="en" class="login"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect · Quince</title>` + webui.Head + `</head>
+<body><div class="login-shell"><header class="login-brand"><img src="/assets/quince-logo-dark.svg" alt="Quince" width="970" height="280"><p>Connect GitHub and Amp for pull request reviews.</p><span class="login-domain">Staging · Reviews disabled</span></header><main>
+{{if eq .Step "login"}}<h1>Connect GitHub</h1><p>Sign in with the GitHub account you received an invitation for. Setup won’t start reviews or spend Amp credits.</p><a class="button primary" href="/login">Continue with GitHub</a>
+{{else if eq .Step "choose"}}<h1>GitHub installations</h1><p>Add your personal account and any organisations you own. All installations in this Quince account share one Amp service account.</p>
+{{if .Partial}}<p role="alert">GitHub couldn’t verify every installation. <a href="/">Try again</a></p>{{end}}
+{{range .Owners}}<form method="post" action="/reserve"><button name="installation" value="{{.Installation}}">{{if index $.Reserved .Installation}}{{.Login}} reserved · Continue{{else}}Reserve {{.Login}}{{end}}</button></form>{{else}}<p>No eligible installations found. Check your GitHub permissions or install the staging App, then refresh.</p>{{end}}
+<p><a href="https://github.com/apps/{{.Slug}}/installations/new">Install on GitHub</a></p><form method="post" action="/logout"><button>Sign out</button></form>
+{{else if eq .Step "reserved"}}<h1>{{.Owner}} reserved</h1><p>Continue to {{.Destination}} to check your Amp connection. If you’ve already connected Amp, you won’t need to enter the token again.</p><form method="post" action="{{.Destination}}/connect"><input type="hidden" name="ticket" value="{{.Ticket}}"><button>Continue to Amp setup</button></form>
+{{else if eq .Step "connect"}}<h1>Connect Amp</h1>{{if eq .Status 502}}<p role="alert">GitHub couldn’t confirm ownership. Nothing was saved. Re-enter your token to retry.</p>{{end}}<p>Use your dedicated service account. Select only thread write, metadata read and contents read. Never enter a personal or full-access key.</p><form method="post" action="/connect" autocomplete="off"><input type="hidden" name="ticket" value="{{.Ticket}}"><label for="token">Service account token</label><input type="password" name="token" id="token" required autocomplete="off"><button>Check and save token</button></form>
+{{else if eq .Step "pending"}}<h1>Pending verification</h1><p>{{.Owner}} is reserved. Your workspace admin must confirm {{.Actor}}, the billing workspace, project ID and source repository before reviews can run.</p><a href="{{.Destination}}">Add another installation</a>
+{{else if eq .Step "conflict"}}<h1>Already reserved</h1><p>This connection can’t be replaced. Contact the pilot administrator.</p>
+{{else if eq .Step "invalid"}}<h1>Couldn’t verify Amp</h1><p>Check the service account and token permissions. Nothing was saved.</p><a href="{{.Destination}}">Restart setup</a>
+{{else if eq .Step "unavailable"}}<h1>GitHub unavailable</h1><p>Couldn’t check your installations. Try again in a moment.</p><a href="{{.Destination}}/">Try again</a> · <a href="{{.Destination}}/login">Sign in again</a>
+{{else}}<h1>Connection unavailable</h1><p>Restart setup from your invitation. Check that you’re signed in as the invited GitHub owner.</p>{{end}}
+</main></div></body></html>`))
