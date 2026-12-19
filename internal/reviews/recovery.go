@@ -118,7 +118,9 @@ func (s *Service) recoverAnswer(ctx context.Context, gh *githubSession, key stri
 	if err != nil {
 		return true, nil
 	}
-	result, j.Conclusion, j.Omitted = Finalize(result, changed, j.FailOn)
+	result, j.Omitted = Anchor(result, changed)
+	result = result.Single()
+	j.Conclusion = result.conclusion(j.FailOn)
 	j.Result = &result
 	return false, nil
 }

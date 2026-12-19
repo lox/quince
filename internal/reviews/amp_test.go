@@ -215,16 +215,15 @@ func TestFindingValidationAndChangedLines(t *testing.T) {
 	if len(lines) != 3 || !lines[3] || !lines[4] || !lines[22] {
 		t.Fatalf("lines: %+v", lines)
 	}
-	_, conclusion, _ := Finalize(result, map[string]map[int]bool{"a.go": lines}, "critical")
-	if conclusion != "neutral" {
+	anchored, _ := Anchor(result, map[string]map[int]bool{"a.go": lines})
+	if conclusion := anchored.conclusion("critical"); conclusion != "neutral" {
 		t.Fatal(conclusion)
 	}
-	_, conclusion, _ = Finalize(result, map[string]map[int]bool{"a.go": lines}, "high")
-	if conclusion != "failure" {
+	if conclusion := anchored.conclusion("high"); conclusion != "failure" {
 		t.Fatal(conclusion)
 	}
-	_, conclusion, omitted := Finalize(result, map[string]map[int]bool{"a.go": {4: true}}, "high")
-	if conclusion != "success" || omitted != 1 {
+	anchored, omitted := Anchor(result, map[string]map[int]bool{"a.go": {4: true}})
+	if anchored.conclusion("high") != "success" || omitted != 1 {
 		t.Fatal("unchanged finding affected conclusion")
 	}
 }

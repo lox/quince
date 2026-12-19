@@ -22,6 +22,8 @@ records plugin mode `reviewbot-v1` (locally run plugin modes report their base
 mode, `medium`, in the stream, so the stream's label is not checked). Each finding's message is
 `[severity] title: message Suggested fix: suggestion`.
 
+Each reviewer can return up to 40 candidates within 512 KiB of JSON. Both modes
+write at most 20 findings to the benchmark output, keeping the most severe.
 The `mode` configuration label picks the reviewer. `reviewbot-v1` (the default)
 is the first reviewer alone. `reviewbot-v2` is what production runs: when the
 first review finds two or more high or critical issues on changed lines, the

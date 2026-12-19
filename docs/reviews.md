@@ -119,10 +119,17 @@ prompt allows only the narrowest test that settles a specific suspected defect.
 
 ### Escalation
 
+Each reviewer can return up to 40 findings within 512 KiB of JSON. Quince
+filters out findings on unchanged lines before ranking. It saves and publishes
+at most 20 findings, including when it recovers an interrupted review. A single
+review keeps its original order unless more than 20 findings qualify, in which
+case Quince keeps the most severe and preserves the order of ties.
+
 When the first review has two or more high or critical findings on changed lines,
 the service runs a second, independent review in `reviewbot-v1-escalate` with the
 same prompt, within the same job timeout. It discards second-review findings
-that overlap a first-review finding in the same file. It publishes the 20 most
+that overlap any anchored first-review finding in the same file, even one
+outside the first review's top 20. It publishes the 20 most
 severe remaining findings across both reviews, favoring the first reviewer on
 ties. If the cap displaces a first-review finding, an omission notice replaces
 the first summary. The service appends the second reviewer's contribution count
@@ -227,8 +234,8 @@ exact values; a dash means no reported usage, not zero. Refresh to update.
   As in the source service, advancing the base does not invalidate a frozen review
   or trigger another paid review of the same head. A new head supersedes it.
   Missing patches cannot produce annotations; comparisons at GitHub's 300-file
-  limit fail explicitly. Validated JSON permits at most 20 findings; unanchored
-  findings are omitted before calculating the conclusion. A blocking severity
+  limit fail explicitly. Only the [selected findings](#escalation) determine
+  the conclusion. A blocking severity
   yields `failure`, advisory findings `neutral`, none `success`. If findings are
   omitted, the free-form summary is replaced with an omission notice, matching
   the source check publisher so discarded claims do not remain in the summary.
