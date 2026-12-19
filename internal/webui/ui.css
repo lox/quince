@@ -1708,7 +1708,8 @@
 }
 .site .wrap { width: min(1100px, 88%); margin: auto; }
 .site a { color: inherit; text-decoration: none; }
-.site a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.site p a, .site a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.site .hero p a { color: var(--gold); white-space: nowrap; }
 .site :focus-visible { outline: 3px solid var(--amber); outline-offset: 4px; }
 .site header, .site .hero { background: var(--green-900); color: var(--cream); }
 .site nav, .site footer, .site .finding strong {
@@ -1742,6 +1743,7 @@
 .site p { max-width: 66ch; margin: 0 0 20px; }
 .site .hero p, .site .lead { font-size: clamp(18px, 1.6vw, 21px); }
 .site .hero p { max-width: 43ch; color: #e2ebd9; }
+.site .setup-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 16px 24px; }
 .site .install {
   display: inline-flex;
   gap: 20px;
