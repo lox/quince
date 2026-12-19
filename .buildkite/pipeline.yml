@@ -1,0 +1,36 @@
+agents:
+  queue: default
+
+steps:
+  - label: ":go: Check Quince"
+    key: check
+    plugins:
+      - mise#v1.1.6:
+          version: "2026.12.3"
+          install_args: go node
+    command: |
+      set -euo pipefail
+      MISE_TASK_RUN_AUTO_INSTALL=false mise run check
+      npm ci --ignore-scripts --no-audit --no-fund
+      npm run build:css
+      git diff --exit-code -- internal/webui/assets/ui.css
+    timeout_in_minutes: 15
+
+  - label: ":docker: Build Quince image"
+    key: image
+    plugins: &fly
+      - mise#v1.1.6:
+          version: "2026.12.3"
+          install_args: flyctl
+    command: .buildkite/build-image
+    timeout_in_minutes: 15
+
+  - label: ":fly: Deploy quince.sh"
+    key: deploy
+    depends_on: [check, image]
+    if: build.source == "webhook" && build.branch == "main" && build.pull_request.id == null && build.tag == null
+    plugins: *fly
+    command: .buildkite/deploy
+    concurrency: 1
+    concurrency_group: lox-quince-production
+    timeout_in_minutes: 20
