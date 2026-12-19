@@ -1743,6 +1743,7 @@
 .site p { max-width: 66ch; margin: 0 0 20px; }
 .site .hero p, .site .lead { font-size: clamp(18px, 1.6vw, 21px); }
 .site .hero p { max-width: 43ch; color: #e2ebd9; }
+.site .setup-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 16px 24px; }
 .site .install {
   display: inline-flex;
   gap: 20px;
