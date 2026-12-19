@@ -802,6 +802,7 @@ func fullAnswer(t *testing.T, escalate bool) string {
 }
 
 func TestDiscoveryLimits(t *testing.T) {
+	t.Parallel()
 	const finding = `{"severity":"low","title":"t","message":"m","suggestion":"s","path":"main.go","startLine":3}`
 	answer := `{"summary":"ok","findings":[` + strings.Repeat(finding+",", 40) + finding + `]}`
 	if _, err := ParseResult(answer); err == nil {
