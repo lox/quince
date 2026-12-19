@@ -114,6 +114,25 @@ func (s *Store) LoadToken(ctx context.Context, id string) ([]byte, error) {
 	return s.open("token:"+id, b)
 }
 
+// Reserve stores one immutable record under all its unique keys or none of them.
+func (s *Store) Reserve(ctx context.Context, b []byte, ids ...string) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	for _, id := range ids {
+		result, err := tx.ExecContext(ctx, "INSERT INTO tokens VALUES (?,?) ON CONFLICT(id) DO NOTHING", id, s.seal("token:"+id, b))
+		if err != nil {
+			return false, err
+		}
+		if n, err := result.RowsAffected(); err != nil || n == 0 {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
+}
+
 // SaveToken stores b under id. See keys.go.
 // An explicit transaction ensures cancellation either rolls back before commit
 // or lets Commit finish without reporting a committed write as cancelled.

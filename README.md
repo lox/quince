@@ -13,3 +13,5 @@ Set `PUBLIC_URL` to the HTTPS origin, `AMP_OWNER_ID` to the existing primary Amp
 `bin/quince -database /data/reviews.db -listen :8080` starts **all** account workers, including reconciliation. Never start on a copy of live data for testing. Use the [cutover procedure](docs/cutover.md) before switching an existing App. `/healthz` checks liveness; `/health` checks worker progress and memory.
 
 See [review settings and read-only MCP](docs/reviews.md) and [ReviewBench](docs/reviewbench.md).
+
+The [shared App staging pilot](docs/onboarding.md) uses a separate command, GitHub App and volumes. It cannot run reviews.

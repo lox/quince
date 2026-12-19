@@ -1,0 +1,100 @@
+package onboarding
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+
+	"ampcode.com/lox/quince/internal/store"
+)
+
+// Tenant runs on a dedicated host with its own storage key and empty volume.
+// The expected Amp ID must come from the workspace admin, never the form.
+type Tenant struct {
+	Origin, Registry, ActorID string
+	RuntimeKey                string
+	UserID                    int64
+	Store                     *store.Store
+	Client                    *http.Client
+}
+
+type grant struct {
+	Claim claim
+	Next  string
+}
+
+const credentialKey = "pending/amp/v1"
+
+// Handler checks the broker handoff before prompting for a scoped token.
+func (a Tenant) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /connect", func(w http.ResponseWriter, r *http.Request) {
+		ticket := r.PostFormValue("ticket")
+		if ticket == "" {
+			deny(w)
+			return
+		}
+		body := url.Values{"ticket": {ticket}}
+		start := r.Header.Get("Origin") == a.Registry
+		if start {
+			body.Set("step", "start")
+		} else if r.Header.Get("Origin") != a.Origin {
+			deny(w)
+			return
+		}
+		req, err := http.NewRequestWithContext(r.Context(), "POST", a.Registry+"/redeem", strings.NewReader(body.Encode()))
+		if err != nil {
+			deny(w)
+			return
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Authorization", "Bearer "+a.RuntimeKey)
+		var g grant
+		if !responseJSON(a.Client, req, &g) || g.Claim.Destination != a.Origin || g.Claim.User != a.UserID || start != (g.Next != "") {
+			deny(w)
+			return
+		}
+		if start {
+			render(w, view{Step: "connect", Ticket: g.Next})
+			return
+		}
+		token := r.PostFormValue("token")
+		var identity struct {
+			Actor struct {
+				Type, ID string
+				Scopes   []string
+			}
+		}
+		if !strings.HasPrefix(token, "amp_pat_") || !readJSON(r.Context(), a.Client, "https://ampcode.com/api/v2/actor", token, &identity) || identity.Actor.Type != "user" || identity.Actor.ID != a.ActorID || !reviewScopes(identity.Actor.Scopes) {
+			render(w, view{Step: "invalid", Status: 403, Destination: a.Registry})
+			return
+		}
+		// Pending credentials have no path into the review worker's configuration.
+		data, err := json.Marshal(struct {
+			Claim        claim
+			Actor, Token string
+		}{g.Claim, a.ActorID, token})
+		if err != nil {
+			http.Error(w, "Cannot prepare connection", 500)
+			return
+		}
+		created, err := a.Store.Reserve(r.Context(), data, credentialKey)
+		if err != nil {
+			http.Error(w, "Cannot save connection", 500)
+			return
+		}
+		if !created {
+			render(w, view{Step: "conflict", Status: 409})
+			return
+		}
+		render(w, view{Step: "pending", Owner: g.Claim.Login, Actor: a.ActorID})
+	})
+	return protect(mux, a.Origin)
+}
+
+func reviewScopes(scopes []string) bool {
+	slices.Sort(scopes)
+	return slices.Equal(scopes, []string{"amp.api:threads.contents:read", "amp.api:threads.meta:read", "amp.api:threads:write"})
+}
