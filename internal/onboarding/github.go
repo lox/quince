@@ -291,7 +291,14 @@ func (b Broker) owners(ctx context.Context, s session, installation int64) ([]cl
 					Role, State  string
 					Organization struct{ ID int64 }
 				}
-				status := readJSON(ctx, b.Client, "https://api.github.com/user/memberships/orgs/"+a.Login, s.token, &m)
+				// Leave time for other organisations when listing choices.
+				budget := 15 * time.Second
+				if installation == 0 {
+					budget = 3 * time.Second
+				}
+				membership, stop := context.WithTimeout(ctx, budget)
+				status := readJSON(membership, b.Client, "https://api.github.com/user/memberships/orgs/"+a.Login, s.token, &m)
+				stop()
 				if status != 200 && status != 404 {
 					lookupErr = errors.New("cannot check membership")
 					continue
@@ -303,6 +310,9 @@ func (b Broker) owners(ctx context.Context, s session, installation int64) ([]cl
 				continue
 			}
 			result = append(result, claim{b.AppID, i.ID, a.ID, s.user, a.Login, b.Invites[s.user].Origin})
+			if installation != 0 {
+				return result, nil
+			}
 		}
 		if len(list.Installations) < 100 {
 			return result, lookupErr

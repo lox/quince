@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"ampcode.com/lox/quince/internal/store"
 )
@@ -64,6 +65,50 @@ func from(h http.Handler, target string, form url.Values, cookie *http.Cookie, o
 type transport func(*http.Request) (*http.Response, error)
 
 func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestInstallationLookupFailures(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client := &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+			if err := r.Context().Err(); err != nil {
+				return nil, err
+			}
+			w := httptest.NewRecorder()
+			switch r.URL.Path {
+			case "/user/installations":
+				if r.URL.Query().Get("page") != "1" {
+					w.WriteHeader(503)
+					break
+				}
+				fmt.Fprintf(w, `{"installations":[
+					{"id":55,"app_id":42,"account":{"type":"Organization","id":7,"login":"slow"}},
+					{"id":60,"app_id":42,"account":{"type":"Organization","id":8,"login":"grove"}}%s]}`, strings.Repeat(`,{}`, 98))
+			case "/user/memberships/orgs/slow":
+				<-r.Context().Done()
+				return nil, r.Context().Err()
+			case "/user/memberships/orgs/grove":
+				fmt.Fprint(w, `{"role":"admin","state":"active","organization":{"id":8}}`)
+			default:
+				t.Fatalf("unexpected request: %s", r.URL.Path)
+			}
+			return w.Result(), nil
+		})}
+		b := Broker{AppID: 42, Client: client}
+		s := session{user: 12, token: "fixture"}
+		owners, err := b.owners(t.Context(), s, 0)
+		if err == nil || len(owners) != 1 || owners[0].Installation != 60 {
+			t.Errorf("chooser lost healthy organisation after timeout: %v, %v", owners, err)
+		}
+		owners, err = b.owners(t.Context(), s, 60)
+		if err != nil || len(owners) != 1 || owners[0].Installation != 60 {
+			t.Errorf("verified installation blocked by later page: %v, %v", owners, err)
+		}
+		for _, id := range []int64{55, 99} {
+			if owners, err := b.owners(t.Context(), s, id); err == nil || len(owners) != 0 {
+				t.Errorf("expected lookup failure for unverified installation %d: %v, %v", id, owners, err)
+			}
+		}
+	})
+}
 
 func TestStagingOnboarding(t *testing.T) {
 	role, actor := "admin", "user_bot"
