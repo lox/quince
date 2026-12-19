@@ -33,21 +33,26 @@ func TestPublicStylesheetDoesNotExposeAuthenticatedRoutes(t *testing.T) {
 	mux.Handle("/", a.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatal("unauthenticated request reached protected handler")
 	})))
-	for _, path := range []string{"/assets/ui.css", "/assets/live.js", "/approvals"} {
+	public := map[string]string{"/assets/ui.css": "text/css", "/assets/quince-logo-dark.svg": "image/svg+xml", "/assets/quince-mark.svg": "image/svg+xml", "/favicon.ico": "image/"}
+	for _, path := range []string{"/assets/ui.css", "/assets/quince-logo-dark.svg", "/assets/quince-mark.svg", "/favicon.ico", "/assets/reviews.js", "/assets/quince-logo.svg", "/approvals"} {
 		t.Run(path, func(t *testing.T) {
 			response := httptest.NewRecorder()
 			mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
-			if path != "/assets/ui.css" {
+			contentType, ok := public[path]
+			if !ok {
 				if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/login" {
 					t.Fatalf("protected route: %d %v", response.Code, response.Header())
 				}
 				return
 			}
-			if response.Code != http.StatusOK || !strings.HasPrefix(response.Header().Get("Content-Type"), "text/css") || response.Header().Get("Cache-Control") != "no-cache" {
-				t.Fatalf("stylesheet: %d %v", response.Code, response.Header())
+			if response.Code != http.StatusOK || !strings.HasPrefix(response.Header().Get("Content-Type"), contentType) || response.Header().Get("Cache-Control") != "no-cache" {
+				t.Fatalf("public file: %d %v", response.Code, response.Header())
+			}
+			if path != "/assets/ui.css" {
+				return
 			}
 			css := response.Body.String()
-			for _, selector := range []string{".dashboard", ".login", ".setup", ".pending", ".succeeded", ".failed", ".denied", ".unknown"} {
+			for _, selector := range []string{".dashboard", ".login", ".login-brand", ".review-job", ".succeeded", ".failed", ".unknown"} {
 				if !strings.Contains(css, selector) {
 					t.Errorf("compiled stylesheet missing %s", selector)
 				}

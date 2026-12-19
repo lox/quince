@@ -196,8 +196,11 @@ func New(ctx context.Context, c Config) (*Auth, error) {
 
 // Register registers the authentication endpoints on mux.
 func (a *Auth) Register(mux *http.ServeMux) {
-	// Sign-in needs styling before a session exists. Expose only this exact file.
-	mux.HandleFunc("GET /assets/ui.css", webui.Stylesheet)
+	// Sign-in needs styling and brand files before a session exists. Expose
+	// only these exact files.
+	for _, path := range webui.Public {
+		mux.HandleFunc("GET "+path, webui.Asset)
+	}
 	cop := http.NewCrossOriginProtection()
 	if a.portalUserID != "" {
 		mux.Handle("GET /login", a.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -642,9 +645,12 @@ func methodNotAllowed(w http.ResponseWriter, allow string) {
 	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 }
 
-var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
-<html lang="en" class="login"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Quince sign in</title><link rel="stylesheet" href="/assets/ui.css"></head><body><main><h1>Sign in</h1><p>Enter the configured password to continue.</p>{{if .}}<p class="error">{{.}}</p>{{end}}<form method="post" action="/login"><label for="password">Password</label><input id="password" name="password" type="password" required autofocus><button type="submit">Sign in</button></form></main></body></html>`))
+// loginShell frames both sign-in pages: the brand panel, then the form.
+const loginShell = `<!doctype html>
+<html lang="en" class="login"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in · Quince</title>` + webui.Head + `</head>
+<body><div class="login-shell"><header class="login-brand"><img src="/assets/quince-logo-dark.svg" alt="Quince" width="970" height="280"><p>Amp code review for your GitHub pull requests.</p><span class="login-domain">quince.sh</span></header>
+<main>{{template "form" .}}</main></div></body></html>`
 
-var ampLoginPage = template.Must(template.New("amp-login").Parse(`<!doctype html>
-<html lang="en" class="login"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quince sign in</title><link rel="stylesheet" href="/assets/ui.css"></head><body><main><h1>Sign in with your Amp account</h1><p>Your review settings and history stay private to you.</p><a class="button primary" href="/auth/amp/login">Continue with Amp</a></main></body></html>`))
+var loginPage = template.Must(template.Must(template.New("login").Parse(loginShell)).Parse(`{{define "form"}}<h1>Sign in</h1><p>Enter the configured password to continue.</p>{{if .}}<p class="error" role="alert">{{.}}</p>{{end}}<form method="post" action="/login"><label for="password">Password</label><input id="password" name="password" type="password" required autofocus><button type="submit">Sign in</button></form>{{end}}`))
+
+var ampLoginPage = template.Must(template.Must(template.New("amp-login").Parse(loginShell)).Parse(`{{define "form"}}<h1>Sign in with your Amp account</h1><p>Your review settings and history stay private to you.</p><a class="button primary" href="/auth/amp/login">Continue with Amp</a>{{end}}`))
