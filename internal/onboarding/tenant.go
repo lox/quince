@@ -38,8 +38,19 @@ func (a Tenant) Handler() http.Handler {
 		}
 		body := url.Values{"ticket": {ticket}}
 		start := r.Header.Get("Origin") == a.Registry
+		var needsToken bool
 		if start {
-			body.Set("step", "start")
+			saved, err := a.Store.LoadToken(r.Context(), credentialKey)
+			if err != nil {
+				http.Error(w, "Cannot read connection", 500)
+				return
+			}
+			needsToken = saved == nil
+			if needsToken {
+				body.Set("step", "start")
+			} else {
+				body.Set("step", "existing")
+			}
 		} else if r.Header.Get("Origin") != a.Origin {
 			deny(w)
 			return
@@ -61,18 +72,13 @@ func (a Tenant) Handler() http.Handler {
 			}
 			return
 		}
-		if status != 200 || g.Claim.Destination != a.Origin || g.Claim.User != a.UserID || start != (g.Next != "") {
+		if status != 200 || g.Claim.Destination != a.Origin || g.Claim.User != a.UserID || needsToken != (g.Next != "") {
 			deny(w)
 			return
 		}
 		pending := view{Step: "pending", Owner: g.Claim.Login, Actor: a.ActorID, Destination: a.Registry}
 		if start {
-			saved, err := a.Store.LoadToken(r.Context(), credentialKey)
-			if err != nil {
-				http.Error(w, "Cannot read connection", 500)
-				return
-			}
-			if saved != nil {
+			if !needsToken {
 				render(w, pending)
 				return
 			}

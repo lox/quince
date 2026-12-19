@@ -149,20 +149,21 @@ func (b Broker) Handler() http.Handler {
 			render(w, view{Step: "login"})
 			return
 		}
-		owners, err := b.owners(r.Context(), s, 0)
-		if err != nil {
+		owners, lookupErr := b.owners(r.Context(), s, 0)
+		if lookupErr != nil && len(owners) == 0 {
 			render(w, view{Step: "unavailable", Status: 502})
 			return
 		}
 		reserved := make(map[int64]bool)
 		for _, c := range owners {
-			reserved[c.Installation], err = c.reserved(r.Context(), b.Store)
+			mine, err := c.reserved(r.Context(), b.Store)
 			if err != nil {
 				http.Error(w, "Cannot read reservations", 500)
 				return
 			}
+			reserved[c.Installation] = mine
 		}
-		render(w, view{Step: "choose", Owners: owners, Reserved: reserved, Slug: b.Slug})
+		render(w, view{Step: "choose", Owners: owners, Reserved: reserved, Slug: b.Slug, Partial: lookupErr != nil})
 	})
 	mux.HandleFunc("POST /reserve", func(w http.ResponseWriter, r *http.Request) {
 		key := cookieValue(r, cookie)
@@ -198,9 +199,9 @@ func (b Broker) Handler() http.Handler {
 	// Only the tenant server redeems this single-use capability. Revalidate
 	// the GitHub grant after the browser handoff and before accepting a key.
 	mux.HandleFunc("POST /redeem", func(w http.ResponseWriter, r *http.Request) {
-		first := r.PostFormValue("step") == "start"
+		step := r.PostFormValue("step")
 		pool := &confirmations
-		if first {
+		if step == "start" || step == "existing" {
 			pool = &tickets
 		}
 		key := r.PostFormValue("ticket")
@@ -233,7 +234,7 @@ func (b Broker) Handler() http.Handler {
 				continue
 			}
 			var next string
-			if first {
+			if step == "start" {
 				next = confirmations.put(t)
 				if next == "" {
 					http.Error(w, "Try again later", 429)
@@ -255,6 +256,7 @@ func (b Broker) owners(ctx context.Context, s session, installation int64) ([]cl
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var result []claim
+	var lookupErr error
 	for page := 1; page <= 10; page++ {
 		var list struct {
 			Installations []struct {
@@ -269,7 +271,7 @@ func (b Broker) owners(ctx context.Context, s session, installation int64) ([]cl
 		}
 		path := fmt.Sprintf("https://api.github.com/user/installations?per_page=100&page=%d", page)
 		if readJSON(ctx, b.Client, path, s.token, &list) != 200 {
-			return nil, errors.New("cannot list installations")
+			return result, errors.New("cannot list installations")
 		}
 		for _, i := range list.Installations {
 			if installation != 0 && installation != i.ID {
@@ -291,7 +293,8 @@ func (b Broker) owners(ctx context.Context, s session, installation int64) ([]cl
 				}
 				status := readJSON(ctx, b.Client, "https://api.github.com/user/memberships/orgs/"+a.Login, s.token, &m)
 				if status != 200 && status != 404 {
-					return nil, errors.New("cannot check membership")
+					lookupErr = errors.New("cannot check membership")
+					continue
 				}
 				if status == 404 || m.Role != "admin" || m.State != "active" || m.Organization.ID != a.ID {
 					continue
@@ -302,7 +305,7 @@ func (b Broker) owners(ctx context.Context, s session, installation int64) ([]cl
 			result = append(result, claim{b.AppID, i.ID, a.ID, s.user, a.Login, b.Invites[s.user].Origin})
 		}
 		if len(list.Installations) < 100 {
-			return result, nil
+			return result, lookupErr
 		}
 	}
 	return nil, errors.New("too many installations")

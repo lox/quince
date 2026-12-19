@@ -222,6 +222,10 @@ func TestStagingOnboarding(t *testing.T) {
 	concurrent := connect()
 	form = connect()
 	outage = true
+	partial := request(broker, registry+"/", nil, cookie).Body.String()
+	if !strings.Contains(partial, "Reserve grove") || strings.Contains(partial, "orchard") || !strings.Contains(partial, "Try again") {
+		t.Fatal("failed membership hid verified installations or showed unverified ones")
+	}
 	retry := request(h, tenant+"/connect", form, nil)
 	if retry.Code != 502 || ticket(retry) != form.Get("ticket") || strings.Contains(retry.Body.String(), "amp_pat_") {
 		t.Fatal("lost confirmation during outage")
