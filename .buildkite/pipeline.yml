@@ -16,14 +16,7 @@ steps:
       - mise#v1.1.6:
           version: "2026.12.3"
           install_args: go node
-    command: |
-      set -euo pipefail
-      npm ci --ignore-scripts --no-audit --no-fund &
-      npm_pid=$$!
-      MISE_TASK_RUN_AUTO_INSTALL=false mise run check
-      wait "$$npm_pid"
-      npm run build:css
-      git diff --exit-code -- internal/webui/assets/ui.css
+    command: .buildkite/check
     timeout_in_minutes: 15
 
   - &image
