@@ -10,11 +10,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
 	"ampcode.com/lox/quince/internal/browserauth"
 	"ampcode.com/lox/quince/internal/gateway"
+	"ampcode.com/lox/quince/internal/onboarding"
 	"ampcode.com/lox/quince/internal/reviews"
 	"ampcode.com/lox/quince/internal/store"
 	"golang.org/x/oauth2"
@@ -109,6 +111,9 @@ func serve(ctx context.Context, c accountConfig, listen string) error {
 	}
 	mux := http.NewServeMux()
 	auth.Register(mux)
+	if err := registerSetup(mux, auth, c.Config, primary.store); err != nil {
+		return err
+	}
 	mux.HandleFunc("/mcp", registry.workload)
 	mux.HandleFunc("POST /webhooks/reviews/{owner}/{app}", registry.reviewWebhook)
 	mux.Handle("GET /health", health(ctx, registry.accounts, "/proc/meminfo"))
@@ -136,4 +141,32 @@ func serve(ctx context.Context, c accountConfig, listen string) error {
 		return server.Shutdown(shutdown)
 	})
 	return group.Wait()
+}
+
+// Only the primary Amp owner can link the existing Reviewbot installations.
+func registerSetup(mux *http.ServeMux, auth *browserauth.Auth, cfg gateway.Config, db *store.Store) error {
+	clientID := os.Getenv("QUINCE_GITHUB_CLIENT_ID")
+	if clientID == "" {
+		return nil
+	}
+	user, err := strconv.ParseInt(os.Getenv("QUINCE_GITHUB_USER_ID"), 10, 64)
+	actor := os.Getenv("QUINCE_AMP_SERVICE_ACCOUNT_ID")
+	secret := os.Getenv("QUINCE_GITHUB_CLIENT_SECRET")
+	if err != nil || user <= 0 || actor == "" || secret == "" || cfg.AmpUserID == "" {
+		return errors.New("owner setup requires a GitHub user ID, client secret, Amp owner and service account ID")
+	}
+	b := onboarding.Broker{
+		Origin: cfg.BaseURL, AppID: 4690225, Slug: "quince-reviewbot",
+		ClientID: clientID, ClientSecret: secret, Store: db,
+		Client: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+	}
+	setup := b.OwnerHandler(user, actor)
+	mux.Handle("/setup/", auth.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if browserauth.Subject(r.Context()) != cfg.AmpUserID {
+			http.NotFound(w, r)
+			return
+		}
+		setup.ServeHTTP(w, r)
+	})))
+	return nil
 }

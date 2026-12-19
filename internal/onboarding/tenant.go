@@ -2,6 +2,7 @@ package onboarding
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -21,11 +22,23 @@ type Tenant struct {
 }
 
 type grant struct {
-	Claim claim
-	Next  string
+	User        int64
+	Destination string
+	Next        string
 }
 
 const credentialKey = "pending/amp/v1"
+
+func (a Tenant) credentialKey() string {
+	if a.Origin != "" {
+		return credentialKey
+	}
+	return fmt.Sprintf("setup/amp/v1/%d/%s", a.UserID, a.ActorID)
+}
+
+func (a Tenant) pending() view {
+	return view{Step: "pending", Actor: a.ActorID, Destination: a.Registry}
+}
 
 // Handler checks the broker handoff before prompting for a scoped token.
 func (a Tenant) Handler() http.Handler {
@@ -64,6 +77,10 @@ func (a Tenant) Handler() http.Handler {
 		req.Header.Set("Authorization", "Bearer "+a.RuntimeKey)
 		var g grant
 		status := responseJSON(a.Client, req, &g)
+		if status == 409 {
+			render(w, view{Step: "conflict", Status: 409, Destination: a.Registry})
+			return
+		}
 		if status == 502 {
 			if start {
 				render(w, view{Step: "unavailable", Status: 502, Destination: a.Registry})
@@ -72,53 +89,58 @@ func (a Tenant) Handler() http.Handler {
 			}
 			return
 		}
-		if status != 200 || g.Claim.Destination != a.Origin || g.Claim.User != a.UserID || needsToken != (g.Next != "") {
+		if status != 200 || g.Destination != a.Origin || g.User != a.UserID || needsToken != (g.Next != "") {
 			deny(w)
 			return
 		}
-		pending := view{Step: "pending", Owner: g.Claim.Login, Actor: a.ActorID, Destination: a.Registry}
 		if start {
 			if !needsToken {
-				render(w, pending)
+				render(w, a.pending())
 				return
 			}
 			render(w, view{Step: "connect", Ticket: g.Next})
 			return
 		}
-		token := r.PostFormValue("token")
-		var identity struct {
-			Actor struct {
-				Type, ID string
-				Scopes   []string
-			}
-		}
-		if !strings.HasPrefix(token, "amp_pat_") || readJSON(r.Context(), a.Client, "https://ampcode.com/api/v2/actor", token, &identity) != 200 || identity.Actor.Type != "user" || identity.Actor.ID != a.ActorID || !reviewScopes(identity.Actor.Scopes) {
-			render(w, view{Step: "invalid", Status: 403, Destination: a.Registry})
-			return
-		}
-		// Pending credentials have no path into the review worker's configuration.
-		data, err := json.Marshal(struct {
-			Actor, Token string
-		}{a.ActorID, token})
-		if err != nil {
-			http.Error(w, "Cannot prepare connection", 500)
-			return
-		}
-		created, err := a.Store.Reserve(r.Context(), data, credentialKey)
-		if err != nil {
-			http.Error(w, "Cannot save connection", 500)
-			return
-		}
-		if !created {
-			render(w, view{Step: "conflict", Status: 409})
-			return
-		}
-		render(w, pending)
+		a.saveToken(w, r)
 	})
 	return protect(mux, a.Origin)
 }
 
+func (a Tenant) saveToken(w http.ResponseWriter, r *http.Request) {
+	token := r.PostFormValue("token")
+	var identity struct {
+		Actor struct {
+			Type, ID string
+			Scopes   []string
+		}
+	}
+	if !strings.HasPrefix(token, "amp_pat_") || readJSON(r.Context(), a.Client, "https://ampcode.com/api/v2/actor", token, &identity) != 200 || identity.Actor.Type != "user" || identity.Actor.ID != a.ActorID || !reviewScopes(identity.Actor.Scopes) {
+		render(w, view{Step: "invalid", Status: 403, Destination: a.Registry})
+		return
+	}
+	// Pending credentials have no path into the review worker's configuration.
+	data, err := json.Marshal(struct {
+		Actor, Token string
+	}{a.ActorID, token})
+	if err != nil {
+		http.Error(w, "Cannot prepare connection", 500)
+		return
+	}
+	created, err := a.Store.Reserve(r.Context(), data, a.credentialKey())
+	if err != nil {
+		http.Error(w, "Cannot save connection", 500)
+		return
+	}
+	if !created {
+		render(w, view{Step: "conflict", Status: 409, Destination: a.Registry})
+		return
+	}
+	render(w, a.pending())
+}
+
+var requiredScopes = []string{"amp.api:threads.contents:read", "amp.api:threads.meta:read", "amp.api:threads:write"}
+
 func reviewScopes(scopes []string) bool {
 	slices.Sort(scopes)
-	return slices.Equal(scopes, []string{"amp.api:threads.contents:read", "amp.api:threads.meta:read", "amp.api:threads:write"})
+	return slices.Equal(scopes, requiredScopes)
 }

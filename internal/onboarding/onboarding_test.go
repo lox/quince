@@ -34,10 +34,24 @@ func TestExclusiveReservation(t *testing.T) {
 	s := database(t)
 	results := make(chan error, 2)
 	for _, user := range []int64{12, 34} {
-		go func() { results <- reserve(t.Context(), s, claim{App: 1, Installation: 2, Account: 3, User: user}) }()
+		go func() {
+			results <- reserve(t.Context(), s,
+				claim{App: 1, Installation: user, Account: user, User: user},
+				claim{App: 1, Installation: 2, Account: 3, User: user})
+		}()
 	}
 	if a, b := <-results, <-results; (a == nil) == (b == nil) {
 		t.Fatalf("expected one owner: %v %v", a, b)
+	}
+	for _, user := range []int64{12, 34} {
+		shared, err := (claim{App: 1, Installation: 2, Account: 3, User: user}).linked(t.Context(), s)
+		if !shared && err != errClaimed {
+			t.Fatalf("missing shared installation: %v", err)
+		}
+		personal, err := (claim{App: 1, Installation: user, Account: user, User: user}).linked(t.Context(), s)
+		if err != nil || personal != shared {
+			t.Fatalf("partial connection for %d: %v", user, err)
+		}
 	}
 }
 
@@ -94,16 +108,16 @@ func TestInstallationLookupFailures(t *testing.T) {
 		})}
 		b := Broker{AppID: 42, Client: client}
 		s := session{user: 12, token: "fixture"}
-		owners, err := b.owners(t.Context(), s, 0)
+		owners, err := b.owners(t.Context(), s, nil)
 		if err == nil || len(owners) != 1 || owners[0].Installation != 60 {
 			t.Errorf("chooser lost healthy organisation after timeout: %v, %v", owners, err)
 		}
-		owners, err = b.owners(t.Context(), s, 60)
+		owners, err = b.owners(t.Context(), s, map[int64]claim{60: {}})
 		if err != nil || len(owners) != 1 || owners[0].Installation != 60 {
 			t.Errorf("verified installation blocked by later page: %v, %v", owners, err)
 		}
 		for _, id := range []int64{55, 99} {
-			if owners, err := b.owners(t.Context(), s, id); err == nil || len(owners) != 0 {
+			if owners, err := b.owners(t.Context(), s, map[int64]claim{id: {}}); err == nil || len(owners) != 0 {
 				t.Errorf("expected lookup failure for unverified installation %d: %v, %v", id, owners, err)
 			}
 		}
@@ -113,6 +127,7 @@ func TestInstallationLookupFailures(t *testing.T) {
 func TestStagingOnboarding(t *testing.T) {
 	role, actor := "admin", "user_bot"
 	user, ampCalls := 12, 0
+	installed := false
 	var outage bool
 	secondRole := "admin"
 	const required = `["amp.api:threads:write","amp.api:threads.meta:read","amp.api:threads.contents:read"]`
@@ -130,6 +145,10 @@ func TestStagingOnboarding(t *testing.T) {
 		case "api.github.com/user":
 			fmt.Fprintf(w, `{"id":%d}`, user)
 		case "api.github.com/user/installations":
+			if !installed {
+				fmt.Fprint(w, `{"installations":[]}`)
+				break
+			}
 			fmt.Fprint(w, `{"installations":[
 				{"id":55,"app_id":42,"account":{"type":"Organization","id":7,"login":"orchard"}},
 				{"id":60,"app_id":42,"account":{"type":"Organization","id":8,"login":"grove"}},
@@ -159,7 +178,7 @@ func TestStagingOnboarding(t *testing.T) {
 		return w.Result(), nil
 	})}
 	central, local := database(t), database(t)
-	b := Broker{Origin: registry, AppID: 42, ClientID: "client", ClientSecret: "fixture", Invites: map[int64]Invite{12: {tenant, "runtime"}}, Store: central, Client: client}
+	b := Broker{Origin: registry, AppID: 42, Slug: "quince-test", ClientID: "client", ClientSecret: "fixture", Invites: map[int64]Invite{12: {tenant, "runtime"}}, Store: central, Client: client}
 	broker = b.Handler()
 	a := Tenant{Origin: tenant, Registry: registry, UserID: 12, RuntimeKey: "runtime", ActorID: "user_bot", Store: local, Client: client}
 	h := a.Handler()
@@ -187,23 +206,22 @@ func TestStagingOnboarding(t *testing.T) {
 	login(403)
 	b.Invites[12] = Invite{tenant, "runtime"}
 	cookie := login(303)
-	page := request(broker, registry+"/", nil, cookie).Body.String()
-	if !strings.Contains(page, "orchard") || strings.Contains(page, "hidden") || strings.Contains(page, "paused") {
-		t.Fatalf("installation filtering: %s", page)
+	page := request(broker, registry+"/?installation_id=55", nil, cookie).Body.String()
+	if !strings.Contains(page, "Install Quince on GitHub") || !strings.Contains(page, "https://github.com/apps/quince-test/installations/new") || strings.Contains(page, `name="ticket"`) {
+		t.Fatal("expected installation prompt, not a claim from the setup URL")
 	}
-	claimForm := url.Values{"installation": {"55"}}
-	if from(broker, registry+"/reserve", claimForm, cookie, tenant).Code != 403 {
-		t.Fatal("cross-origin reservation")
+	installed = true
+	page = request(broker, registry+"/?installation_id=56", nil, cookie).Body.String()
+	if !strings.Contains(page, "orchard") || !strings.Contains(page, "grove") || !strings.Contains(page, "Continue to Amp") || !strings.Contains(page, "Install on another") {
+		t.Fatal("missing verified accounts or actions")
 	}
-	role = "member"
-	if request(broker, registry+"/reserve", claimForm, cookie).Code != 403 {
-		t.Fatal("accepted former owner")
-	}
-	role = "admin"
-	for _, id := range []string{"56", "57", "58", "99"} {
-		if request(broker, registry+"/reserve", url.Values{"installation": {id}}, cookie).Code != 403 {
-			t.Fatal("accepted unavailable installation")
+	for _, forbidden := range []string{">hidden<", "paused", "foreign", "Reserve", "/reserve"} {
+		if strings.Contains(page, forbidden) {
+			t.Fatalf("unexpected %q in chooser", forbidden)
 		}
+	}
+	if v, err := central.LoadToken(t.Context(), "reserved/42/55"); err != nil || v != nil {
+		t.Fatal("GET bound an installation")
 	}
 	ticket := func(w *httptest.ResponseRecorder) string {
 		t.Helper()
@@ -213,12 +231,78 @@ func TestStagingOnboarding(t *testing.T) {
 		}
 		return m[1]
 	}
-	connect := func() url.Values {
-		w := request(broker, registry+"/reserve", claimForm, cookie)
+	begin := func() url.Values {
+		w := request(broker, registry+"/", nil, cookie)
 		if w.Code != 200 || !strings.Contains(w.Body.String(), tenant+"/connect") {
 			t.Fatal(w.Body.String())
 		}
-		start := url.Values{"ticket": {ticket(w)}}
+		return url.Values{"ticket": {ticket(w)}}
+	}
+	t.Run("owner setup on the review host", func(t *testing.T) {
+		db := database(t)
+		if err := db.SaveToken(t.Context(), store.KeyReviewsConfig, []byte("live settings")); err != nil {
+			t.Fatal(err)
+		}
+		owner := b
+		owner.Store = db
+		setup := owner.OwnerHandler(12, "user_bot")
+		do := func(path string, form url.Values, c *http.Cookie) *httptest.ResponseRecorder {
+			return request(setup, registry+"/setup/"+path, form, c)
+		}
+		signIn := func() *http.Cookie {
+			start := do("login", nil, nil).Result()
+			u, err := start.Location()
+			if err != nil || u.Query().Get("redirect_uri") != registry+"/setup/callback" {
+				t.Fatal("wrong callback")
+			}
+			w := do("callback?code=accepted&state="+u.Query().Get("state"), nil, start.Cookies()[0])
+			if w.Header().Get("Location") != "/setup/" {
+				t.Fatal("wrong return path")
+			}
+			return w.Result().Cookies()[0]
+		}
+		c := signIn()
+		start := url.Values{"ticket": {ticket(do("", nil, c))}}
+		if ticket(do("", nil, c)) != start.Get("ticket") {
+			t.Fatal("refresh allocated another ticket")
+		}
+		if from(setup, registry+"/setup/connect", start, c, "https://other.example.org").Code != 403 {
+			t.Fatal("wrong origin accepted")
+		}
+		if do("redeem", start, c).Code != 404 || do("connect", start, signIn()).Code != 403 {
+			t.Fatal("unbound handoff")
+		}
+		prompt := do("connect", start, c)
+		if !strings.Contains(prompt.Body.String(), `action="/setup/token"`) {
+			t.Fatal("token form left setup")
+		}
+		form := url.Values{"ticket": {ticket(prompt)}, "token": {"amp_pat_fixture"}}
+		if w := do("token", form, c); !strings.Contains(w.Body.String(), "Pending verification") || do("token", form, c).Code != 403 {
+			t.Fatal("expected one successful confirmation")
+		}
+		setup = owner.OwnerHandler(12, "user_bot")
+		c = signIn()
+		start.Set("ticket", ticket(do("", nil, c)))
+		if !strings.Contains(do("connect", start, c).Body.String(), "Pending verification") || ampCalls != 1 {
+			t.Fatal("lost pending credential on restart")
+		}
+		if v, err := db.LoadToken(t.Context(), store.KeyReviewsConfig); err != nil || string(v) != "live settings" {
+			t.Fatal("changed review configuration")
+		}
+	})
+	before := begin()
+	if from(h, tenant+"/connect", before, nil, "https://unrelated.example.org").Code != 403 {
+		t.Fatal("accepted wrong origin")
+	}
+	secondRole = "member"
+	if from(h, tenant+"/connect", before, nil, registry).Code != 403 {
+		t.Fatal("accepted revoked second organisation")
+	}
+	if v, err := central.LoadToken(t.Context(), "reserved/42/55"); err != nil || v != nil {
+		t.Fatal("partially linked a stale list")
+	}
+	connect := func() url.Values {
+		start := begin()
 		prompt := from(h, tenant+"/connect", start, nil, registry)
 		if prompt.Code != 200 || from(h, tenant+"/connect", start, nil, registry).Code != 403 {
 			t.Fatal("expected single-use prompt")
@@ -266,9 +350,10 @@ func TestStagingOnboarding(t *testing.T) {
 	}
 	concurrent := connect()
 	form = connect()
+	secondRole = "admin"
 	outage = true
 	partial := request(broker, registry+"/", nil, cookie).Body.String()
-	if !strings.Contains(partial, "Reserve grove") || strings.Contains(partial, "orchard") || !strings.Contains(partial, "Try again") {
+	if !strings.Contains(partial, "grove") || strings.Contains(partial, "orchard") || !strings.Contains(partial, "Try again") {
 		t.Fatal("failed membership hid verified installations or showed unverified ones")
 	}
 	retry := request(h, tenant+"/connect", form, nil)
@@ -287,37 +372,30 @@ func TestStagingOnboarding(t *testing.T) {
 		t.Fatal("replaced pending credential")
 	}
 	calls := ampCalls
-	second := url.Values{"installation": {"60"}}
-	secondRole = "member"
-	if request(broker, registry+"/reserve", second, cookie).Code != 403 {
-		t.Fatal("first organisation granted access to second")
+	if v, err := central.LoadToken(t.Context(), "reserved/42/60"); err != nil || v != nil {
+		t.Fatal("linked an organisation absent from the confirmed list")
 	}
-	secondRole = "admin"
-	for _, target := range []url.Values{second, claimForm} {
-		w := request(broker, registry+"/reserve", target, cookie)
-		if w.Code != 200 {
-			t.Fatalf("reserve %v: %d", target, w.Code)
-		}
-		start := url.Values{"ticket": {ticket(w)}}
+	for range 2 {
+		start := begin()
 		result := from(h, tenant+"/connect", start, nil, registry)
 		if result.Code != 200 || !strings.Contains(result.Body.String(), "Pending verification") || strings.Contains(result.Body.String(), `id="token"`) || ampCalls != calls {
 			t.Fatal("expected existing tenant credential")
 		}
 	}
-	user = 34
-	page = request(broker, registry+"/", nil, cookie).Body.String()
-	if !strings.Contains(page, "orchard reserved") || !strings.Contains(page, "grove reserved") {
-		t.Fatal("missing installation status")
-	}
-	b.Invites[34] = Invite{"https://two.example.org", "second"}
-	coOwner := login(303)
-	for _, target := range []url.Values{claimForm, second} {
-		if request(broker, registry+"/reserve", target, coOwner).Code != 409 {
-			t.Fatal("another tenant claimed an installation")
+	for _, key := range []string{"reserved/42/55", "reserved/42/60"} {
+		if v, err := central.LoadToken(t.Context(), key); err != nil || v == nil {
+			t.Fatalf("missing %s", key)
 		}
 	}
+	user = 34
+	b.Invites[34] = Invite{"https://two.example.org", "second"}
+	coOwner := login(303)
+	page = request(broker, registry+"/", nil, coOwner).Body.String()
+	if strings.Contains(page, "orchard") || strings.Contains(page, "grove") || !strings.Contains(page, ">hidden<") {
+		t.Fatal("shared installations leaked or personal installation missing")
+	}
 	b.Invites[12] = Invite{"https://other.example.org", "different"}
-	if request(broker, registry+"/reserve", claimForm, cookie).Code != 409 {
+	if strings.Contains(request(broker, registry+"/", nil, cookie).Body.String(), `name="ticket"`) {
 		t.Fatal("rerouted existing reservation")
 	}
 	for _, db := range []*store.Store{local, central, other.Store} {
