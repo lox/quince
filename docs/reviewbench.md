@@ -59,3 +59,17 @@ with judge `claude-sonnet-5`. Its `models.json` example also needs
 Harbor export); otherwise Anthropic rejects every judge call and the matcher
 reports invalid JSON. Use `--concurrency 1` unless the Anthropic key allows more
 concurrent connections.
+
+## Public benchmarks
+
+`/benchmarks` reads compiled aggregates, never account history. To reproduce them,
+check out [the saved runs](https://github.com/lox/amp-mcp-gateway/tree/dce0da82d91123946e439c8536512b0d2f964599/docs/reviewbench)
+with Git LFS and run the following from Quince. The exporter runs the pinned
+scoreboard locally. It does not start reviews or call a judge.
+
+```sh
+python3 -I docs/benchmark_snapshot.py ../amp-mcp-gateway/docs/reviewbench/scoreboard.py
+```
+
+When refreshing the snapshot, check the sample sizes, example, comparisons and
+methodology in `internal/webui/site.html` against the same runs.
