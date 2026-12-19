@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+npm ci --ignore-scripts --no-audit --no-fund &
+npm_pid=$!
+MISE_TASK_RUN_AUTO_INSTALL=false mise run check
+wait "$npm_pid"
+
+# Go embeds the stylesheet, so regenerate it only after the build finishes.
+npm run build:css
+git diff --exit-code -- internal/webui/assets/ui.css

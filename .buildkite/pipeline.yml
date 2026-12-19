@@ -4,30 +4,39 @@ agents:
 steps:
   - label: ":go: Check Quince"
     key: check
+    # Only trusted repository branches share this volume. Keep fork builds disabled.
+    cache: /quince-cache
+    env:
+      MISE_DATA_DIR: /quince-cache/mise
+      GOCACHE: /quince-cache/go-build
+      GOMODCACHE: /quince-cache/go-mod
+      # Reuse compiled packages across checkout paths, but always run tests.
+      GOFLAGS: "-trimpath -count=1"
     plugins:
       - mise#v1.1.6:
           version: "2026.12.3"
           install_args: go node
-    command: |
-      set -euo pipefail
-      MISE_TASK_RUN_AUTO_INSTALL=false mise run check
-      npm ci --ignore-scripts --no-audit --no-fund
-      npm run build:css
-      git diff --exit-code -- internal/webui/assets/ui.css
+    command: .buildkite/check
     timeout_in_minutes: 15
 
-  - label: ":docker: Build Quince image"
+  - &image
+    label: ":docker: Build Quince image"
     key: image
+    if: build.branch != "main"
+    command: .buildkite/build-image
+    timeout_in_minutes: 15
+
+  - <<: *image
+    key: main-image
+    if: build.branch == "main"
     plugins: &fly
       - mise#v1.1.6:
           version: "2026.12.3"
           install_args: flyctl
-    command: .buildkite/build-image
-    timeout_in_minutes: 15
 
   - label: ":fly: Deploy quince.sh"
     key: deploy
-    depends_on: [check, image]
+    depends_on: [check, main-image]
     if: build.source == "webhook" && build.branch == "main" && build.pull_request.id == null && build.tag == null
     plugins: *fly
     command: .buildkite/deploy

@@ -344,6 +344,7 @@ func fixtureService(t *testing.T, owner string, amp *fakeAmp, gh *GitHub, slots 
 }
 
 func TestUsageSummaryWindowAttemptsAndOwner(t *testing.T) {
+	t.Parallel()
 	s, st, _, _ := fixtureService(t, "owner", &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
 	now := time.Date(2026, 11, 15, 1, 0, 0, 0, time.FixedZone("east", 10*60*60))
 	start := time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC)
@@ -379,6 +380,7 @@ func TestUsageSummaryWindowAttemptsAndOwner(t *testing.T) {
 }
 
 func TestUsageSummaryOutcomesWaitsAndPauses(t *testing.T) {
+	t.Parallel()
 	s, st, _, _ := fixtureService(t, "owner", &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
 	created := now.Add(-2 * time.Hour)
@@ -425,6 +427,7 @@ func TestUsageSummaryOutcomesWaitsAndPauses(t *testing.T) {
 // A review older than the window that is still unknown keeps the queue
 // paused; its pause splits across the UTC days it covers.
 func TestUsageSummaryPauseAcrossDays(t *testing.T) {
+	t.Parallel()
 	s, st, _, _ := fixtureService(t, "owner", &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
 	j := Job{ID: "old", App: "app", Delivery: "old", OwnerID: "owner", Status: "unknown", Created: now.AddDate(0, 0, -40).UnixNano(), Pauses: []Pause{{Start: time.Date(2026, 11, 14, 23, 0, 0, 0, time.UTC).UnixNano()}}}
@@ -477,6 +480,7 @@ func TestTimingIgnoresEarlierAttemptPause(t *testing.T) {
 // A crash marks running reviews unknown in the store without a pause; the
 // pause still covers the time until the owner resolves the outcome.
 func TestCrashUnknownRecordsQueuePause(t *testing.T) {
+	t.Parallel()
 	s, st, _, _ := fixtureService(t, "owner", &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
 	j := Job{ID: "crashed", App: "app", Delivery: "crashed", OwnerID: "owner", Status: "running", Created: time.Now().Add(-time.Hour).UnixNano()}
 	if err := st.InsertReview(t.Context(), j.record(), false); err != nil {
@@ -507,6 +511,7 @@ func TestCrashUnknownRecordsQueuePause(t *testing.T) {
 }
 
 func TestHealthReportsStuckQueues(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
 	queued := func(wait time.Duration) Job { return Job{Status: "queued", Created: ago(wait).UnixNano()} }
@@ -630,6 +635,7 @@ func TestGitHubAppJWT(t *testing.T) {
 }
 
 func TestSignedLifecycleAndReruns(t *testing.T) {
+	t.Parallel()
 	f, gh := newGitHub(t)
 	amp := &fakeAmp{}
 	s, st, path, _ := fixtureService(t, "user-one", amp, gh, semaphore.NewWeighted(4))
@@ -734,6 +740,7 @@ func TestSignedLifecycleAndReruns(t *testing.T) {
 }
 
 func TestMergeFullReview(t *testing.T) {
+	t.Parallel()
 	changed := map[string]map[int]bool{"main.go": {3: true, 4: true, 5: true}}
 	first := Result{Summary: "Reviewed"}
 	for i := range 20 {
@@ -795,6 +802,7 @@ func fullAnswer(t *testing.T, escalate bool) string {
 }
 
 func TestDiscoveryLimits(t *testing.T) {
+	t.Parallel()
 	const finding = `{"severity":"low","title":"t","message":"m","suggestion":"s","path":"main.go","startLine":3}`
 	answer := `{"summary":"ok","findings":[` + strings.Repeat(finding+",", 40) + finding + `]}`
 	if _, err := ParseResult(answer); err == nil {
@@ -813,6 +821,7 @@ func TestDiscoveryLimits(t *testing.T) {
 }
 
 func TestEscalationAddsSecondReviewerFindings(t *testing.T) {
+	t.Parallel()
 	const second = "T-00000000-0000-0000-0000-000000000456"
 	oneHigh := `{"summary":"Reviewed","findings":[{"severity":"high","title":"Wrong result","message":"m","suggestion":"s","path":"main.go","startLine":3}]}`
 	twoHighs := `{"summary":"Reviewed","findings":[{"severity":"high","title":"A","message":"m","suggestion":"s","path":"main.go","startLine":3},{"severity":"critical","title":"B","message":"m","suggestion":"s","path":"main.go","startLine":3,"endLine":3}]}`
@@ -994,6 +1003,7 @@ func TestEscalationLimitStopsSecondReviewer(t *testing.T) {
 }
 
 func TestRestartDuringEscalationPublishesFirstReview(t *testing.T) {
+	t.Parallel()
 	const second = "T-00000000-0000-0000-0000-000000000456"
 	first := fullAnswer(t, true)
 	f, gh := newGitHub(t)
@@ -1064,6 +1074,7 @@ func TestRestartDuringEscalationPublishesFirstReview(t *testing.T) {
 }
 
 func TestOwnerCancelDuringEscalationPublishesNothing(t *testing.T) {
+	t.Parallel()
 	f, gh := newGitHub(t)
 	amp := &fakeAmp{}
 	escalating := make(chan struct{})
@@ -1106,6 +1117,7 @@ func TestOwnerCancelDuringEscalationPublishesNothing(t *testing.T) {
 // The last live-state check catches a PR that closed after the final poll,
 // so the finished review publishes nothing.
 func TestPullClosedAsReviewEndsPublishesNothing(t *testing.T) {
+	t.Parallel()
 	f, gh := newGitHub(t)
 	amp := &fakeAmp{}
 	amp.execute = func(ctx context.Context, key string, j Job, onThread func(string) error) (string, error) {
@@ -1137,6 +1149,7 @@ func TestPullClosedAsReviewEndsPublishesNothing(t *testing.T) {
 // A first reviewer that fails while an early second reviewer still runs
 // stops and waits for it, so the saved outcome includes the second's thread.
 func TestFailedFirstReviewerWaitsForSecond(t *testing.T) {
+	t.Parallel()
 	const second = "T-00000000-0000-0000-0000-000000000456"
 	f, gh := newGitHub(t)
 	f.bigFile = earlyEscalationLines - 2
@@ -1191,6 +1204,7 @@ func TestFailedFirstReviewerWaitsForSecond(t *testing.T) {
 }
 
 func TestWebhookAuthorizationAcrossAppsAndAccounts(t *testing.T) {
+	t.Parallel()
 	_, gh := newGitHub(t)
 	slots := semaphore.NewWeighted(4)
 	s, _, _, _ := fixtureService(t, "user-one", &fakeAmp{}, gh, slots)
@@ -1231,6 +1245,7 @@ func TestWebhookAuthorizationAcrossAppsAndAccounts(t *testing.T) {
 }
 
 func TestDraftCancellationAndConfigurationRevocation(t *testing.T) {
+	t.Parallel()
 	f, gh := newGitHub(t)
 	s, _, _, _ := fixtureService(t, "user", &fakeAmp{}, gh, semaphore.NewWeighted(4))
 	a := fixtureApp(t, "lox")
@@ -1270,6 +1285,7 @@ func TestDraftCancellationAndConfigurationRevocation(t *testing.T) {
 }
 
 func TestAmbiguousWritesRecoverWithoutReplay(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []string{"create", "publish", "published-checkpoint", "launch"} {
 		t.Run(phase, func(t *testing.T) {
 			f, gh := newGitHub(t)
@@ -1340,6 +1356,7 @@ func TestAmbiguousWritesRecoverWithoutReplay(t *testing.T) {
 }
 
 func TestFinalizationStorageFailureStopsWorker(t *testing.T) {
+	t.Parallel()
 	for _, status := range []string{"running", "failed"} {
 		t.Run(status, func(t *testing.T) {
 			f, gh := newGitHub(t)
@@ -1388,6 +1405,7 @@ WHEN NEW.status='` + status + `' BEGIN SELECT RAISE(ABORT, 'test finalization fa
 }
 
 func TestDefiniteGitHubRejectionsDoNotBlockAccount(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []string{"create", "publish"} {
 		for _, code := range []int{422, 408} {
 			t.Run(fmt.Sprintf("%s/%d", phase, code), func(t *testing.T) {
@@ -1423,6 +1441,7 @@ func TestDefiniteGitHubRejectionsDoNotBlockAccount(t *testing.T) {
 }
 
 func TestMissingAmpProjectFailsWithoutBlockingAccount(t *testing.T) {
+	t.Parallel()
 	f, gh := newGitHub(t)
 	amp := &fakeAmp{projectErr: errors.New("no accessible project")}
 	s, _, _, _ := fixtureService(t, "user", amp, gh, semaphore.NewWeighted(4))
@@ -1535,6 +1554,7 @@ func TestLaunchWithoutThreadResolvesFromAmpThreadList(t *testing.T) {
 }
 
 func TestRestartMidReviewPublishesThreadAnswer(t *testing.T) {
+	t.Parallel()
 	review := fullAnswer(t, false)
 	// A deploy cancels the worker; a failure elsewhere in Run cancels it with
 	// that error as the cause. Neither is a timeout or an owner stop.
@@ -1673,6 +1693,7 @@ func TestStoppedReviewNeverPublishesLateAnswer(t *testing.T) {
 }
 
 func TestDeployAfterCheckCreationRequeuesWithSameCheck(t *testing.T) {
+	t.Parallel()
 	f, gh := newGitHub(t)
 	shutdown, deploy := context.WithCancel(t.Context())
 	// A deploy lands while the project is confirmed, after the check exists
@@ -1707,6 +1728,7 @@ func TestDeployAfterCheckCreationRequeuesWithSameCheck(t *testing.T) {
 }
 
 func TestRequeuedReviewStoppedBeforeDispatchIsNotRerun(t *testing.T) {
+	t.Parallel()
 	f, gh := newGitHub(t)
 	shutdown, deploy := context.WithCancel(t.Context())
 	amp := &fakeAmp{onProject: deploy}
@@ -1754,6 +1776,7 @@ func TestRequeuedReviewStoppedBeforeDispatchIsNotRerun(t *testing.T) {
 }
 
 func TestStopsWhileFinishingAreRefused(t *testing.T) {
+	t.Parallel()
 	f, gh := newGitHub(t)
 	shutdown, deploy := context.WithCancel(t.Context())
 	amp := &fakeAmp{onProject: deploy}
@@ -1800,6 +1823,7 @@ func TestStopsWhileFinishingAreRefused(t *testing.T) {
 }
 
 func TestDeployInterruptionsExhaustedCloseKnownCheck(t *testing.T) {
+	t.Parallel()
 	f, gh := newGitHub(t)
 	amp := &fakeAmp{}
 	s, _, _, _ := fixtureService(t, "user", amp, gh, semaphore.NewWeighted(4))
@@ -1835,6 +1859,7 @@ func TestDeployInterruptionsExhaustedCloseKnownCheck(t *testing.T) {
 }
 
 func TestRerunAllChecksRerunsLatestReview(t *testing.T) {
+	t.Parallel()
 	f, gh := newGitHub(t)
 	s, _, _, _ := fixtureService(t, "user", &fakeAmp{}, gh, semaphore.NewWeighted(4))
 	a := fixtureApp(t, "lox")
@@ -1875,6 +1900,7 @@ func TestRerunAllChecksRerunsLatestReview(t *testing.T) {
 }
 
 func TestReconciliationDoesNotRepeatKnownHeads(t *testing.T) {
+	t.Parallel()
 	f, gh := newGitHub(t)
 	s, _, _, _ := fixtureService(t, "user", &fakeAmp{}, gh, semaphore.NewWeighted(4))
 	a := fixtureApp(t, "lox")
@@ -1907,6 +1933,7 @@ type reviewTransport func(*http.Request) (*http.Response, error)
 func (f reviewTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestCancellationAfterCheckCreation(t *testing.T) {
+	t.Parallel()
 	for _, lostFinish := range []bool{false, true} {
 		t.Run(fmt.Sprintf("lost-finish=%t", lostFinish), func(t *testing.T) {
 			f, gh := newGitHub(t)
@@ -1960,6 +1987,7 @@ func TestCancellationAfterCheckCreation(t *testing.T) {
 }
 
 func TestCancellationDuringExecution(t *testing.T) {
+	t.Parallel()
 	_, gh := newGitHub(t)
 	started := make(chan Job, 1)
 	amp := &fakeAmp{execute: func(ctx context.Context, _ string, j Job, onThread func(string) error) (string, error) {
@@ -2014,6 +2042,7 @@ func (c *disconnectAfterConfigCommit) Done() <-chan struct{} {
 }
 
 func TestConfigurationRevocationSurvivesBrowserDisconnect(t *testing.T) {
+	t.Parallel()
 	_, gh := newGitHub(t)
 	started := make(chan context.Context, 1)
 	amp := &fakeAmp{execute: func(ctx context.Context, _ string, _ Job, onThread func(string) error) (string, error) {
@@ -2091,6 +2120,7 @@ func TestConfigurationRevocationSurvivesBrowserDisconnect(t *testing.T) {
 }
 
 func TestFailedPublicationCheckpointDoesNotPublishFindings(t *testing.T) {
+	t.Parallel()
 	f, gh := newGitHub(t)
 	amp := &fakeAmp{}
 	s, _, path, _ := fixtureService(t, "user", amp, gh, semaphore.NewWeighted(4))
@@ -2128,6 +2158,7 @@ SELECT RAISE(FAIL, 'test publication checkpoint rejected'); END`)
 }
 
 func TestRecordRevisionFencesStaleWorker(t *testing.T) {
+	t.Parallel()
 	_, gh := newGitHub(t)
 	s, st, _, _ := fixtureService(t, "user", &fakeAmp{}, gh, semaphore.NewWeighted(4))
 	a := fixtureApp(t, "lox")
@@ -2147,6 +2178,7 @@ func TestRecordRevisionFencesStaleWorker(t *testing.T) {
 }
 
 func TestLegacyNumericCheckRerun(t *testing.T) {
+	t.Parallel()
 	_, gh := newGitHub(t)
 	s, st, _, _ := fixtureService(t, "user", &fakeAmp{}, gh, semaphore.NewWeighted(4))
 	a := fixtureApp(t, "lox")
@@ -2174,6 +2206,7 @@ func TestLegacyNumericCheckRerun(t *testing.T) {
 }
 
 func TestAccountsShareCapacityWithoutMonopolizingExecution(t *testing.T) {
+	t.Parallel()
 	_, gh := newGitHub(t)
 	slots := semaphore.NewWeighted(3)
 	started, release := make(chan Job, 4), make(chan struct{})
@@ -2246,6 +2279,7 @@ func TestAccountsShareCapacityWithoutMonopolizingExecution(t *testing.T) {
 }
 
 func TestWorkerRunsAccountReviewsConcurrently(t *testing.T) {
+	t.Parallel()
 	_, gh := newGitHub(t)
 	started, release := make(chan int, 2), make(chan struct{})
 	executor := &fakeAmp{execute: func(ctx context.Context, _ string, j Job, onThread func(string) error) (string, error) {
@@ -2297,6 +2331,7 @@ func TestWorkerRunsAccountReviewsConcurrently(t *testing.T) {
 }
 
 func TestMergedDuringReviewResolvesOnceThreadStopped(t *testing.T) {
+	t.Parallel()
 	for _, reject := range []int{0, 403} {
 		t.Run(fmt.Sprint("reject-", reject), func(t *testing.T) { testMergedDuringReview(t, reject) })
 	}
@@ -2388,6 +2423,7 @@ func testMergedDuringReview(t *testing.T, reject int) {
 }
 
 func TestQueueCapacityAndUnknownHeadDoNotLaunchDuplicates(t *testing.T) {
+	t.Parallel()
 	_, gh := newGitHub(t)
 	s, st, _, _ := fixtureService(t, "user", &fakeAmp{execute: func(context.Context, string, Job, func(string) error) (string, error) { return "", errAmbiguous }}, gh, semaphore.NewWeighted(4))
 	a := fixtureApp(t, "lox")
@@ -2440,6 +2476,7 @@ func TestQueueCapacityAndUnknownHeadDoNotLaunchDuplicates(t *testing.T) {
 }
 
 func TestUsageReadsBackOffBeforeGivingUp(t *testing.T) {
+	t.Parallel()
 	f, gh := newGitHub(t)
 	_ = f
 	amp := &fakeAmp{usageErr: errors.New("Usage information is limited to 60 requests per hour")}
@@ -2488,6 +2525,7 @@ func TestUsageReadsBackOffBeforeGivingUp(t *testing.T) {
 }
 
 func TestOwnerClosesCheckLeftOpenByResolve(t *testing.T) {
+	t.Parallel()
 	f, gh := newGitHub(t)
 	amp := &fakeAmp{execute: func(_ context.Context, _ string, _ Job, onThread func(string) error) (string, error) {
 		if err := onThread(testThread); err != nil {
@@ -2572,6 +2610,7 @@ func TestOwnerClosesCheckLeftOpenByResolve(t *testing.T) {
 }
 
 func TestHistoryFilterMatchesExactlyBeyondLatestPage(t *testing.T) {
+	t.Parallel()
 	s, st, _, _ := fixtureService(t, "owner", &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
 	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	insert := func(id, repo string, number int, status string, created time.Time) {
