@@ -17,9 +17,9 @@ var siteHTML string
 var snapshot []byte
 
 type score struct {
-	Model, Effort                               string
-	Precision, Recall, F1                       float64
-	Found, Total, Usable, Seconds, Timed, Cents int
+	Model, Effort                                       string
+	Precision, Recall, F1                               float64
+	Found, Total, Usable, Seconds, Timed, Cents, Priced int
 }
 
 func (s score) Dollars() float64 { return float64(s.Cents) / 100 }

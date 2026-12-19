@@ -14,6 +14,8 @@ def row(run):
     precision, recall = high["grounded_precision"], high["grounded_recall"]
     seconds, count = score["median_time"](aux or tag).split(" s ")
     cost = score["credits"](aux or tag)
+    usage = Path(score["DATA"]) / (aux or tag) / "usage.txt"
+    priced = sum("$" in line for line in usage.read_text().splitlines()) if usage.exists() else 0
     model, effort = label.split(", ", 1)
     return dict(
         model=model, effort=effort.split()[0],
@@ -21,7 +23,7 @@ def row(run):
         f1=round(200 * precision * recall / (precision + recall), 1),
         found=sum(map(len, score["covered"](details, "high").values())),
         total=high["golden_tp_count"], usable=int(usable),
-        seconds=int(seconds), timed=int(count.strip("()")),
+        seconds=int(seconds), timed=int(count.strip("()")), priced=priced,
         cents=round(float(cost[1:]) * 100) if cost.startswith("$") else None,
     )
 

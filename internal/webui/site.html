@@ -60,10 +60,10 @@ The run-ID step declares <code>env</code> twice in the same mapping. GitHub Acti
 <ol>{{range .Models}}
 <li><div><b>{{.Model}}</b> <small>{{.Effort}} effort</small></div>
 {{if eq $.Metric "time"}}<meter aria-label="Median seconds" max="{{$.Last.Seconds}}" value="{{.Seconds}}"></meter><strong>{{.Seconds}} s</strong><small>{{.Timed}} timed</small>
-{{else if eq $.Metric "cost"}}<meter aria-label="Cost in cents" max="{{$.Last.Cents}}" value="{{.Cents}}"></meter><strong>${{printf "%.2f" .Dollars}}</strong><small>{{.Usable}} usable</small>
+{{else if eq $.Metric "cost"}}<meter aria-label="Cost in cents" max="{{$.Last.Cents}}" value="{{.Cents}}"></meter><strong>${{printf "%.2f" .Dollars}}</strong><small>{{.Priced}} priced</small>
 {{else}}<meter aria-label="High F1 percent" max="100" value="{{.F1}}"></meter><strong>{{printf "%.1f" .F1}}%</strong><small>{{.Found}} found</small>{{end}}</li>{{end}}</ol>
 {{if eq .Metric "time"}}<p>Lower is faster. We timed successful final attempts only. Some models finished fewer than 25, so these medians can hide slow failures.</p>
-{{else if eq .Metric "cost"}}<p>Lower is cheaper. These are mean recorded Amp credit costs in US dollars, sometimes from partial samples. Usable counts show how many reviews returned usable results out of 25. Subscription billing differs.</p>
+{{else if eq .Metric "cost"}}<p>Lower is cheaper. Each average uses only reviews with a recorded Amp credit cost in US dollars. “Priced” shows how many of the 25 reviews contributed. Subscription billing differs.</p>
 {{else}}<p>Higher is better. DeepSeek and Sol each found 16 high-severity bugs, but only 12 were the same bugs. F1 balances precision and recall, giving each eligible PR equal weight.</p>{{end}}
 </section>
 <section><h2>What did the second pass add?</h2><p>Replaying the two-finding trigger with Sol and DeepSeek caught 18 high-severity bugs instead of 16. A separate end-to-end run also caught 18. Neither result tells us how the pair would perform on all 219 PRs.</p></section>
