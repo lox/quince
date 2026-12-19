@@ -741,7 +741,7 @@ func TestSignedLifecycleAndReruns(t *testing.T) {
 
 func TestMergeFullReview(t *testing.T) {
 	t.Parallel()
-	changed := map[string]map[int]bool{"main.go": {3: true, 4: true}}
+	changed := map[string]map[int]bool{"main.go": {3: true, 4: true, 5: true}}
 	first := Result{Summary: "Reviewed"}
 	for i := range 20 {
 		severity := "medium"
@@ -750,19 +750,21 @@ func TestMergeFullReview(t *testing.T) {
 		}
 		first.Findings = append(first.Findings, Finding{Path: "main.go", StartLine: 3, Severity: severity, Title: strconv.Itoa(i)})
 	}
+	first.Findings = append(first.Findings, Finding{Path: "main.go", StartLine: 5, Severity: "low", Title: "Below cutoff"})
 	second := Result{Findings: []Finding{
+		{Path: "main.go", StartLine: 5, Severity: "critical", Title: "Overlap below cutoff"},
 		{Path: "main.go", StartLine: 4, Severity: "medium", Title: "Tied"},
 		{Path: "main.go", StartLine: 2, Severity: "critical", Title: "Off diff"},
 		{Path: "main.go", StartLine: 3, EndLine: 4, Severity: "critical", Title: "Overlap"},
 		{Path: "main.go", StartLine: 4, Severity: "critical", Title: "New"},
 	}}
-	first, conclusion, _ := Finalize(first, changed, "critical")
-	if !Escalate(first) || conclusion != "neutral" {
+	first, _ = Anchor(first, changed)
+	if conclusion := first.conclusion("critical"); !Escalate(first) || conclusion != "neutral" {
 		t.Fatalf("expected a neutral review eligible for escalation, got %s", conclusion)
 	}
-	second, _, _ = Finalize(second, changed, "critical")
-	merged, added := Merge(first, second)
-	result, conclusion, _ := Finalize(merged, changed, "critical")
+	second, _ = Anchor(second, changed)
+	result, added := Merge(first, second)
+	conclusion := result.conclusion("critical")
 	var titles []string
 	for _, f := range result.Findings {
 		titles = append(titles, f.Title)
@@ -771,11 +773,49 @@ func TestMergeFullReview(t *testing.T) {
 	for i := range 17 {
 		want = append(want, strconv.Itoa(i))
 	}
-	if !strings.HasPrefix(result.Summary, "_2 finding(s) omitted") || strings.Contains(result.Summary, first.Summary) {
+	if !strings.HasPrefix(result.Summary, "_3 finding(s) omitted") || strings.Contains(result.Summary, first.Summary) {
 		t.Fatalf("expected an omission notice instead of the first summary, got %q", result.Summary)
 	}
 	if !slices.Equal(titles, want) || added != 1 || !strings.Contains(result.Summary, "added 1 finding") || conclusion != "failure" {
 		t.Fatalf("findings %v, added %d, conclusion %s, summary %q", titles, added, conclusion, result.Summary)
+	}
+}
+
+func fullAnswer(t *testing.T, escalate bool) string {
+	t.Helper()
+	r := Result{Summary: "Discarded claim"}
+	for i := range 40 {
+		f := Finding{Severity: "medium", Title: strconv.Itoa(i), Message: "m", Suggestion: "s", Path: "main.go", StartLine: 3}
+		if i == 38 && escalate {
+			f.Severity = "high"
+		}
+		if i == 39 {
+			f.Severity = "critical"
+		}
+		r.Findings = append(r.Findings, f)
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestDiscoveryLimits(t *testing.T) {
+	const finding = `{"severity":"low","title":"t","message":"m","suggestion":"s","path":"main.go","startLine":3}`
+	answer := `{"summary":"ok","findings":[` + strings.Repeat(finding+",", 40) + finding + `]}`
+	if _, err := ParseResult(answer); err == nil {
+		t.Fatal("accepted 41 findings")
+	}
+	answer = fullAnswer(t, false)
+	answer = strings.ReplaceAll(answer, `"m"`, `"`+strings.Repeat("m", 8000)+`"`)
+	answer = strings.ReplaceAll(answer, `"s"`, `"`+strings.Repeat("s", 4800)+`"`)
+	answer = strings.Replace(answer, "Discarded claim", strings.Repeat("x", 524288-len(answer)+len("Discarded claim")), 1)
+	if r, err := ParseResult(answer); err != nil || len(r.Findings) != 40 {
+		t.Fatalf("40 findings at 512 KiB: %v", err)
+	}
+	if _, err := ParseResult(strings.Replace(answer, "x", "xx", 1)); err == nil {
+		t.Fatal("accepted 512 KiB + 1 byte")
 	}
 }
 
@@ -789,6 +829,11 @@ func TestEscalationAddsSecondReviewerFindings(t *testing.T) {
 	// line 2 is unchanged, so only the two findings on line 4 are new; the critical
 	// on lines 3-4 overlaps a first finding.
 	extra := `{"summary":"Second","findings":[{"severity":"low","title":"Off diff","message":"m","suggestion":"s","path":"main.go","startLine":2},{"severity":"medium","title":"New","message":"m","suggestion":"s","path":"main.go","startLine":4},{"severity":"low","title":"Also new","message":"m","suggestion":"s","path":"main.go","startLine":4},{"severity":"critical","title":"Same","message":"m","suggestion":"s","path":"main.go","startLine":3,"endLine":4}]}`
+	single := []string{"39"}
+	for i := range 19 {
+		single = append(single, strconv.Itoa(i))
+	}
+	paired := append([]string{"39", "38"}, single[1:19]...)
 	for _, tc := range []struct {
 		name, first   string
 		bigFile       int
@@ -799,6 +844,9 @@ func TestEscalationAddsSecondReviewerFindings(t *testing.T) {
 		wantFindings  []string
 		wantEscalated *Escalation
 	}{
+		{"late critical alone", fullAnswer(t, false), 0, 0, "", nil, []string{ReviewMode}, single, nil},
+		{"late critical escalates", fullAnswer(t, true), 0, 0, "", nil, []string{ReviewMode, EscalationMode}, paired, &Escalation{Threads: []string{second}}},
+		{"late critical on fallback", fullAnswer(t, true), 0, 0, "", errAmbiguous, []string{ReviewMode, EscalationMode}, paired, &Escalation{Threads: []string{second}, Error: errAmbiguous.Error()}},
 		{"one high does not escalate", oneHigh, 0, 0, "", nil, []string{ReviewMode}, []string{"Wrong result"}, nil},
 		{"two highs merge new findings", twoHighs, 0, 0, "", nil, []string{ReviewMode, EscalationMode}, []string{"B", "A", "New", "Also new"}, &Escalation{Threads: []string{second}, Added: 2}},
 		{"failed second review keeps the first", twoHighs, 0, 0, "", errAmbiguous, []string{ReviewMode, EscalationMode}, []string{"A", "B"}, &Escalation{Threads: []string{second}, Error: errAmbiguous.Error()}},
@@ -866,6 +914,9 @@ func TestEscalationAddsSecondReviewerFindings(t *testing.T) {
 				t.Fatal(err)
 			}
 			j := history(t, s)[0]
+			if j.Result == nil {
+				t.Fatalf("no stored result: %s", j.Error)
+			}
 			if (j.Previous != nil) != (tc.previous != "") {
 				t.Fatalf("previous review %+v", j.Previous)
 			}
@@ -879,12 +930,16 @@ func TestEscalationAddsSecondReviewerFindings(t *testing.T) {
 			if !reflect.DeepEqual(j.Escalation, tc.wantEscalated) {
 				t.Fatalf("escalation %+v", j.Escalation)
 			}
-			if added := strings.Contains(j.Result.Summary, "second reviewer"); added != (len(titles) == 4) {
+			if added := strings.Contains(j.Result.Summary, "second reviewer"); added != (tc.wantEscalated != nil && tc.wantEscalated.Added > 0) {
 				t.Fatalf("summary %q", j.Result.Summary)
 			}
 			f.mu.Lock()
 			check := f.checks[j.CheckID]
 			f.mu.Unlock()
+			annotations := check["output"].(map[string]any)["annotations"].([]any)
+			if len(annotations) != len(titles) || annotations[0].(map[string]any)["title"] != titles[0] || strings.Contains(j.Result.Summary, "Discarded claim") {
+				t.Fatalf("published %d annotations, summary %q", len(annotations), j.Result.Summary)
+			}
 			if check["details_url"] != "https://ampcode.com/threads/"+testThread || len(j.Threads) != len(tc.wantModes) {
 				t.Fatalf("check link %v threads %+v", check["details_url"], j.Threads)
 			}
@@ -949,12 +1004,13 @@ func TestEscalationLimitStopsSecondReviewer(t *testing.T) {
 func TestRestartDuringEscalationPublishesFirstReview(t *testing.T) {
 	t.Parallel()
 	const second = "T-00000000-0000-0000-0000-000000000456"
+	first := fullAnswer(t, true)
 	f, gh := newGitHub(t)
 	amp := &fakeAmp{}
 	escalating := make(chan struct{})
 	amp.byMode = func(ctx context.Context, mode string, onThread func(string) error) (string, error) {
 		if mode == ReviewMode {
-			return `{"summary":"Reviewed","findings":[{"severity":"high","title":"A","message":"m","suggestion":"s","path":"main.go","startLine":3},{"severity":"high","title":"B","message":"m","suggestion":"s","path":"main.go","startLine":4}]}`, onThread(testThread)
+			return first, onThread(testThread)
 		}
 		if err := onThread(second); err != nil {
 			return "", err
@@ -978,7 +1034,7 @@ func TestRestartDuringEscalationPublishesFirstReview(t *testing.T) {
 	// A deploy shuts down gracefully: the running job is cancelled first.
 	shutdown()
 	<-done
-	if j := history(t, s)[0]; j.Status != "unknown" || j.Phase != "escalating" || j.Result == nil || finished() != 0 {
+	if j := history(t, s)[0]; j.Status != "unknown" || j.Phase != "escalating" || j.Result == nil || len(j.Result.Findings) != 20 || finished() != 0 {
 		t.Fatalf("shutdown discarded the saved first review: %+v", j)
 	}
 	restarted, err := New(t.Context(), "user", st, amp, gh, semaphore.NewWeighted(4))
@@ -1007,7 +1063,7 @@ func TestRestartDuringEscalationPublishesFirstReview(t *testing.T) {
 	f.mu.Lock()
 	output := f.checks[j.CheckID]["output"].(map[string]any)
 	f.mu.Unlock()
-	if finished() != 1 || len(output["annotations"].([]any)) != 2 || j.Conclusion != "failure" || j.Escalation == nil || j.Escalation.Error == "" {
+	if finished() != 1 || len(output["annotations"].([]any)) != 20 || j.Result.Findings[0].Title != "39" || j.Conclusion != "failure" || j.Escalation == nil || j.Escalation.Error == "" {
 		t.Fatalf("first review not published alone: %+v %v", j, output)
 	}
 	maintain("succeeded")
@@ -1498,7 +1554,7 @@ func TestLaunchWithoutThreadResolvesFromAmpThreadList(t *testing.T) {
 
 func TestRestartMidReviewPublishesThreadAnswer(t *testing.T) {
 	t.Parallel()
-	review, _ := (&fakeAmp{}).Execute(t.Context(), "", ReviewMode, Job{}, func(string) error { return nil }, func(string, StreamUsage) {})
+	review := fullAnswer(t, false)
 	// A deploy cancels the worker; a failure elsewhere in Run cancels it with
 	// that error as the cause. Neither is a timeout or an owner stop.
 	causes := map[string]error{"deploy": nil, "worker-error": errors.New("storage failed"), "worker-deadline": fmt.Errorf("persist outcome: %w", context.DeadlineExceeded)}
@@ -1544,7 +1600,7 @@ func TestRestartMidReviewPublishesThreadAnswer(t *testing.T) {
 				j := maintain()
 				check := f.checks[j.CheckID]
 				output, _ := check["output"].(map[string]any)
-				if valid && (j.Status != "succeeded" || j.Result == nil || len(j.Result.Findings) == 0 || check["conclusion"] != j.Conclusion || output["annotations"] == nil) {
+				if valid && (j.Status != "succeeded" || j.Result == nil || len(j.Result.Findings) != 20 || j.Result.Findings[0].Title != "39" || check["conclusion"] != j.Conclusion || output["annotations"] == nil) {
 					t.Fatalf("thread answer not published: %s, conclusion %v, output %v", j.Status, check["conclusion"], output)
 				}
 				if !valid && (j.Status != "failed" || check["conclusion"] != "failure" || output["annotations"] != nil) {

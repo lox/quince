@@ -128,18 +128,19 @@ func run() (err error) {
 		if err != nil {
 			return reviews.Result{}, 0, err
 		}
-		result, _, omitted := reviews.Finalize(result, changed, failOn)
+		result, omitted := reviews.Anchor(result, changed)
 		return result, omitted, nil
 	}
-	result, omitted, err := review(ctx, reviews.ReviewMode)
+	first, omitted, err := review(ctx, reviews.ReviewMode)
 	if err != nil {
 		return err
 	}
+	result := first.Single()
 	// reviewbot-v2 is production's pair: the second reviewer runs only when
 	// the first finds two or more high issues and production would still
 	// have time to run it, it stops when production's would, and a failed
 	// second review leaves the first unchanged.
-	if variant == "reviewbot-v2" && reviews.Escalate(result) {
+	if variant == "reviewbot-v2" && reviews.Escalate(first) {
 		// Time it against the job, as production does; ctx still stops the
 		// second reviewer in time to write output.
 		deadline, ok := reviews.EscalationDeadline(job)
@@ -154,8 +155,7 @@ func run() (err error) {
 			fmt.Fprintf(os.Stderr, "agent: second reviewer failed, keeping the first review: %v\n", err)
 		} else {
 			var added int
-			result, added = reviews.Merge(result, second)
-			result, _, _ = reviews.Finalize(result, changed, failOn)
+			result, added = reviews.Merge(first, second)
 			fmt.Fprintf(os.Stderr, "agent: second reviewer added %d finding(s)\n", added)
 		}
 	}

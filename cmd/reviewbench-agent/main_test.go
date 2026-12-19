@@ -88,11 +88,18 @@ echo '{"type":"result","is_error":true,"error":"User cancelled"}'
 }
 
 func TestSecondReviewer(t *testing.T) {
+	full := []string{"a.go:2"}
+	for range 19 {
+		full = append(full, "a.go:1")
+	}
 	for _, tc := range []struct {
 		name, mode, scenario string
 		calls                int
 		files                []string
 	}{
+		{"v1 late critical", "reviewbot-v1", "full", 1, full},
+		{"v2 late critical after overlaps", "reviewbot-v2", "full", 2, append([]string{"a.go:2", "a.go:3"}, full[1:19]...)},
+		{"v2 late critical on fallback", "reviewbot-v2", "full fails", 2, full},
 		{"v1 never escalates", "reviewbot-v1", "", 1, []string{"a.go:1", "a.go:2"}},
 		{"v2 adds non-overlapping findings", "reviewbot-v2", "", 2, []string{"a.go:1", "a.go:2", "a.go:3"}},
 		{"v2 keeps the first review when the second fails", "reviewbot-v2", "second fails", 2, []string{"a.go:1", "a.go:2"}},
@@ -105,6 +112,7 @@ func TestSecondReviewer(t *testing.T) {
 			dir := t.TempDir()
 			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 			t.Setenv("SCENARIO", tc.scenario)
+			t.Setenv("OVERLAPS", strings.Repeat(`{"severity":"high","title":"t","message":"m","suggestion":"s","path":"a.go","startLine":1},`, 21))
 			t.Setenv("CALLS", filepath.Join(dir, "calls"))
 			t.Setenv("AMP_API_KEY", "fixture")
 			t.Setenv("RB_CONFIG_MODE", tc.mode)
@@ -122,7 +130,7 @@ cat >/dev/null
 h='{"severity":"high","title":"t","message":"m","suggestion":"s","path":"a.go","startLine":'
 case "$*" in
   *'--mode reviewbot-v1-escalate'*)
-    if [ "$SCENARIO" = 'second fails' ]; then exit 1; fi
+    case "$SCENARIO" in *fails) exit 1;; esac
     if [ "$SCENARIO" = 'second stalls' ]; then
       # A plugin child holds stdout, but not stderr, after the CLI stops.
       printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$second"
@@ -131,6 +139,15 @@ case "$*" in
     fi
     id=$second; answer="{\"summary\":\"two\",\"findings\":[${h}1},${h}3}]}";;
   *) id=$first; answer="{\"summary\":\"one\",\"findings\":[${h}1},${h}2}]}";;
+esac
+case "$SCENARIO" in full*)
+  line=2
+  if [ "$id" = "$second" ]; then
+    # Ranking before deduplication would drop the only new critical.
+    OVERLAPS=$(echo "$OVERLAPS" | sed s/high/critical/g)
+    line=3
+  fi
+  answer="{\"summary\":\"full\",\"findings\":[${OVERLAPS}$(echo "$h" | sed s/high/critical/)${line}}]}";;
 esac
 printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$id"
 printf '{"type":"result","session_id":"%s","result":"%s"}\n' "$id" "$(printf %s "$answer" | sed 's/"/\\"/g')"

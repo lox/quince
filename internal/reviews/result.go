@@ -19,6 +19,12 @@ import (
 //go:embed methodology.txt
 var methodology string
 
+const (
+	maxCandidates  = 40
+	maxPublished   = 20
+	maxReviewBytes = 512 << 10
+)
+
 // Finding is validated before any text or location is sent to GitHub.
 type Finding struct {
 	Severity   string `json:"severity"`
@@ -59,11 +65,11 @@ func ParseResult(text string) (Result, error) {
 		text = strings.TrimSuffix(strings.TrimPrefix(text, "```\n"), "```")
 	}
 	var result Result
-	if len(text) > 512<<10 || json.Unmarshal([]byte(text), &result) != nil || result.Findings == nil {
+	if len(text) > maxReviewBytes || json.Unmarshal([]byte(text), &result) != nil || result.Findings == nil {
 		return Result{}, errors.New("invalid review JSON")
 	}
 	result.Summary = strings.TrimSpace(result.Summary)
-	if len(result.Summary) == 0 || len(result.Summary) > 60000 || len(result.Findings) > 20 {
+	if len(result.Summary) == 0 || len(result.Summary) > 60000 || len(result.Findings) > maxCandidates {
 		return Result{}, errors.New("invalid review summary or finding count")
 	}
 	for i := range result.Findings {
@@ -100,9 +106,9 @@ func ChangedLines(patch string) map[int]bool {
 	return lines
 }
 
-func Finalize(result Result, changed map[string]map[int]bool, failOn string) (Result, string, int) {
+// Anchor keeps all changed-line candidates for overlap detection before ranking.
+func Anchor(result Result, changed map[string]map[int]bool) (Result, int) {
 	out := Result{Summary: result.Summary, Findings: []Finding{}}
-	conclusion := "success"
 	for _, f := range result.Findings {
 		lines := changed[f.Path]
 		if !lines[f.StartLine] {
@@ -121,12 +127,6 @@ func Finalize(result Result, changed map[string]map[int]bool, failOn string) (Re
 			}
 		}
 		out.Findings = append(out.Findings, f)
-		if conclusion == "success" {
-			conclusion = "neutral"
-		}
-		if severityRank(f.Severity) >= severityRank(failOn) {
-			conclusion = "failure"
-		}
 	}
 	omitted := len(result.Findings) - len(out.Findings)
 	if omitted > 0 {
@@ -134,7 +134,28 @@ func Finalize(result Result, changed map[string]map[int]bool, failOn string) (Re
 		// repeat an omitted issue, contradicting the validated findings.
 		out.Summary = fmt.Sprintf("_%d finding(s) omitted because they did not reference a changed line._", omitted)
 	}
-	return out, conclusion, omitted
+	return out, omitted
+}
+
+func (r Result) conclusion(failOn string) string {
+	if len(r.Findings) == 0 {
+		return "success"
+	}
+	for _, f := range r.Findings {
+		if severityRank(f.Severity) >= severityRank(failOn) {
+			return "failure"
+		}
+	}
+	return "neutral"
+}
+
+// Single preserves reviewer order unless the publication cap requires ranking.
+func (r Result) Single() Result {
+	if len(r.Findings) <= maxPublished {
+		return r
+	}
+	selected, _ := Merge(r, Result{})
+	return selected
 }
 
 // Escalate reports whether a second reviewer should look at this PR: the
@@ -188,7 +209,7 @@ func changedLines(changed map[string]map[int]bool) int {
 	return n
 }
 
-// Merge keeps the 20 most severe finalized findings, preferring the first
+// Merge keeps the most severe anchored findings, preferring the first
 // reviewer on ties and overlaps. It counts only published second findings.
 func Merge(first, second Result) (Result, int) {
 	type candidate struct {
@@ -211,7 +232,7 @@ func Merge(first, second Result) (Result, int) {
 	slices.SortStableFunc(candidates, func(a, b candidate) int {
 		return severityRank(b.Severity) - severityRank(a.Severity)
 	})
-	selected := candidates[:min(20, len(candidates))]
+	selected := candidates[:min(maxPublished, len(candidates))]
 	out := Result{Summary: first.Summary, Findings: make([]Finding, 0, len(selected))}
 	added := 0
 	for _, c := range selected {
@@ -220,9 +241,9 @@ func Merge(first, second Result) (Result, int) {
 			added++
 		}
 	}
-	// As in Finalize, the first summary may repeat a discarded finding.
+	// As in Anchor, the first summary may repeat a discarded finding.
 	if len(selected)-added < len(first.Findings) {
-		out.Summary = fmt.Sprintf("_%d finding(s) omitted to keep the 20 most severe findings._", len(candidates)-len(selected))
+		out.Summary = fmt.Sprintf("_%d finding(s) omitted to keep the %d most severe findings._", len(candidates)-len(selected), maxPublished)
 	}
 	if note := fmt.Sprintf("\n\n_A second reviewer, run because this review found two or more high or critical issues, added %d finding(s)._", added); added > 0 && len(out.Summary)+len(note) <= 60000 {
 		out.Summary += note
@@ -267,9 +288,9 @@ medium: real but bounded defects: edge cases, uncommon inputs or configurations,
 low: minor correctness/clarity with no user-visible consequence.
 The lowest failing severity is %s; lower findings are advisory.
 
-Return only JSON with a nonempty summary (at most 60000 bytes) and at most 20 findings:
+Complete both passes before selecting the most severe findings. Return only JSON (at most %d bytes total) with a nonempty summary (at most 60000 bytes) and at most %d findings:
 {"summary":"brief markdown","findings":[{"severity":"critical|high|medium|low","title":"short title","message":"specific impact","suggestion":"smallest fix","path":"relative/file.go","startLine":123,"endLine":123}]}
-`, context, rereview(j), methodology, j.FailOn)
+`, context, rereview(j), methodology, j.FailOn, maxReviewBytes, maxCandidates)
 }
 
 // rereview focuses a review on the changes since the PR's previous review.
