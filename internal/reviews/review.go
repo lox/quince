@@ -147,12 +147,13 @@ func (r *reviewRun) run(changed map[string]map[int]bool) outcome {
 	if err != nil {
 		return failed(gh, err.Error())
 	}
-	result, conclusion, omitted := Finalize(result, changed, j.FailOn)
-	escalated := Escalate(result) && (second != nil || timeToEscalate())
+	first, omitted := Anchor(result, changed)
+	result = first.Single()
+	conclusion := result.conclusion(j.FailOn)
+	escalated := Escalate(first) && (second != nil || timeToEscalate())
 	if escalated {
 		// Save the first review so restart recovery can publish it alone.
-		// The second reviewer only adds findings; if it fails, the first
-		// review publishes unchanged and its thread is kept for cleanup.
+		// Keep the full candidate set in memory only, for overlap detection.
 		r.mu.Lock()
 		j.Result, j.Conclusion, j.Omitted = &result, conclusion, omitted
 		if j.Escalation == nil {
@@ -201,9 +202,9 @@ func (r *reviewRun) run(changed map[string]map[int]bool) outcome {
 		if err != nil {
 			j.Escalation.Error = err.Error()
 		} else {
-			added, _, _ = Finalize(added, changed, j.FailOn)
-			result, j.Escalation.Added = Merge(result, added)
-			result, j.Conclusion, _ = Finalize(result, changed, j.FailOn)
+			added, _ = Anchor(added, changed)
+			result, j.Escalation.Added = Merge(first, added)
+			j.Conclusion = result.conclusion(j.FailOn)
 		}
 	}
 	j.Result = &result
