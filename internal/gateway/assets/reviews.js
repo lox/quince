@@ -108,6 +108,34 @@
     return row;
   }
 
+  const discovery = form.querySelector('[data-review-discovery]');
+  const discovered = form.querySelector('[data-review-discovered]');
+  const choices = discovered?.querySelector('select');
+  let installations;
+  function updateDiscovery() {
+    if (!installations) return;
+    const ids = new Set(Array.from(form.querySelectorAll('[name$=".id"]'), input => input.value));
+    const available = installations.filter(i => !ids.has(i.id));
+    const selected = choices.value;
+    choices.replaceChildren(...available.map(i => new Option(`${i.owner} · ${i.id}`, i.id)));
+    if (available.some(i => i.id === selected)) choices.value = selected;
+    discovered.hidden = !available.length;
+    discovery.textContent = available.length ? `${available.length} new` : 'No new installations';
+  }
+
+  async function discover() {
+    discovery.textContent = 'Checking GitHub…';
+    try {
+      const response = await fetch(discovery.dataset.reviewDiscovery);
+      if (!response.ok) throw new Error();
+      installations = (await response.json()).installations ?? [];
+      updateDiscovery();
+    } catch {
+      discovery.textContent = 'GitHub unavailable. Reload to retry or add manually.';
+    }
+  }
+  if (discovery) discover();
+
   // "Add from GitHub" lists what the saved installations can see. It only fills
   // in rows: nothing is approved until the form is saved and verified.
   const picker = form.querySelector('[data-review-picker]');
@@ -195,6 +223,7 @@
 
   form.addEventListener('input', event => {
     if (event.target.name === 'credential_name') credentials();
+    if (event.target.matches('[name$=".id"]')) updateDiscovery();
     if (event.target === newName) {
       newName.setCustomValidity('');
       newProject.placeholder = repositoryName() || 'Amp project · same as repo';
@@ -232,7 +261,8 @@
       const row = remove.closest(`[data-review-${kind}]`);
       const container = row.parentElement;
       row.remove();
-      (kind === 'repository' ? newName : container.parentElement.querySelector(`[data-review-add="${kind}"]`))?.focus();
+      if (kind === 'installation') updateDiscovery();
+      (kind === 'repository' ? newName : container.parentElement.querySelector(`:scope > [data-review-add="${kind}"]`))?.focus();
       credentials();
       refresh();
       return;
@@ -245,9 +275,16 @@
       return;
     }
     const fragment = clone(kind, `new${sequence++}`);
-    const first = fragment.querySelector('input:not([type="hidden"])');
+    let first = fragment.querySelector('input:not([type="hidden"])');
+    if (add.closest('[data-review-discovered]')) {
+      const selected = installations.find(i => i.id === choices.value);
+      fragment.querySelector('[name$=".owner"]').value = selected.owner;
+      fragment.querySelector('[name$=".id"]').value = selected.id;
+      first = fragment.querySelector('select');
+    }
     const containers = { installation: '[data-review-installations]', credential: '[data-review-credentials]' };
     form.querySelector(containers[kind]).append(fragment);
+    if (kind === 'installation') updateDiscovery();
     credentials();
     refresh();
     first?.focus();

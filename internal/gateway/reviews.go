@@ -299,6 +299,7 @@ func (g *Gateway) registerReviews(mux *http.ServeMux) {
 	mux.HandleFunc("GET /integrations/reviews", g.reviewsPage)
 	mux.HandleFunc("POST /integrations/reviews", g.saveReviews)
 	mux.HandleFunc("GET /integrations/reviews/{id}/repositories", g.reviewInstallationRepositories)
+	mux.HandleFunc("GET /integrations/reviews/{id}/installations", g.reviewInstallations)
 	mux.HandleFunc("POST /integrations/reviews/{id}/pending/{action}", g.reviewPending)
 	mux.HandleFunc("POST /integrations/reviews/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
 		if g.Reviews == nil {
@@ -349,6 +350,22 @@ func (g *Gateway) registerReviews(mux *http.ServeMux) {
 		}
 		http.Redirect(w, r, destination, http.StatusSeeOther)
 	})
+}
+
+func (g *Gateway) reviewInstallations(w http.ResponseWriter, r *http.Request) {
+	if g.Reviews == nil || g.cfg.Demo {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	found, err := g.Reviews.DiscoverInstallations(r.Context(), r.PathValue("id"))
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string][]reviews.DiscoveredInstallation{"installations": found})
 }
 
 // reviewInstallationRepositories feeds the "Add from GitHub" picker. It only
