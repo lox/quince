@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
+if ! command -v mise >/dev/null; then
+  echo 'Installing mise'
+  time curl --compressed -fsSL https://mise.run | sh
+fi
+
+echo 'Installing Go and Node from mise.toml'
+mise trust mise.toml
+time mise install
+
+echo 'Downloading Go modules'
+time go mod download
+
+echo 'Installing Tailwind dependencies'
+time npm ci --prefer-offline --ignore-scripts --no-audit --no-fund
+
+path_line='export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"'
+if ! grep -Fqx "$path_line" "$HOME/.bash_profile"; then
+  printf '\n%s\n' "$path_line" >> "$HOME/.bash_profile"
+fi
