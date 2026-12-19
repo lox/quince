@@ -19,20 +19,11 @@ steps:
     command: .buildkite/check
     timeout_in_minutes: 15
 
-  - &image
-    label: ":docker: Build Quince image"
+  - label: ":docker: Build Quince image"
     key: image
     if: build.branch != "main"
-    command: .buildkite/build-image
+    command: docker buildx build --platform linux/amd64 --provenance=false --sbom=false .
     timeout_in_minutes: 15
-
-  - <<: *image
-    key: main-image
-    if: build.branch == "main"
-    plugins: &fly
-      - mise#v1.1.6:
-          version: "2026.12.3"
-          install_args: flyctl
 
   - label: ":docker: Build Quince for ReviewBench"
     key: reviewbench
@@ -41,12 +32,11 @@ steps:
     command: .buildkite/build-reviewbench
     timeout_in_minutes: 15
 
-  - label: ":fly: Deploy quince.sh"
-    key: deploy
-    depends_on: [check, main-image]
-    if: build.source == "webhook" && build.branch == "main" && build.pull_request.id == null && build.tag == null
-    plugins: *fly
-    command: .buildkite/deploy
+  - label: ":package: Sign and publish to OVH"
+    key: ovh-publish
+    depends_on: check
+    if: build.source == "webhook" && build.branch == "main" && build.pull_request.id == null && build.merge_queue.base_branch == null && build.tag == null
+    command: bash .buildkite/ovh/publish
     concurrency: 1
-    concurrency_group: lox-quince-production
-    timeout_in_minutes: 20
+    concurrency_group: quince-ovh
+    timeout_in_minutes: 25

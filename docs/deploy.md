@@ -1,14 +1,14 @@
 # Deploy Quince
 
-The `lox/quince` Buildkite pipeline runs `.buildkite/check` and `.buildkite/build-image` in parallel on GitHub pushes and pull requests. Branch builds need no Fly credentials.
+The `lox/quince` Buildkite pipeline checks code and builds branch images without publishing. Only a GitHub push to `main` can run `ovh-publish` after checks pass. The publisher skips superseded commits and uses short-lived Buildkite identities to sign with AWS KMS and publish to `candidate/quince` in private Zot. Buildkite has no cluster credentials.
 
-On `main`, `.buildkite/pipeline.yml` controls deployment. Only a push to `main` publishes the commit-tagged image. After checks pass, one deploy at a time verifies the current main SHA and public origin, deploys with `--ha=false`, then checks liveness and the sign-in page.
+Set `OVH_KEY_ARN` and `OVH_TS_CLIENT_ID` from `mise run bootstrap:app quince` in `lox/ops` as pipeline environment variables. Keep both `.buildkite/ovh` scripts in sync with the reviewed `mise run app:plan quince` output. A successful publish means the registry has the signed image. After cutover, the OVH promotion worker verifies it and rolls out one replica. Check `kubectl lox release quince`, `/healthz`, `/health` and the Amp link on `/login`.
 
 Keep fork builds disabled. The check step shares mise tools, Go modules and compiled packages across repository branches, including `main`. Isolate untrusted builds from that volume before enabling forks.
 
 If a check is slow, look at `/quince-cache` usage in the agent pre-command log. An empty volume means the job must install tools and compile dependencies again. Even on a warm volume, `-count=1` forces Go to run every test.
 
-Before merging, check for active reviews. A restart can interrupt a running review and leave its check waiting for recovery. Do not rerun it while the original thread may still be working. Follow [cutover](cutover.md) for ledger moves, not routine releases.
+Before merging, check for active reviews. A restart can interrupt a running review and leave its check waiting for recovery. Do not rerun it while the original thread may still be working.
 
 ## Switch to Quince
 
@@ -28,14 +28,11 @@ If the latest review for that SHA has finished and the required check is missing
 
 Verify the replacement check on the current head before resuming merges.
 
-## Buildkite secret
+## Move the standalone service from Fly
 
-Create a deploy token on a trusted machine with `fly tokens create deploy --app lox-quince --name buildkite --expiry 2160h`. Store it as `QUINCE_FLY_DEPLOY` in the Hosted cluster. Replace it before 90 days and revoke the previous token. Keep OAuth and storage keys in Fly.
+Keep `https://quince.sh`, the existing OAuth client, workspace, owner, storage and session keys. The [gateway extraction](cutover.md) is a different migration. Do not run `-copy-from` or generate a new storage key for this move.
 
-Restrict agent access to this pipeline's ID and main webhook builds:
-
-```yaml
-- pipeline_id: "QUINCE_PIPELINE_ID"
-  build_branch: "main"
-  build_source: "webhook"
-```
+1. Test only with an empty disposable volume and fixture credentials. Check `amp --version` inside Kata: the CLI loads native modules from `/tmp`. Verify outbound access, origin TLS and the production hostname before routing traffic. Keep promotion disabled.
+2. Freeze merges, webhook intake and UI writes. Drain reviews and uncertain writes, stop Fly and prevent restarts, including old Buildkite retries. Snapshot the entire stopped `/data` directory, including `reviews.db.accounts` and SQLite sidecars. Verify checksums, account counts and SQLite integrity on private copies before startup.
+3. Start one OVH worker with the restored directory writable by UID 10001. Check account history and health privately. Switch both apex records through the existing `quince.sh` Terraform stack in `lox/ops` with Cloudflare strict TLS. Verify login, MCP, a signed webhook and delivery reconciliation before enabling promotion. Retire the old Fly deploy token.
+4. After any OVH startup, assume the ledger changed. To roll back, drain and stop OVH, transfer the latest complete ledger back while both workers are stopped, verify it, then restore Fly and DNS. Never restart Fly on stale data.

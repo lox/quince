@@ -6,7 +6,7 @@ Upgrading an existing integration? [Switch the reviewer modes and required GitHu
 
 Run `mise trust`, `mise install`, then `mise run check`. Build with `mise exec -- go build -o bin/quince ./cmd/quince`. For deployment use the Dockerfile, which also installs the pinned Amp CLI. Run one process on one persistent SQLite volume behind an HTTPS proxy preserving Host. Start with at least 1 GB of memory.
 
-The [Fly configuration](fly.toml) targets one always-on performance CPU with 2 GB RAM in Ashburn, Virginia. [Buildkite deploys main](docs/deploy.md) to quince.sh. Never start a second worker against a copy of the ledger.
+[Buildkite publishes signed main builds](docs/deploy.md) for OVH. The [Fly configuration](fly.toml) describes the original deployment. Never start a second worker against a copy of the ledger.
 
 Set `PUBLIC_URL` to the HTTPS origin, `AMP_OWNER_ID` to the existing primary Amp user ID and `AMP_WORKSPACE_ID` to the allowed workspace. Register the exact `/auth/amp/callback` URL on that origin and provide `AMP_LOGIN_CLIENT_ID` and `AMP_OIDC_SECRET`. Set independent `QUINCE_STORAGE_KEY` and `QUINCE_SESSION_KEY` secrets, each 32 random bytes encoded as standard base64. Do not reuse gateway keys. Optionally set `AMP_API_BASE_URL` for a custom HTTPS `/api/v2` endpoint.
 
