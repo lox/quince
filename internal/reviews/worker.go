@@ -473,7 +473,7 @@ func (s *Service) CloseCheck(ctx context.Context, id string) error {
 	}
 	closing := j
 	closing.Result = nil
-	return gh.finish(ctx, closing, "cancelled", "This review had already ended; the owner closed its check from the gateway.")
+	return gh.finish(ctx, closing, "cancelled", "This review had already ended; the owner closed its check from Quince.")
 }
 
 // Accept passes a blocking review's check for its head, naming who accepted

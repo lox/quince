@@ -1,7 +1,7 @@
 {{define "reviews"}}
 <div class="reviews">
 {{if .ReviewEditing}}
-<div class="heading"><div><a class="back-link" href="/">← Reviews</a><h1>{{if .ReviewExisting}}Configure {{.ReviewApp.ID}}{{else}}Add review integration{{end}}</h1><p class="sub">Connect GitHub repositories to Amp reviews. This integration belongs to your account.</p></div></div>
+<div class="heading"><div><a class="back-link" href="/">← Reviews</a><h1>{{if .ReviewExisting}}Configure {{.ReviewApp.ID}}{{else}}Add review integration{{end}}</h1><p class="sub">Connect GitHub repositories to Quince. This integration belongs to your account.</p></div></div>
 {{else}}
 <div class="heading">
 <h1>Reviews</h1>
@@ -46,7 +46,7 @@
  </details>
 <details {{if or .Error (not .ReviewExisting)}}open{{end}}><summary>Amp execution · {{len .ReviewCredentials}} saved credential{{if ne (len .ReviewCredentials) 1}}s{{end}}</summary>
 <fieldset><legend>Amp execution</legend>
-<p class="help">Use an <a href="https://ampcode.com/workspace/service-accounts" target="_blank" rel="noreferrer">Amp service account</a> API key with access to the mapped projects and the <code>reviewbot-v1</code> plugin. Your browser login manages Reviews; it does not pay for or launch reviews.</p>
+<p class="help">Use an <a href="https://ampcode.com/workspace/service-accounts" target="_blank" rel="noreferrer">Amp service account</a> API key with access to the mapped projects and the <code>quince</code> plugin. Your browser login manages Reviews; it does not pay for or launch reviews.</p>
 <div data-review-credentials>{{range $name, $saved := .ReviewCredentials}}<div class="form-grid" data-review-credential><label>Credential name<input name="credential_name" value="{{$name}}" {{if $saved}}readonly{{end}} required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,99}"></label><label>API key<input name="credential_key" type="password" autocomplete="new-password" {{if $saved}}placeholder="Saved; leave blank to retain"{{else}}required placeholder="Re-enter new API key"{{end}}></label>{{if not $saved}}<button type="button" data-review-remove="credential">Remove new credential</button>{{end}}</div>{{end}}</div>
 <button type="button" data-review-add="credential">Add execution credential</button>
 <p class="help">Select the same named credential for both installations, or separate keys for different trust or billing boundaries. Changing a shared key affects every installation using it. Drain cleanup before rotation.</p>

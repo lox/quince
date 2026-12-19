@@ -1,6 +1,6 @@
-# ReviewBench image for Amp Review; see docs/reviewbench.md.
+# ReviewBench image for Quince; see docs/reviewbench.md.
 # Build from the repository root:
-#   docker build --platform linux/amd64 -f cmd/reviewbench-agent/Dockerfile -t amp-review-bench .
+#   docker build --platform linux/amd64 -f cmd/reviewbench-agent/Dockerfile -t quince-reviewbench .
 FROM golang:1.26.8-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -17,11 +17,11 @@ RUN npm install --prefix /amp --no-audit --no-fund @ampcode/cli@0.0.1796544052-g
     && /amp/node_modules/@ampcode/cli/bin/amp --version
 
 FROM debian:bookworm-slim
-LABEL org.opencontainers.image.source=https://github.com/lox/amp-mcp-gateway
+LABEL org.opencontainers.image.source=https://github.com/lox/quince
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git ripgrep \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=amp-cli /amp/node_modules/@ampcode/cli/bin/amp /usr/local/bin/amp
-# The production reviewbot-v1 mode, loaded as a system plugin.
+# The production quince mode, loaded as a system plugin.
 COPY docs/reviews/pinned-models.js /root/.config/amp/plugins/pinned-models.js
 COPY --from=build /reviewbench-agent /usr/local/bin/reviewbench-agent
 ENTRYPOINT ["/usr/local/bin/reviewbench-agent"]

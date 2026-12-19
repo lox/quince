@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+commit=$(git rev-parse HEAD)
+image="ghcr.io/lox/quince-reviewbench:$commit"
+build=(docker buildx build --platform linux/amd64 --provenance=false
+  --file cmd/reviewbench-agent/Dockerfile --tag "$image")
+
+# Only a manual build of current main publishes a release candidate.
+if [[ ${PUBLISH_REVIEWBENCH:-} != 1 || ${BUILDKITE_SOURCE:-} != ui || ${BUILDKITE_BRANCH:-} != main ||
+      ${BUILDKITE_PULL_REQUEST:-} != false || -n ${BUILDKITE_TAG:-} ]]; then
+  exec "${build[@]}" .
+fi
+if [[ $(git ls-remote --exit-code origin refs/heads/main | cut -f1) != "$commit" ]]; then
+  echo 'Only the current main commit can publish to ReviewBench.' >&2
+  exit 1
+fi
+
+set +x
+metadata=$(mktemp)
+trap 'rm -f "$metadata"' EXIT
+buildkite-agent secret get QUINCE_GHCR_PUSH | docker login ghcr.io --username lox --password-stdin
+"${build[@]}" --push --metadata-file "$metadata" .
+digest=$(jq -er '."containerimage.digest"' "$metadata")
+buildkite-agent annotate --context reviewbench-image --style success \
+  "ReviewBench candidate: \`${image%:*}@$digest\`"

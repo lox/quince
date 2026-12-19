@@ -111,7 +111,7 @@ func (c CLI) Execute(ctx context.Context, key, mode string, j Job, onThread func
 		}
 		args = append(args, "--execute", "--stream-json", "--orb-execute", "--mode", mode, "--no-archive-after-execute", "--log-file", "/dev/null")
 		if a.Thread == "" {
-			args = append(args, "--project", j.Project, "--title", launchTitle(j, mode), "--visibility", j.Visibility, "--label", "reviewbot")
+			args = append(args, "--project", j.Project, "--title", launchTitle(j, mode), "--visibility", j.Visibility, "--label", "quince")
 		}
 		return c.execute(ctx, key, mode, args, a.Prompt, a.Thread, onThread, onUsage)
 	})

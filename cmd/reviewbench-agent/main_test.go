@@ -38,7 +38,7 @@ set -eu
 id=T-00000000-0000-0000-0000-000000000123
 other=T-00000000-0000-0000-0000-000000000456
 case "$*" in
-  'threads export '*) echo '{"meta":{"threadAgent":{"pluginAgentModeKey":"reviewbot-v1"}}}'; exit;;
+  'threads export '*) echo '{"meta":{"threadAgent":{"pluginAgentModeKey":"quince"}}}'; exit;;
   'threads archive '*)
     while [ "$1" != --settings-file ]; do shift; done
     grep -Fq '"amp.proxy":"http://proxy.invalid:8080"' "$2"
@@ -97,13 +97,13 @@ func TestSecondReviewer(t *testing.T) {
 		calls                int
 		files                []string
 	}{
-		{"v1 late critical", "reviewbot-v1", "full", 1, full},
-		{"v2 late critical after overlaps", "reviewbot-v2", "full", 2, append([]string{"a.go:2", "a.go:3"}, full[1:19]...)},
-		{"v2 late critical on fallback", "reviewbot-v2", "full fails", 2, full},
-		{"v1 never escalates", "reviewbot-v1", "", 1, []string{"a.go:1", "a.go:2"}},
-		{"v2 adds non-overlapping findings", "reviewbot-v2", "", 2, []string{"a.go:1", "a.go:2", "a.go:3"}},
-		{"v2 keeps the first review when the second fails", "reviewbot-v2", "second fails", 2, []string{"a.go:1", "a.go:2"}},
-		{"v2 keeps the first review when the second stalls", "reviewbot-v2", "second stalls", 2, []string{"a.go:1", "a.go:2"}},
+		{"single late critical", "quince", "full", 1, full},
+		{"paired late critical after overlaps", "quince-pair", "full", 2, append([]string{"a.go:2", "a.go:3"}, full[1:19]...)},
+		{"paired late critical on fallback", "quince-pair", "full fails", 2, full},
+		{"single never escalates", "quince", "", 1, []string{"a.go:1", "a.go:2"}},
+		{"paired adds non-overlapping findings", "quince-pair", "", 2, []string{"a.go:1", "a.go:2", "a.go:3"}},
+		{"paired keeps the first review when the second fails", "quince-pair", "second fails", 2, []string{"a.go:1", "a.go:2"}},
+		{"paired keeps the first review when the second stalls", "quince-pair", "second stalls", 2, []string{"a.go:1", "a.go:2"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			limit := reviews.EscalationLimit
@@ -122,15 +122,15 @@ set -eu
 first=T-00000000-0000-0000-0000-000000000001
 second=T-00000000-0000-0000-0000-000000000002
 case "$*" in
-  "threads export $first "*) echo '{"meta":{"threadAgent":{"pluginAgentModeKey":"reviewbot-v1"}}}'; exit;;
-  "threads export $second "*) echo '{"meta":{"threadAgent":{"pluginAgentModeKey":"reviewbot-v1-escalate"}}}'; exit;;
+  "threads export $first "*) echo '{"meta":{"threadAgent":{"pluginAgentModeKey":"quince"}}}'; exit;;
+  "threads export $second "*) echo '{"meta":{"threadAgent":{"pluginAgentModeKey":"quince-escalate"}}}'; exit;;
   'threads archive '*) exit;;
 esac
 echo "$*" >> "$CALLS"
 cat >/dev/null
 h='{"severity":"high","title":"t","message":"m","suggestion":"s","path":"a.go","startLine":'
 case "$*" in
-  *'--mode reviewbot-v1-escalate'*)
+  *'--mode quince-escalate'*)
     case "$SCENARIO" in *fails) exit 1;; esac
     if [ "$SCENARIO" = 'second stalls' ]; then
       # A plugin child holds stdout, but not stderr, after the CLI stops.
@@ -191,7 +191,7 @@ printf '{"type":"result","session_id":"%s","result":"%s"}\n' "$id" "$(printf %s 
 			if _, err := os.Stat(path); !os.IsNotExist(err) {
 				t.Fatalf("unexpected default capture: %v", err)
 			}
-			if tc.mode == "reviewbot-v1" && tc.scenario == "" {
+			if tc.mode == "quince" && tc.scenario == "" {
 				t.Setenv("RB_CAPTURE_CANDIDATES", "1")
 				if err := os.Mkdir(path, 0700); err != nil {
 					t.Fatal(err)
@@ -226,7 +226,7 @@ printf '{"type":"result","session_id":"%s","result":"%s"}\n' "$id" "$(printf %s 
 				t.Fatal(err)
 			}
 			want := 22
-			if tc.mode == "reviewbot-v2" && tc.scenario == "full" {
+			if tc.mode == "quince-pair" && tc.scenario == "full" {
 				want = 44
 			}
 			if len(capture.Findings) != want {
