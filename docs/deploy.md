@@ -2,6 +2,8 @@
 
 The `lox/quince` Buildkite pipeline uploads `.buildkite/pipeline.yml` on GitHub pushes and pull requests. Branch builds run the checks and build the container without Fly credentials. Only a push to `main` publishes the commit-tagged image. After checks pass, one deploy at a time verifies the current main SHA and public origin, deploys with `--ha=false`, then checks liveness and the sign-in page.
 
+Keep fork builds disabled. The check step shares Go modules and compiled packages across repository branches, including `main`. Isolate untrusted builds from that volume before enabling forks.
+
 Before merging, check for active reviews. A restart can interrupt a running review and leave its check waiting for recovery. Do not rerun it while the original thread may still be working. Follow [cutover](cutover.md) for ledger moves, not routine releases.
 
 ## Buildkite secret
