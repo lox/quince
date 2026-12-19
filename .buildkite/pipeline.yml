@@ -4,6 +4,13 @@ agents:
 steps:
   - label: ":go: Check Quince"
     key: check
+    # Only trusted repository branches share this volume. Keep fork builds disabled.
+    cache: /quince-cache
+    env:
+      GOCACHE: /quince-cache/go-build
+      GOMODCACHE: /quince-cache/go-mod
+      # Reuse compiled packages across checkout paths, but always run tests.
+      GOFLAGS: "-trimpath -count=1"
     plugins:
       - mise#v1.1.6:
           version: "2026.12.3"
