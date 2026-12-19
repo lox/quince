@@ -1,6 +1,20 @@
 {{define "reviews"}}
 <div class="reviews">
-<div class="heading"><div>{{if .ReviewEditing}}<a href="/integrations/reviews">← Reviews</a><h1>{{if .ReviewExisting}}Configure {{.ReviewApp.ID}}{{else}}Add review integration{{end}}</h1><p class="sub">Connect GitHub repositories to Amp reviews. This integration belongs to your account.</p>{{else}}<h1>Reviews</h1><p class="sub">Manage your review integrations and follow their pull request reviews.</p>{{end}}</div>{{if not .ReviewEditing}}<a class="button primary" href="/integrations/reviews?new=1">Add review integration</a>{{end}}</div>
+{{if .ReviewEditing}}
+<div class="heading"><div><a class="back-link" href="/integrations/reviews">← Reviews</a><h1>{{if .ReviewExisting}}Configure {{.ReviewApp.ID}}{{else}}Add review integration{{end}}</h1><p class="sub">Connect GitHub repositories to Amp reviews. This integration belongs to your account.</p></div></div>
+{{else}}
+<div class="heading">
+<h1>Reviews</h1>
+{{if or .ReviewUsage .ReviewApps}}
+<nav class="review-nav" aria-label="Reviews">
+{{with .ReviewUsage}}<a href="#review-usage-heading">Usage</a>{{end}}
+{{if .ReviewApps}}<a href="#integrations">Integrations</a>{{end}}
+{{range $id, $count := .ReviewPendingCounts}}{{if $count}}<a class="integration-pending" href="/integrations/reviews?app={{$id}}">{{$id}} · {{$count}} awaiting approval</a>{{end}}{{end}}
+</nav>
+{{end}}
+<a class="button primary" href="/integrations/reviews?new=1">Add integration</a>
+</div>
+{{end}}
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{if .ReviewEditing}}<p class="help">New or changed secrets are not echoed back. Re-enter those values before saving again; existing saved secrets are retained.</p>{{end}}{{end}}
 {{if .Saved}}<p class="success" role="status">Review configuration saved. Existing jobs retain their frozen PR context; changed authorization cancels queued work.</p>{{end}}
 {{if .ReviewDemo}}<p class="note">Demo only · Use fake credentials. No reviews run and no GitHub or Amp requests are made.</p>{{end}}
@@ -30,7 +44,7 @@
 {{if .ReviewExisting}}<p class="help">Set this URL as your GitHub App's webhook:</p><p class="endpoint"><code>{{.ReviewWebhook}}{{.ReviewApp.ID}}</code></p>{{else}}<p class="help">Save the integration to get its webhook URL.</p>{{end}}
 </fieldset>
  </details>
-<details {{if or .Error (not .ReviewExisting)}}open{{end}}><summary>Amp execution · {{len .ReviewCredentials}} saved credentials</summary>
+<details {{if or .Error (not .ReviewExisting)}}open{{end}}><summary>Amp execution · {{len .ReviewCredentials}} saved credential{{if ne (len .ReviewCredentials) 1}}s{{end}}</summary>
 <fieldset><legend>Amp execution</legend>
 <p class="help">Use an <a href="https://ampcode.com/workspace/service-accounts" target="_blank" rel="noreferrer">Amp service account</a> API key with access to the mapped projects and the <code>reviewbot-v1</code> plugin. Your browser login manages Reviews; it does not pay for or launch reviews.</p>
 <div data-review-credentials>{{range $name, $saved := .ReviewCredentials}}<div class="form-grid" data-review-credential><label>Credential name<input name="credential_name" value="{{$name}}" {{if $saved}}readonly{{end}} required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,99}"></label><label>API key<input name="credential_key" type="password" autocomplete="new-password" {{if $saved}}placeholder="Saved; leave blank to retain"{{else}}required placeholder="Re-enter new API key"{{end}}></label>{{if not $saved}}<button type="button" data-review-remove="credential">Remove new credential</button>{{end}}</div>{{end}}</div>
@@ -75,6 +89,7 @@
 <template id="review-credential-template"><div class="form-grid" data-review-credential><label>Credential name<input name="credential_name" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,99}" placeholder="reviews-service-account"></label><label>API key<input name="credential_key" type="password" autocomplete="new-password" required placeholder="Amp service account API key"></label><button type="button" data-review-remove="credential">Remove new credential</button></div></template>
 <script src="/assets/reviews.js" defer></script>
 {{else}}
+{{template "review-history" .}}
 {{with .ReviewUsage}}{{$usage := reviewUsage .}}
 <section class="card review-usage" aria-labelledby="review-usage-heading">
 <div class="heading"><div><h2 id="review-usage-heading">Last 30 days</h2><p class="sub">{{$usage.From}} – {{$usage.To}} · UTC · today so far</p></div></div>
@@ -114,38 +129,60 @@
 {{else}}<p class="empty">No reviews requested in this period. Usage will appear after reviews run.</p>{{end}}
 </section>
 {{end}}
-<div class="integration-grid">{{range .ReviewApps}}<section class="card integration-card"><h2>{{.ID}} <span class="badge {{if .Enabled}}succeeded{{end}}">{{if .Enabled}}Enabled{{else}}Paused{{end}}</span></h2><p class="sub">App {{.AppID}} · {{len .Installations}} approved installations</p>{{$id := .ID}}{{with index $.ReviewPendingCounts .ID}}<p><a href="/integrations/reviews?app={{$id}}"><span class="badge">{{.}} awaiting approval</span></a></p>{{end}}{{range .Installations}}<p>{{.Owner}} · {{len .Repositories}} configured repositories · {{.ExecutionCredential}}</p>{{end}}<p>Fail on {{.FailOn}} or above</p><a class="button" href="/integrations/reviews?app={{.ID}}">Configure {{.ID}} →</a></section>{{else}}<p class="empty">No review integrations yet. Add one to connect GitHub repositories to Amp.</p>{{end}}</div>
-<section class="card" id="review-history"><div class="heading"><div><h2>Review history</h2><p class="sub">Latest 100 jobs plus unresolved work · frozen commits and context · refresh to see progress</p></div><a class="button" href="{{if .ReviewRefresh}}{{.ReviewRefresh}}{{else}}/integrations/reviews{{end}}">Refresh</a></div>
+{{if .ReviewApps}}
+<h2 id="integrations">Integrations</h2>
+<div class="integration-grid">{{range .ReviewApps}}
+<section class="card integration-card">
+<div class="integration-head"><h3>{{.ID}}</h3><span class="badge {{if .Enabled}}succeeded{{end}}">{{if .Enabled}}Enabled{{else}}Paused{{end}}</span></div>
+<p class="sub">GitHub App {{.AppID}} · Fail on {{.FailOn}} or above</p>
+<ul class="integration-installations">{{range .Installations}}<li><strong>{{.Owner}}</strong><span class="help">{{len .Repositories}} {{if eq (len .Repositories) 1}}repository{{else}}repositories{{end}} · {{.ExecutionCredential}}</span></li>{{end}}</ul>
+<a class="button" href="/integrations/reviews?app={{.ID}}">Configure {{.ID}} →</a>
+</section>{{end}}</div>
+{{end}}
+{{end}}
+</div>
+{{end}}
+
+{{define "review-history"}}
+<section class="card" id="review-history"><div class="heading"><div><h2>Review history</h2><p class="sub">Latest 100 reviews plus unresolved work</p></div><a class="button" href="{{if .ReviewRefresh}}{{.ReviewRefresh}}{{else}}/integrations/reviews{{end}}">Refresh</a></div>
 <form class="review-filters" method="get" action="/integrations/reviews" role="search">
 <label>Repository<select name="repo"><option value="">All repositories</option>{{range .ReviewFilterRepositories}}<option value="{{.}}" {{if eq . $.ReviewFilter.Repository}}selected{{end}}>{{.}}</option>{{end}}</select></label>
 <label>Pull request<input name="pr" inputmode="numeric" pattern="#?[0-9]+" placeholder="Exact number" value="{{if .ReviewFilter.Number}}{{.ReviewFilter.Number}}{{end}}"></label>
 <label>Status<select name="status"><option value="">Any status</option>{{range .ReviewStatuses}}<option value="{{.}}" {{if eq . $.ReviewFilter.Status}}selected{{end}}>{{.}}</option>{{end}}</select></label>
 <button>Filter</button>{{if or .ReviewFilter.Repository .ReviewFilter.Number .ReviewFilter.Status}}<a href="/integrations/reviews">Clear</a>{{end}}</form>
 {{if or .ReviewFilter.Repository .ReviewFilter.Number .ReviewFilter.Status}}<p class="help">{{len .ReviewJobs}} matching review{{if ne (len .ReviewJobs) 1}}s{{end}}{{if eq (len .ReviewJobs) 100}} · showing the newest 100{{end}}</p>{{end}}
-{{range .ReviewJobs}}{{$stats := reviewStats .}}<details class="card review-job"><summary class="review-summary">
+<div class="review-list">{{if .ReviewJobs}}<div class="review-columns" aria-hidden="true"><span>Pull request</span><span>Outcome</span><span>Findings</span><span>Elapsed</span><span>Amp credits</span></div>{{end}}
+{{range .ReviewJobs}}{{$stats := reviewStats .}}<details class="review-job" data-outcome="{{$stats.Class}}"><summary class="review-summary">
 <span class="review-identity"><strong>{{if .Context.Title}}{{.Context.Title}}{{else}}{{.Repository}}#{{.Number}}{{end}}</strong><span class="help">{{.Repository}}#{{.Number}}{{if ge (len .HeadSHA) 7}} · <code>{{slice .HeadSHA 0 7}}</code>{{end}}</span><time class="help" datetime="{{reviewTime .Created}}">{{reviewDate .Created}}</time></span>
 <span class="review-outcome"><span class="badge {{$stats.Class}}">{{$stats.Outcome}}</span><span class="help">{{.App}}</span></span>
 <span class="review-stat"><span class="help">Findings</span><span class="review-findings">{{if .Result}}{{range $stats.Findings}}<span class="review-severity {{.Severity}}">{{.Count}} {{.Severity}}</span>{{else}}0{{end}}{{else}}—{{end}}</span>{{with reviewEscalation .Escalation}}<span class="help">{{.Short}}</span>{{end}}</span>
 <span class="review-stat"><span class="help">Elapsed</span><strong>{{$stats.Elapsed}}</strong>{{if $stats.Queued}}<span class="help">{{$stats.Queued}} queued</span>{{end}}</span>
 <span class="review-stat"><span class="help">Amp credits</span><strong>{{$stats.Credits}}</strong><span class="help">Est. {{$stats.Estimate}}</span></span>
 </summary>
-<p class="help">Elapsed includes queue time, shown separately, and all attempts; updates on refresh. Credits sum recorded usage across attempts. Est. is provider list-price cost, not an additional charge.</p>
-<p class="help">Created <time datetime="{{reviewTime .Created}}">{{reviewTime .Created}}</time>{{if gt .Completed 0}} · Completed <time datetime="{{iso .Completed}}">{{iso .Completed}}</time>{{end}}</p>
-<p><a href="https://github.com/{{.Repository}}/pull/{{.Number}}">Open pull request ↗</a>{{if .CheckID}} · <a href="https://github.com/{{.Repository}}/runs/{{.CheckID}}">GitHub check ↗</a>{{end}}</p>
-<p class="help">Base <code>{{.BaseSHA}}</code><br>Head <code>{{.HeadSHA}}</code><br>{{with .Previous}}Re-review since <code>{{.HeadSHA}}</code><br>{{end}}Project {{.Project}} · {{.Phase}} · {{.PromptVersion}}</p>
+<div class="review-body">
 {{if .Error}}<p class="note">{{.Error}}</p>{{end}}
 {{with reviewEscalation .Escalation}}<p class="{{if .Failed}}note{{else}}help{{end}}">{{.Text}}</p>{{end}}
 {{if eq .Status "unknown"}}<p class="note">An external action may have completed. Automatic replay is stopped. New reviews for this account wait until recovery or acknowledgement. Inspect GitHub and Amp, and stop any old execution before resolving or re-running.</p>{{end}}
-{{range .Threads}}<p><a href="https://ampcode.com/threads/{{.ID}}">{{.ID}} ↗</a> · {{if .Archived}}Archived{{else}}Archive pending{{end}}</p><p class="help">{{if .Usage}}Amp credits: ${{printf "%.4f" .Usage.CostUSD}} · Provider estimate: {{reviewEstimate .Usage.ProviderEstimateUSD}}{{else if .UsageError}}{{.UsageError}}{{else}}Usage pending{{if .UsageAttempts}} · read failed {{.UsageAttempts}}×, retrying after <time datetime="{{iso .UsageRetryAt}}">{{iso .UsageRetryAt}}</time>{{end}}{{end}}{{with .Stream}} · stream reported {{.InputTokens}} input and {{.OutputTokens}} output tokens over {{.Turns}} turns{{end}}</p>{{end}}
-{{if .Result}}<p>{{.Result.Summary}}</p>{{range .Result.Findings}}<p><strong>{{.Severity}} · {{.Title}}</strong><br>{{.Path}}:{{.StartLine}}<br>{{.Message}}<br>Suggested fix: {{.Suggestion}}</p>{{end}}{{end}}
-{{with .Accepted}}<p class="help">{{if .Pending}}Waiting for GitHub to confirm acceptance by{{else}}Accepted by{{end}} {{.By}} on <time datetime="{{iso .At}}">{{iso .At}}</time>: {{.Reason}}</p>{{end}}
+{{if .Result}}<p class="review-result">{{.Result.Summary}}</p>{{with .Result.Findings}}<ol class="review-finding-list">{{range .}}<li class="review-finding" data-severity="{{.Severity}}">
+<div class="review-finding-head"><span class="review-severity {{.Severity}}">{{.Severity}}</span><strong>{{.Title}}</strong></div>
+<code class="review-finding-path">{{.Path}}:{{.StartLine}}{{if gt .EndLine .StartLine}}–{{.EndLine}}{{end}}</code>
+<p>{{.Message}}</p>
+<p class="review-suggestion"><span>Suggested fix</span>{{.Suggestion}}</p>
+</li>{{end}}</ol>{{end}}{{end}}
+{{with .Accepted}}<p class="help review-accepted">{{if .Pending}}Waiting for GitHub to confirm acceptance by{{else}}Accepted by{{end}} {{.By}} on <time datetime="{{iso .At}}">{{iso .At}}</time>: {{.Reason}}</p>{{end}}
 {{$closable := and .CheckID (or (eq .Status "failed") (eq .Status "cancelled"))}}{{if $closable}}<p class="help">If GitHub still shows this review's check in progress, Close GitHub check marks it cancelled. No findings are sent.</p>{{end}}
-<div class="actions flex items-center gap-2">{{if and (eq .Status "succeeded") (eq .Conclusion "failure") .CheckID (not .Accepted)}}<form method="post" action="/integrations/reviews/{{.ID}}/accept" class="review-accept"><label class="visually-hidden" for="accept-{{.ID}}">Reason for accepting</label><input id="accept-{{.ID}}" name="reason" placeholder="Reason for accepting" maxlength="200" required><button>Accept findings</button></form>{{end}}{{if $closable}}<form method="post" action="/integrations/reviews/{{.ID}}/close-check"><button>Close GitHub check</button></form>{{end}}
-{{if or (eq .Status "queued") (eq .Status "running")}}<form method="post" action="/integrations/reviews/{{.ID}}/cancel"><button class="danger">Cancel review</button></form>{{else}}<form method="post" action="/integrations/reviews/{{.ID}}/rerun?repo={{.Repository}}&amp;pr={{.Number}}">{{if eq .Status "unknown"}}<label><input type="checkbox" name="acknowledge" required> I checked the external outcome and stopped any old execution.</label><button formaction="/integrations/reviews/{{.ID}}/cancel">Resolve without re-running</button>{{end}}<button>Re-run frozen review</button></form>{{end}}</div>
-</details>{{else}}<p class="empty">{{if or .ReviewFilter.Repository .ReviewFilter.Number .ReviewFilter.Status}}No reviews match these filters.{{else}}No reviews yet. Reviews will appear here when an enabled integration receives a pull request.{{end}}</p>{{end}}
-</section>
-{{end}}
+<div class="actions review-actions">{{if and (eq .Status "succeeded") (eq .Conclusion "failure") .CheckID (not .Accepted)}}<form method="post" action="/integrations/reviews/{{.ID}}/accept" class="review-accept"><label class="visually-hidden" for="accept-{{.ID}}">Reason for accepting</label><input id="accept-{{.ID}}" name="reason" placeholder="Reason for accepting" maxlength="200" required><button>Accept findings</button></form>{{end}}{{if $closable}}<form method="post" action="/integrations/reviews/{{.ID}}/close-check"><button>Close GitHub check</button></form>{{end}}
+{{if or (eq .Status "queued") (eq .Status "running")}}<form method="post" action="/integrations/reviews/{{.ID}}/cancel"><button class="danger">Cancel review</button></form>{{else}}<form method="post" action="/integrations/reviews/{{.ID}}/rerun?repo={{.Repository}}&amp;pr={{.Number}}">{{if eq .Status "unknown"}}<label class="review-acknowledge"><input type="checkbox" name="acknowledge" required> I checked the external outcome and stopped any old execution.</label><button formaction="/integrations/reviews/{{.ID}}/cancel">Resolve without re-running</button>{{end}}<button>Re-run frozen review</button></form>{{end}}</div>
+<dl class="review-facts">
+<dt>Links</dt><dd><a href="https://github.com/{{.Repository}}/pull/{{.Number}}">Open pull request ↗</a>{{if .CheckID}} · <a href="https://github.com/{{.Repository}}/runs/{{.CheckID}}">GitHub check ↗</a>{{end}}</dd>
+<dt>Commits</dt><dd>Base <code>{{.BaseSHA}}</code><br>Head <code>{{.HeadSHA}}</code>{{with .Previous}}<br>Re-review since <code>{{.HeadSHA}}</code>{{end}}</dd>
+<dt>Run</dt><dd>Project {{.Project}} · {{.Phase}} · {{.PromptVersion}}<br>Created <time datetime="{{reviewTime .Created}}">{{reviewTime .Created}}</time>{{if gt .Completed 0}} · Completed <time datetime="{{iso .Completed}}">{{iso .Completed}}</time>{{end}}</dd>
+{{if .Threads}}<dt>Amp threads</dt><dd>{{range .Threads}}<p><a href="https://ampcode.com/threads/{{.ID}}">{{.ID}} ↗</a> · {{if .Archived}}Archived{{else}}Archive pending{{end}}</p><p class="help">{{if .Usage}}Amp credits: ${{printf "%.4f" .Usage.CostUSD}} · Provider estimate: {{reviewEstimate .Usage.ProviderEstimateUSD}}{{else if .UsageError}}{{.UsageError}}{{else}}Usage pending{{if .UsageAttempts}} · read failed {{.UsageAttempts}}×, retrying after <time datetime="{{iso .UsageRetryAt}}">{{iso .UsageRetryAt}}</time>{{end}}{{end}}{{with .Stream}} · stream reported {{.InputTokens}} input and {{.OutputTokens}} output tokens over {{.Turns}} turns{{end}}</p>{{end}}</dd>{{end}}
+</dl>
+<p class="help">Elapsed includes queue time, shown separately, and all attempts; updates on refresh. Credits sum recorded usage across attempts. Est. is provider list-price cost, not an additional charge.</p>
 </div>
+</details>{{else}}<div class="empty"><img src="/assets/quince-mark.svg" alt="" width="56" height="56"><p>{{if or .ReviewFilter.Repository .ReviewFilter.Number .ReviewFilter.Status}}No reviews match these filters.{{else if not .ReviewApps}}Add an integration to review GitHub pull requests with Amp.{{else}}No reviews yet. Reviews will appear here when an enabled integration receives a pull request.{{end}}</p></div>{{end}}</div>
+</section>
 {{end}}
 
 {{define "review-installation"}}

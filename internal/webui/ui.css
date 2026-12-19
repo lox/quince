@@ -1,2051 +1,1700 @@
-/* Edit this Tailwind source, then run mise run css.
- * No Preflight: retain the existing browser defaults and document-specific cascade. */
-@layer theme, base, components, utilities;
-@import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities) source(none);
-@source "../gateway/page.go";
-@source "../browserauth/browserauth.go";
-@theme {
-  /* Keep the original pixel spacing independent of the 14px dashboard font. */
-  --spacing: 4px;
-  --color-ink: #152443;
-  --color-canvas: #faf9f6;
-  --color-surface: #fffefa;
-  --color-muted: #55627a;
-  --color-link: #214da1;
-  --color-selected: #fff0bd;
-  --color-inset: #f1f0eb;
-  --color-divider: #dedfe3;
-  --color-control: #76829a;
-  --color-positive: #dff3e5;
-  --color-positive-ink: #175e37;
-  --color-negative: #fde9e5;
-  --color-negative-ink: #9c3724;
+/* Quince UI. Edit this source, then run `npm run build:css`.
+ * Palette from the Quince fruit kit: orchard green, cream and quince gold.
+ * No Preflight: browser defaults stay, so every rule here is deliberate. */
+:root {
+  --green-900: #123e30;
+  --green-800: #18493a;
+  --green-700: #186341;
+  --green-100: #e4efdd;
+  --cream: #fff9e9;
+  --cream-deep: #f8eed3;
+  --gold: #ffcf32;
+  --gold-soft: #fff1c2;
+  --amber: #f59a09;
+  --stem: #78421f;
+  --rust: #a8401f;
+  --rust-soft: #fbe5dc;
+
+  --canvas: var(--cream);
+  --surface: #fffdf7;
+  --inset: #fbf4e1;
+  --ink: #1d2d26;
+  --heading: var(--green-900);
+  --muted: #5c6a60;
+  --divider: #ecdfbf;
+  --divider-soft: #f3ead2;
+  --control: #8e876d;
+  --link: var(--green-700);
+  --focus: #b06c00;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --radius: 10px;
+  --shadow: 0 1px 2px rgb(18 62 48 / 0.05), 0 4px 16px rgb(18 62 48 / 0.05);
 }
-@layer components {
-  :where(html.dashboard) .user-menu {
-    @apply ml-auto flex-none;
+
+/* Shared base */
+.dashboard,
+.login {
+  background: var(--canvas);
+  color: var(--ink);
+  font: 14px/1.5 var(--font-sans);
+  -webkit-text-size-adjust: 100%;
+}
+.dashboard body,
+.login body {
+  margin: 0;
+}
+.dashboard *,
+.login * {
+  box-sizing: border-box;
+}
+.dashboard a,
+.login a {
+  color: var(--link);
+  text-underline-offset: 3px;
+}
+.dashboard :focus-visible,
+.login :focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.dashboard h1,
+.login h1 {
+  margin: 0 0 6px;
+  color: var(--heading);
+  font: 700 30px/1.15 var(--font-display);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.dashboard h2 {
+  margin: 0 0 4px;
+  color: var(--heading);
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.dashboard h3 {
+  margin: 0 0 6px;
+  color: var(--heading);
+  font-size: 14px;
+  font-weight: 650;
+}
+.dashboard code,
+.dashboard pre {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.dashboard p {
+  margin: 8px 0;
+}
+.help,
+.sub {
+  color: var(--muted);
+}
+.dashboard .sub {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dashboard .help {
+  font-size: 13px;
+}
+@media (width > 860px) {
+  .review-stat > .help:first-child {
+    position: absolute;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
-  :where(html.dashboard) .topbar:has(.notification-trigger:not([hidden])) .user-menu {
-    @apply ml-0;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.dashboard [hidden] {
+  display: none !important;
+}
+
+/* Controls */
+.dashboard button,
+.dashboard .button,
+.login button,
+.login .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 1px solid var(--control);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--heading);
+  font: 600 14px/1.2 var(--font-sans);
+  text-decoration: none;
+  cursor: pointer;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.dashboard button:hover,
+.dashboard .button:hover {
+  background: var(--inset);
+  border-color: var(--green-900);
+}
+.dashboard .primary,
+.login .primary,
+.login button {
+  border-color: var(--green-900);
+  background: var(--green-900);
+  color: var(--cream);
+}
+.dashboard .primary:hover,
+.login .primary:hover,
+.login button:hover {
+  background: var(--green-700);
+  border-color: var(--green-700);
+}
+.dashboard .danger {
+  border-color: #c98a75;
+  color: var(--rust);
+}
+.dashboard .danger:hover {
+  background: var(--rust-soft);
+  border-color: var(--rust);
+}
+.dashboard button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.dashboard input,
+.dashboard select,
+.dashboard textarea,
+.login input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 11px;
+  border: 1px solid var(--control);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: 14px/1.4 var(--font-sans);
+}
+.dashboard textarea {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  resize: vertical;
+}
+.dashboard input[readonly] {
+  background: var(--inset);
+  color: var(--muted);
+}
+.dashboard input[type="checkbox"] {
+  width: 16px;
+  min-height: 0;
+  height: 16px;
+  margin: 0 8px 0 0;
+  padding: 0;
+  vertical-align: -3px;
+  accent-color: var(--green-700);
+}
+.dashboard input:focus,
+.dashboard select:focus,
+.dashboard textarea:focus,
+.login input:focus {
+  border-color: var(--green-700);
+}
+.dashboard .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.dashboard summary {
+  cursor: pointer;
+}
+
+/* Messages and status */
+.dashboard .note,
+.dashboard .error,
+.dashboard .success,
+.login .error {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-left: 3px solid;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.dashboard .note {
+  border-color: var(--amber);
+  background: var(--gold-soft);
+  color: #5b3b05;
+}
+.dashboard .error,
+.login .error {
+  border-color: var(--rust);
+  background: var(--rust-soft);
+  color: #7d2e15;
+}
+.dashboard .success {
+  border-color: var(--green-700);
+  background: var(--green-100);
+  color: var(--green-900);
+}
+.dashboard .badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--inset);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.dashboard .badge::first-letter {
+  text-transform: uppercase;
+}
+.dashboard .badge.succeeded {
+  background: var(--green-100);
+  color: var(--green-700);
+}
+.dashboard .badge.failed,
+.dashboard .badge.unknown {
+  background: var(--rust-soft);
+  color: var(--rust);
+}
+.dashboard .badge.running {
+  background: var(--gold);
+  color: var(--green-900);
+}
+.dashboard .badge.queued {
+  background: var(--gold-soft);
+  color: #6b4b04;
+}
+.dashboard .badge.neutral,
+.dashboard .badge.cancelled {
+  background: var(--cream-deep);
+  color: #5d5640;
+}
+.dashboard .badge.unknown::before {
+  content: "! ";
+}
+.dashboard .badge.running::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--green-700);
+  vertical-align: 1px;
+  animation: quince-pulse 1.6s ease-in-out infinite;
+}
+@keyframes quince-pulse {
+  50% {
+    opacity: 0.25;
   }
-  :where(html.dashboard) .topbar .user-menu-trigger {
-    anchor-name: --user-menu-trigger;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard .badge.running::before {
+    animation: none;
   }
-  /* Quiet icon buttons: no box until hovered, focused or open. */
-  :where(html.dashboard) .topbar :is(.user-menu-trigger, .notification-trigger) {
-    @apply grid place-items-center size-10 min-h-10 p-0 rounded-full text-muted flex-none;
-    border: 0;
+}
+.dashboard .empty {
+  margin: 0;
+  padding: 28px 16px;
+  color: var(--muted);
+  text-align: center;
+}
+.dashboard .empty img {
+  display: block;
+  margin: 0 auto 8px;
+}
+.dashboard .empty p {
+  margin: 0;
+}
+
+/* Page frame */
+.dashboard .skip {
+  position: absolute;
+  top: -60px;
+  left: 16px;
+  z-index: 20;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--gold);
+  color: var(--green-900);
+  font-weight: 600;
+}
+.dashboard .skip:focus {
+  top: 10px;
+}
+.dashboard .topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px max(20px, calc((100% - 1160px) / 2));
+  background: var(--green-900);
+  border-bottom: 3px solid var(--gold);
+}
+.dashboard .brand {
+  display: flex;
+  align-items: center;
+  margin-left: -4px;
+  padding: 4px;
+  border-radius: 8px;
+}
+.dashboard .brand img {
+  display: block;
+  width: auto;
+  height: 34px;
+}
+.dashboard .topbar :focus-visible {
+  outline-color: var(--gold);
+}
+.dashboard main {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 32px 20px 64px;
+}
+.dashboard .heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.dashboard .card .heading {
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+.dashboard .back-link {
+  display: inline-block;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.dashboard .back-link:hover {
+  color: var(--heading);
+}
+.dashboard .card {
+  margin: 16px 0;
+  padding: 20px 22px;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.dashboard .scroll {
+  overflow-x: auto;
+}
+.dashboard table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.dashboard th,
+.dashboard td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--divider-soft);
+  vertical-align: middle;
+}
+.dashboard th {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* User menu */
+.dashboard .user-menu {
+  margin-left: auto;
+}
+.dashboard .user-menu-trigger {
+  anchor-name: --user-menu-trigger;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-height: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--cream);
+}
+.dashboard .user-menu-trigger:hover,
+.dashboard .user-menu-trigger:has(+ :popover-open) {
+  background: var(--green-700);
+}
+.dashboard .user-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  overflow: hidden;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--gold);
+}
+.dashboard .user-avatar svg {
+  width: 20px;
+  height: 20px;
+}
+.dashboard .user-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.dashboard .user-panel {
+  position: fixed;
+  inset: 64px 16px auto auto;
+  width: 200px;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 10px 28px rgb(18 62 48 / 0.18);
+}
+@supports (top: anchor(bottom)) {
+  .dashboard .user-panel {
+    position-anchor: --user-menu-trigger;
+    top: calc(anchor(bottom) + 8px);
+    right: anchor(right);
   }
-  :where(html.dashboard) .topbar :is(.user-menu-trigger, .notification-trigger):is(:hover, :has(+ :popover-open)) {
-    @apply text-ink;
-    background: #efeee9;
+}
+.dashboard .user-identity {
+  margin: 0;
+  padding: 8px 10px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.dashboard .user-panel a,
+.dashboard .user-panel button {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+}
+.dashboard .user-panel a:hover,
+.dashboard .user-panel button:hover {
+  background: var(--inset);
+}
+
+/* Sign in */
+.login-shell {
+  display: grid;
+  grid-template-columns: minmax(320px, 5fr) 6fr;
+  min-height: 100vh;
+}
+.login-brand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 48px clamp(32px, 6vw, 88px);
+  overflow: hidden;
+  background: var(--green-900);
+  color: var(--cream);
+}
+.login-brand img {
+  width: min(340px, 100%);
+  height: auto;
+}
+.login-brand p {
+  max-width: 26ch;
+  margin: 20px 0 0;
+  color: #e9e2c8;
+  font: 400 21px/1.4 var(--font-display);
+}
+.login-domain {
+  position: absolute;
+  bottom: 28px;
+  left: clamp(32px, 6vw, 88px);
+  color: var(--gold);
+  font: 600 13px var(--font-mono);
+  letter-spacing: 0.04em;
+}
+.login main {
+  align-self: center;
+  justify-self: center;
+  width: min(380px, 100% - 48px);
+  padding: 48px 0;
+}
+.login h1 {
+  font-size: 32px;
+}
+.login main > p {
+  margin: 0 0 28px;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.55;
+}
+.login label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--heading);
+  font-weight: 600;
+}
+.login input {
+  min-height: 44px;
+  margin-bottom: 16px;
+}
+.login button,
+.login .button {
+  width: 100%;
+  min-height: 46px;
+  font-size: 15px;
+}
+@media (max-width: 760px) {
+  .login-shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
   }
-  :where(html.dashboard) .user-avatar {
-    @apply relative grid place-items-center size-7 rounded-full overflow-hidden flex-none;
+  .login-brand {
+    padding: 36px 24px 40px;
   }
-  :where(html.dashboard) .user-avatar img {
-    @apply absolute inset-0 size-full object-cover;
+  .login-brand img {
+    width: 200px;
   }
-  :where(html.dashboard) .user-identity {
-    @apply m-0 p-[10px_12px] text-[13px] font-semibold;
-    overflow-wrap: anywhere;
+  .login-brand p {
+    margin-top: 12px;
+    font-size: 17px;
   }
-  :where(html.dashboard) .user-menu-trigger svg {
-    @apply size-[22px];
+  .login-domain {
+    position: static;
+    margin-top: 16px;
   }
-  :where(html.dashboard) .user-panel {
-    position: fixed;
-    inset: 70px 16px auto auto;
-    @apply m-0 w-[180px] max-w-[calc(100vw-32px)] p-2 rounded-[10px] bg-surface text-ink;
-    border: 1px solid var(--color-divider);
-    box-shadow: 0 6px 20px #15244320;
+  .login main {
+    align-self: start;
+    width: auto;
+    padding: 32px 24px;
   }
-  :where(html.dashboard) .user-panel a,
-  :where(html.dashboard) .topbar .user-panel button {
-    @apply block box-border w-full min-h-10 p-[10px_12px] text-left text-ink no-underline rounded-[6px] font-medium;
-    border: 0;
-    background: transparent;
+  .login h1 {
+    font-size: 27px;
   }
-  :where(html.dashboard) .user-panel a:hover,
-  :where(html.dashboard) .topbar .user-panel button:hover {
-    background: #edf1f8;
-  }
-  :where(html.dashboard) .user-panel :focus-visible {
-    outline: 3px solid #2866cb;
-    outline-offset: -3px;
-  }
-  @supports (top: anchor(bottom)) {
-    :where(html.dashboard) .user-panel {
-      position-anchor: --user-menu-trigger;
-      top: calc(anchor(bottom) + 10px);
-      right: anchor(right);
-    }
-  }
-  /* dashboard */
-  :where(html.dashboard) .topbar .notification-trigger {
-    anchor-name: --notification-trigger;
-    @apply ml-auto;
-  }
-  :where(html.dashboard) .notification-trigger svg {
-    @apply size-[22px];
-  }
-  :where(html.dashboard) .notification-panel {
-    position: fixed;
-    inset: 70px 16px auto auto;
-    @apply m-0 w-[288px] max-w-[calc(100vw-32px)] p-5 rounded-[10px] bg-surface text-ink;
-    border: 1px solid var(--color-divider);
-    box-shadow: 0 6px 20px #15244320;
-  }
-  :where(html.dashboard) .notification-panel h2 {
-    @apply text-[14px] tracking-normal m-0;
-  }
-  :where(html.dashboard) .notification-panel .help {
-    @apply text-[13px] m-[10px_0_16px];
-  }
-  :where(html.dashboard) .notification-panel button:disabled {
-    @apply opacity-[.65] cursor-default;
-  }
-  :where(html.dashboard) .notification-panel .notification-error {
-    @apply mb-0;
-  }
-  @supports (top: anchor(bottom)) {
-    :where(html.dashboard) .notification-panel {
-      position-anchor: --notification-trigger;
-      top: calc(anchor(bottom) + 10px);
-      right: clamp(16px, calc(anchor(center) - 144px), calc(100vw - 304px));
-    }
-  }
-  :where(html.dashboard) * {
-    @apply box-border;
-  }
-  :where(html.dashboard) body {
-    @apply m-0;
-  }
-  :where(html.dashboard) h2 {
-    @apply mt-8;
-  }
-  :where(html.dashboard) .sub {
-    @apply mt-0 leading-[1.6];
-  }
-  :where(html.dashboard) .card {
-    border: 1px solid;
-    @apply m-[16px_0];
-  }
-  :where(html.dashboard) button,
-  :where(html.dashboard) .button {
-    @apply inline-block;
-    border: 1px solid;
-    @apply p-[10px_16px];
-    font: inherit;
-    @apply cursor-pointer no-underline;
-  }
-  :where(html.dashboard) .actions {
-    @apply flex gap-3 mt-5;
-  }
-  :where(html.dashboard) form {
-    @apply m-0;
-  }
-  :where(html.dashboard) .badge {
-    @apply inline-block p-[4px_10px] text-[12px] font-semibold leading-[1.4];
-    background: #eaf0e8;
-  }
-  :where(html.dashboard) .unknown,
-  :where(html.dashboard) .denied,
-  :where(html.dashboard) .failed {
-    @apply bg-negative text-negative-ink;
-  }
-  :where(html.dashboard) .succeeded {
-    @apply bg-positive text-positive-ink;
-  }
-  :where(html.dashboard) table {
-    @apply border-collapse w-full text-left text-[14px];
-  }
-  :where(html.dashboard) td,
-  :where(html.dashboard) th {
-    @apply p-[14px_10px];
-    border-bottom: 1px solid #e7ebe5;
-    overflow-wrap: anywhere;
-  }
-  :where(html.dashboard) th {
-    @apply font-medium text-muted text-[12px] uppercase;
-  }
-  :where(html.dashboard) code,
-  :where(html.dashboard) pre {
-    font-family: ui-monospace, monospace;
-    @apply text-[13px];
-  }
-  :where(html.dashboard) pre {
-    @apply whitespace-pre-wrap;
-    overflow-wrap: anywhere;
-    @apply p-5;
-  }
-  :where(html.dashboard) dl {
-    @apply grid grid-cols-[150px_1fr] gap-[14px];
-  }
-  :where(html.dashboard) dt {
-    @apply text-muted;
-  }
-  :where(html.dashboard) dd {
-    @apply m-0;
-    overflow-wrap: anywhere;
-  }
-  :where(html.dashboard) .scroll {
-    @apply relative overflow-x-auto;
-  }
-  :where(html.dashboard) .note {
-    border-left: 3px solid;
-    @apply p-[12px_16px] text-[14px] leading-[1.6];
-  }
-  @media (max-width: 600px) {
-    :where(html.dashboard) dl {
-      @apply grid-cols-[1fr] gap-[6px];
-    }
-    :where(html.dashboard) dd {
-      @apply mb-[10px];
-    }
-  }
-  :where(html.dashboard) .heading {
-    @apply flex justify-between items-center gap-4;
-  }
-  :where(html.dashboard) .setup {
-    @apply max-w-190 m-auto;
-  }
-  :where(html.dashboard)
-    :is(.setup, .permissions)
-    > a:first-child
-    + :is(h1, .heading) {
-    @apply mt-4;
-  }
-  :where(html.dashboard) .field {
-    @apply grid gap-2 mb-[22px];
-  }
-  :where(html.dashboard) .field label {
-    @apply font-semibold;
-  }
-  :where(html.dashboard) .reviews label {
-    @apply block my-4 leading-[1.6];
-  }
-  :where(html.dashboard) .reviews .form-grid {
-    @apply grid gap-x-5;
-    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-  }
-  :where(html.dashboard) .reviews input[type="checkbox"] {
-    @apply w-auto mr-2;
-  }
-  :where(html.dashboard) .reviews code {
-    overflow-wrap: anywhere;
-  }
-  :where(html.dashboard) .review-totals {
-    @apply grid gap-6 mb-6;
+}
+
+/* Reviews: usage */
+.dashboard .review-usage .heading {
+  margin-bottom: 14px;
+}
+.dashboard .review-totals {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin: 0 0 20px;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  background: var(--inset);
+}
+.dashboard .review-totals > div {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 14px;
+}
+.dashboard .review-totals > div + div {
+  border-left: 1px solid var(--divider);
+}
+.dashboard .review-totals strong {
+  color: var(--heading);
+  font: 700 24px/1.2 var(--font-display);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.dashboard .review-totals .help {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.dashboard .review-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 32px;
+}
+.dashboard .review-charts > div {
+  min-width: 0;
+}
+.dashboard .review-charts h3 {
+  margin: 0;
+}
+.dashboard .review-charts .help {
+  margin: 2px 0 6px;
+  font-size: 12px;
+}
+.dashboard .review-charts svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.dashboard .review-charts text {
+  fill: var(--muted);
+  font-size: 12px;
+}
+.dashboard .review-gridline {
+  fill: none;
+  stroke: var(--divider);
+}
+.dashboard .review-charts .empty {
+  padding: 32px 0;
+  font-size: 13px;
+}
+.dashboard .review-credit-bar { --bar: var(--green-900); }
+.dashboard .review-estimate-bar { --bar: #c7b47c; }
+.dashboard .review-passed { --bar: var(--green-700); }
+.dashboard .review-issues { --bar: var(--amber); }
+.dashboard .review-failed { --bar: var(--rust); }
+.dashboard .review-cancelled { --bar: #b9b195; }
+.dashboard .review-open,
+.dashboard .review-queued { --bar: var(--gold); }
+.dashboard .review-running { --bar: var(--green-900); }
+.dashboard .review-charts rect[class] {
+  fill: var(--bar, var(--green-700));
+  stroke: var(--bar, var(--green-700));
+  stroke-width: 0;
+}
+.dashboard .review-charts :is(rect.review-day-partial, .review-day-partial rect) {
+  fill: none;
+  stroke-width: 1.5;
+}
+.dashboard .review-chart-key span {
+  white-space: nowrap;
+}
+.dashboard .review-chart-key span + span {
+  margin-left: 10px;
+}
+.dashboard .review-chart-key span::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 2px;
+  background: var(--bar, var(--green-900));
+}
+.dashboard .review-chart-key span:not([class]) + span:not([class])::before {
+  background: #c7b47c;
+}
+.dashboard .review-usage > .help {
+  margin: 16px 0 0;
+  font-size: 12px;
+}
+.dashboard .review-usage-details {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--divider);
+}
+.dashboard .review-usage-details summary {
+  color: var(--heading);
+  font-weight: 600;
+}
+.dashboard .review-usage-details caption {
+  margin: 10px 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+}
+.dashboard .review-usage-details td {
+  white-space: nowrap;
+}
+
+/* Reviews: integrations */
+.dashboard .reviews {
+  overflow-wrap: anywhere;
+}
+.dashboard .reviews > .heading {
+  align-items: center;
+}
+.dashboard .reviews > .heading > :is(h1, .button) {
+  flex: none;
+}
+.dashboard .review-nav {
+  display: flex;
+  margin-left: auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  font-weight: 600;
+}
+.dashboard h2[id] {
+  scroll-margin-top: 32px;
+}
+.dashboard .integration-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+.dashboard .integration-grid > .card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  border-top: 3px solid var(--green-700);
+}
+.dashboard .integration-head {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 10px;
+}
+.dashboard .integration-head h3 {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 16px;
+}
+.dashboard .integration-card .sub {
+  font-size: 13px;
+}
+.dashboard .integration-pending {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--green-900);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.dashboard .integration-pending::before {
+  content: "● ";
+  color: var(--stem);
+}
+.dashboard .integration-installations {
+  align-self: stretch;
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.dashboard .integration-installations li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--divider-soft);
+}
+.dashboard .integration-card > .button {
+  margin-top: auto;
+}
+
+/* Reviews: history */
+.dashboard #review-history {
+  padding-bottom: 8px;
+}
+.dashboard .review-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.dashboard .review-filters label {
+  display: grid;
+  flex: 1 1 170px;
+  gap: 4px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.dashboard .review-filters a {
+  align-self: center;
+  font-weight: 600;
+}
+.dashboard .review-list {
+  margin: 0 -22px;
+  border-top: 1px solid var(--divider);
+}
+.dashboard .review-columns,
+.dashboard .review-summary {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 2.6fr) minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 0.8fr);
+  gap: 16px;
+  padding: 0 22px;
+}
+.dashboard .review-columns {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  background: var(--inset);
+  border-bottom: 1px solid var(--divider);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.dashboard .review-columns::before {
+  content: "";
+}
+.dashboard .review-job {
+  border-bottom: 1px solid var(--divider-soft);
+  box-shadow: inset 3px 0 var(--stripe, transparent);
+}
+.dashboard .review-job[data-outcome="failed"],
+.dashboard .review-job[data-outcome="unknown"] { --stripe: var(--rust); }
+.dashboard .review-job[data-outcome="running"] { --stripe: var(--gold); }
+.dashboard .review-job[data-outcome="queued"] { --stripe: #f3dc8e; }
+.dashboard .review-summary {
+  align-items: center;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  list-style: none;
+}
+.dashboard .review-summary::-webkit-details-marker {
+  display: none;
+}
+.dashboard .review-summary::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+.dashboard .review-job[open] > .review-summary::before {
+  transform: rotate(45deg);
+}
+.dashboard .review-summary:hover,
+.dashboard .review-job[open] > .review-summary {
+  background: #fdf6e3;
+}
+.dashboard .review-summary > span {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dashboard .review-summary .help {
+  margin: 0;
+  font-size: 12px;
+}
+.dashboard .review-identity strong {
+  color: var(--heading);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.dashboard .review-identity code {
+  font-size: 11.5px;
+}
+.dashboard .review-outcome .badge {
+  justify-self: start;
+}
+.dashboard .review-stat strong {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard .review-findings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--muted);
+}
+.dashboard .review-severity {
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--inset);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.dashboard .review-severity.critical {
+  background: var(--rust);
+  color: #fff;
+}
+.dashboard .review-severity.high {
+  background: var(--rust-soft);
+  color: var(--rust);
+}
+.dashboard .review-severity.medium {
+  background: var(--gold-soft);
+  color: #7a4d00;
+}
+.dashboard .review-severity.low {
+  background: var(--green-100);
+  color: var(--green-700);
+}
+
+/* Reviews: expanded history row */
+.dashboard .review-body {
+  padding: 4px 22px 20px 52px;
+  background: #fdf6e3;
+}
+.dashboard .review-body > :first-child {
+  margin-top: 0;
+}
+.dashboard .review-result {
+  max-width: 80ch;
+  margin: 0 0 14px;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.55;
+}
+.dashboard .review-finding-list {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.dashboard .review-finding {
+  padding: 12px 16px;
+  border: 1px solid var(--divider);
+  border-left: 4px solid var(--severity, var(--control));
+  border-radius: 8px;
+  background: var(--surface);
+}
+.dashboard .review-finding[data-severity="critical"],
+.dashboard .review-finding[data-severity="high"] { --severity: var(--rust); }
+.dashboard .review-finding[data-severity="medium"] { --severity: var(--amber); }
+.dashboard .review-finding[data-severity="low"] { --severity: var(--green-700); }
+.dashboard .review-finding-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.dashboard .review-finding-head strong {
+  color: var(--heading);
+  font-size: 14.5px;
+}
+.dashboard .review-finding-path {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--stem);
+}
+.dashboard .review-finding p {
+  max-width: 90ch;
+  margin: 6px 0 0;
+  line-height: 1.55;
+}
+.dashboard .review-suggestion {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--inset);
+}
+.dashboard .review-suggestion span {
+  display: block;
+  color: var(--green-700);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.dashboard .review-actions {
+  margin: 0 0 16px;
+}
+.dashboard .review-actions form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.dashboard .review-accept {
+  flex: 1 1 340px;
+  max-width: 560px;
+}
+.dashboard .review-accept input {
+  flex: 1;
+  min-width: 0;
+}
+.dashboard .review-acknowledge {
+  flex-basis: 100%;
+  font-size: 13px;
+}
+.dashboard .review-accepted {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--cream-deep);
+}
+.dashboard .review-facts {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 0 16px;
+  margin: 0 0 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--divider);
+  font-size: 13px;
+}
+.dashboard .review-facts dt {
+  padding: 5px 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.dashboard .review-facts dd {
+  margin: 0;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+.dashboard .review-facts dd p {
+  margin: 0;
+}
+.dashboard .review-facts dd .help {
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+.dashboard .review-body > .help:last-child {
+  margin-bottom: 0;
+  font-size: 12px;
+}
+
+/* Reviews: setup */
+.dashboard .reviews:has(.review-setup) > * {
+  max-width: 960px;
+}
+.dashboard .review-setup {
+  padding: 0;
+  overflow: clip;
+}
+.dashboard .review-setup > label,
+.dashboard .review-setup > .help {
+  display: block;
+  margin: 0;
+  padding: 16px 22px 0;
+}
+.dashboard .review-setup > .help {
+  padding-top: 6px;
+}
+.dashboard .review-setup label,
+.dashboard .review-overrides label {
+  display: grid;
+  gap: 5px;
+  margin: 12px 0;
+  color: var(--heading);
+  font-size: 13px;
+  font-weight: 600;
+}
+.dashboard .review-setup label:has(> input[type="checkbox"]) {
+  display: block;
+}
+.dashboard .review-setup > details {
+  border-bottom: 1px solid var(--divider);
+}
+.dashboard .review-setup > .help + details {
+  margin-top: 16px;
+  border-top: 1px solid var(--divider);
+}
+.dashboard .review-setup > details > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 22px;
+  color: var(--heading);
+  font-weight: 650;
+  list-style: none;
+}
+.dashboard .review-setup > details > summary::-webkit-details-marker {
+  display: none;
+}
+.dashboard .review-setup > details > summary::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+.dashboard .review-setup > details[open] > summary::before {
+  transform: rotate(45deg);
+}
+.dashboard .review-setup > details > summary:hover {
+  background: var(--inset);
+}
+.dashboard .review-setup details fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0 22px 18px 41px;
+  border: 0;
+}
+.dashboard .review-setup details legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.dashboard .review-setup fieldset > .help:first-of-type {
+  margin-top: 0;
+}
+.dashboard .review-setup fieldset > button {
+  margin-top: 4px;
+}
+.dashboard .form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 0 16px;
+  align-items: end;
+}
+.dashboard .endpoint {
+  margin: 6px 0 0;
+}
+.dashboard .endpoint code {
+  display: block;
+  padding: 10px 12px;
+  border: 1px dashed var(--control);
+  border-radius: 8px;
+  background: var(--inset);
+  color: var(--green-900);
+  user-select: all;
+}
+.dashboard [data-review-credential] {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--divider-soft);
+}
+.dashboard [data-review-credential] > button,
+.dashboard .review-installation > button {
+  justify-self: start;
+  margin: 0 0 12px;
+}
+.dashboard .review-installation {
+  margin: 0 0 12px;
+  padding: 2px 14px 4px;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  background: var(--inset);
+}
+.dashboard .review-installation .help {
+  align-self: center;
+  margin: 12px 0;
+}
+.dashboard .review-repositories {
+  min-width: 0;
+  margin: 0;
+  padding: 18px 22px;
+  border: 0;
+}
+.dashboard .review-repositories legend {
+  float: left;
+  width: 100%;
+  margin: 0 0 4px;
+  padding: 0;
+  color: var(--heading);
+  font-size: 17px;
+  font-weight: 650;
+}
+.dashboard .review-repository-tools {
+  clear: both;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 10px;
+}
+.dashboard .review-repository-tools .help {
+  flex: 1 1 260px;
+  margin: 0;
+}
+.dashboard .review-repository-tools input[type="search"] {
+  width: 220px;
+}
+.dashboard .review-repository-tools [data-review-count] {
+  color: var(--green-700);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.dashboard .review-repositories > .scroll {
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  background: #fff;
+}
+.dashboard .review-repository-table {
+  min-width: 600px;
+}
+.dashboard .review-repository-table thead {
+  background: var(--inset);
+}
+.dashboard .review-repository-table th:first-child,
+.dashboard .review-repository-table td:first-child {
+  width: 76px;
+}
+.dashboard .review-repository-table th:nth-child(4) {
+  width: 150px;
+}
+.dashboard .review-repository-table th:last-child {
+  width: 44px;
+}
+.dashboard .review-repository-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.dashboard .review-repository-table tbody tr:hover {
+  background: #fffbef;
+}
+.dashboard .review-repository-table td strong {
+  color: var(--heading);
+  font-weight: 600;
+}
+.dashboard .review-repository-table td > input:not([type="checkbox"]) {
+  border-color: transparent;
+  background: transparent;
+  font-size: 13px;
+}
+.dashboard .review-repository-table td > input:not([type="checkbox"]):is(:hover, :focus) {
+  border-color: var(--control);
+  background: #fff;
+}
+.dashboard .review-repository-table td .help {
+  color: var(--green-700);
+  font-weight: 700;
+}
+.dashboard .review-repository-table .badge {
+  margin-left: 4px;
+  background: var(--gold-soft);
+  color: #6b4b04;
+  font-size: 11px;
+}
+.dashboard .review-switch {
+  position: relative;
+  display: inline-block !important;
+  width: 36px;
+  height: 20px;
+  margin: 0 !important;
+  vertical-align: middle;
+}
+.dashboard .review-switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.dashboard .review-switch span {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: #cfc6a8;
+  pointer-events: none;
+  transition: background 0.15s;
+}
+.dashboard .review-switch span::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+  transition: transform 0.15s;
+}
+.dashboard .review-switch input:checked + span {
+  background: var(--green-700);
+}
+.dashboard .review-switch input:checked + span::before {
+  transform: translateX(16px);
+}
+.dashboard .review-switch input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.dashboard .review-override-chip,
+.dashboard .review-remove {
+  min-height: 28px;
+  padding: 3px 10px;
+  border-color: transparent;
+  border-radius: 999px;
+  background: var(--inset);
+  color: var(--muted);
+  font-size: 12px;
+}
+.dashboard .review-override-chip.review-overridden {
+  background: var(--gold-soft);
+  color: #6b4b04;
+}
+.dashboard .review-remove {
+  width: 28px;
+  padding: 0;
+  background: transparent;
+}
+.dashboard .review-remove:hover {
+  background: var(--rust-soft);
+  border-color: transparent;
+  color: var(--rust);
+}
+.dashboard .review-overrides {
+  width: min(340px, calc(100vw - 32px));
+  margin: auto;
+  padding: 20px;
+  box-shadow: 0 16px 48px rgb(18 62 48 / 0.25);
+}
+.dashboard .review-overrides::backdrop {
+  background: rgb(18 62 48 / 0.25);
+}
+.dashboard .review-repository-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+.dashboard .review-picker {
+  margin: 12px 0;
+  padding: 16px;
+  box-shadow: none;
+}
+.dashboard .review-picker-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+}
+.dashboard .review-picker-head > div {
+  flex: 1;
+}
+.dashboard .review-picker-head .help {
+  margin: 2px 0 0;
+}
+.dashboard .review-picker-head input {
+  width: 220px;
+}
+.dashboard .review-picker ul {
+  max-height: 320px;
+  margin: 12px 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  border-block: 1px solid var(--divider);
+  list-style: none;
+}
+.dashboard .review-picker li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 4px 0;
+}
+.dashboard .review-picker li label {
+  display: block;
+  margin: 0;
+  font-weight: 500;
+}
+.dashboard .review-picker .actions {
+  margin-top: 0;
+}
+.dashboard .review-picker .actions .help {
+  margin: 0 auto 0 0;
+}
+.dashboard .review-save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin: 0;
+  padding: 12px 22px;
+  border-top: 1px solid var(--divider);
+  background: var(--surface);
+  box-shadow: 0 -6px 16px rgb(18 62 48 / 0.06);
+}
+.dashboard .review-save-bar .help {
+  margin: 0;
+  font-weight: 600;
+}
+.dashboard .review-dirty .review-save-bar {
+  border-top-color: var(--gold);
+  background: var(--gold-soft);
+}
+.dashboard .review-dirty .review-save-bar .help {
+  color: #6b4b04;
+}
+.dashboard .review-pending {
+  padding: 16px 22px;
+  border-color: #efd27a;
+  background: #fff6d6;
+}
+.dashboard .review-pending h2::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+  vertical-align: 1px;
+}
+.dashboard .review-pending > .help {
+  margin: 4px 0 8px;
+}
+.dashboard .review-pending-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  gap: 8px 16px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid #f0dc9d;
+}
+.dashboard .review-pending-row > div:first-of-type {
+  display: grid;
+  gap: 2px;
+}
+.dashboard .review-pending-row strong {
+  color: var(--heading);
+}
+.dashboard .review-pending-row label {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.dashboard .review-pending-row .actions {
+  margin: 0;
+  flex-wrap: nowrap;
+}
+
+/* Responsive */
+@media (max-width: 1000px) {
+  .dashboard .review-totals {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  :where(html.dashboard) .review-totals > div { @apply grid content-start gap-2; }
-  :where(html.dashboard) .review-totals strong { @apply text-2xl; font-variant-numeric: tabular-nums; }
-  :where(html.dashboard) .review-usage .help { @apply text-xs; }
-  :where(html.dashboard) .review-totals .help { @apply m-0; }
-  :where(html.dashboard) .review-charts { @apply grid grid-cols-2 gap-6; }
-  :where(html.dashboard) .review-charts > div { @apply min-w-0; }
-  :where(html.dashboard) .review-charts h3 { @apply m-0 text-sm; }
-  :where(html.dashboard) .review-charts svg { @apply block w-full; overflow: visible; }
-  :where(html.dashboard) .review-charts text { fill: var(--color-muted); font-size: 13px; }
-  :where(html.dashboard) .review-gridline { fill: none; stroke: var(--color-divider); }
-  :where(html.dashboard) .review-credit-bar { --bar: var(--color-link); }
-  :where(html.dashboard) .review-estimate-bar { --bar: var(--color-control); }
-  :where(html.dashboard) .review-passed { --bar: var(--color-positive-ink); }
-  :where(html.dashboard) .review-issues { --bar: #c48a12; }
-  :where(html.dashboard) .review-failed { --bar: var(--color-negative-ink); }
-  :where(html.dashboard) .review-cancelled { --bar: var(--color-control); }
-  :where(html.dashboard) .review-open, :where(html.dashboard) .review-queued { --bar: #9db4de; }
-  :where(html.dashboard) .review-running { --bar: var(--color-link); }
-  :where(html.dashboard) .review-charts rect[class] { fill: var(--bar, var(--color-link)); stroke: var(--bar, var(--color-link)); }
-  :where(html.dashboard) .review-chart-key span[class]::before { background: var(--bar); }
-  :where(html.dashboard) .review-charts rect { stroke-width: 0; }
-  :where(html.dashboard) .review-charts :is(rect.review-day-partial, .review-day-partial rect) { fill: none; stroke-width: 1; }
-  :where(html.dashboard) .review-chart-key span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 4px; background: var(--color-link); }
-  :where(html.dashboard) .review-chart-key span + span { @apply ml-2; }
-  :where(html.dashboard) .review-chart-key span { white-space: nowrap; }
-  :where(html.dashboard) .review-chart-key span + span::before { background: var(--color-control); }
-  :where(html.dashboard) .review-usage-details { @apply mt-4 border-t border-divider pt-3; }
-  :where(html.dashboard) .review-usage-details caption { @apply text-left text-xs text-muted my-3; }
-  :where(html.dashboard) .review-usage-details td { white-space: nowrap; }
-  @media (max-width: 1100px) {
-    :where(html.dashboard) .review-charts { @apply grid-cols-1; }
+  .dashboard .review-totals > div:nth-child(4) {
+    border-left: 0;
   }
-  @media (max-width: 800px) {
-    :where(html.dashboard) .review-totals { @apply grid-cols-1 gap-4; }
+  .dashboard .review-totals > div:nth-child(n + 4) {
+    border-top: 1px solid var(--divider);
   }
-  @media (max-width: 540px) {
-    :where(html.dashboard) .review-charts text { font-size: 20px; }
+  .dashboard .review-charts {
+    grid-template-columns: 1fr;
   }
-  :where(html.dashboard) .review-summary {
+}
+@media (max-width: 860px) {
+  .dashboard .reviews > .heading {
+    flex-wrap: wrap;
+  }
+  .dashboard .review-nav {
+    order: 1;
+    width: 100%;
+  }
+  .dashboard .review-columns {
+    display: none;
+  }
+  .dashboard .review-summary {
+    grid-template-columns: 10px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px 14px;
+    align-items: start;
+  }
+  .dashboard .review-summary::before {
+    grid-row: 1;
+    margin-top: 6px;
+  }
+  .dashboard .review-identity {
+    grid-column: 2 / -2;
+  }
+  .dashboard .review-outcome {
+    grid-column: -2 / -1;
+    justify-items: end;
+    text-align: right;
+  }
+  .dashboard .review-outcome .badge {
+    justify-self: end;
+  }
+  .dashboard .review-summary .review-stat:nth-of-type(3) {
+    grid-column: 2;
+  }
+  .dashboard .review-stat > .help:first-child {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .dashboard .review-body {
+    padding-left: 22px;
+  }
+}
+@media (max-width: 640px) {
+  .dashboard .topbar {
+    min-height: 54px;
+    padding: 6px 12px 6px 16px;
+  }
+  .dashboard .brand img {
+    height: 28px;
+  }
+  .dashboard main {
+    padding: 22px 14px 48px;
+  }
+  .dashboard h1 {
+    font-size: 26px;
+  }
+  .dashboard .heading {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .dashboard .card:not(.review-setup) {
+    padding: 16px;
+  }
+  .dashboard #review-history .heading {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .dashboard #review-history .heading .button {
+    flex: none;
+  }
+  .dashboard .review-filters label {
+    flex-basis: 40%;
+  }
+  .dashboard .review-filters label:first-child {
+    flex-basis: 100%;
+  }
+  .dashboard .review-filters :is(input, select) {
+    min-width: 0;
+  }
+  .dashboard .review-list {
+    margin: 0 -16px;
+  }
+  .dashboard .review-summary {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+    padding: 12px 16px;
+    position: relative;
+  }
+  .dashboard .review-summary::before {
+    position: absolute;
+    top: 14px;
+    right: 18px;
+  }
+  .dashboard .review-identity {
+    grid-column: 1 / -1;
+    padding-right: 20px;
+  }
+  .dashboard .review-summary .review-outcome {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .dashboard .review-outcome .badge {
+    justify-self: start;
+  }
+  .dashboard .review-summary .review-stat:nth-of-type(3) {
+    grid-column: 1;
+  }
+  .dashboard .review-body {
+    padding: 4px 16px 16px;
+  }
+  .dashboard .review-facts {
+    grid-template-columns: 1fr;
+  }
+  .dashboard .review-facts dt {
+    padding-bottom: 0;
+  }
+  .dashboard .review-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dashboard .review-totals > div:nth-child(n) {
+    border-left: 0;
+    border-top: 1px solid var(--divider);
+  }
+  .dashboard .review-totals > div:nth-child(-n + 2) {
+    border-top: 0;
+  }
+  .dashboard .review-totals > div:nth-child(even) {
+    border-left: 1px solid var(--divider);
+  }
+  .dashboard .review-totals strong {
+    font-size: 19px;
+  }
+  .dashboard .review-charts text {
+    font-size: 20px;
+  }
+  .dashboard .review-setup > label,
+  .dashboard .review-setup > .help {
+    padding-inline: 16px;
+  }
+  .dashboard .review-setup > details > summary {
+    padding: 14px 16px;
+  }
+  .dashboard .review-setup details fieldset {
+    padding: 0 16px 16px;
+  }
+  .dashboard .review-repositories {
+    padding: 16px;
+  }
+  .dashboard .review-repository-tools input[type="search"] {
+    width: 100%;
+  }
+  .dashboard .review-repository-add,
+  .dashboard .review-pending-row,
+  .dashboard .review-picker li {
+    grid-template-columns: 1fr;
+  }
+  .dashboard .review-save-bar {
+    padding: 12px 16px;
+  }
+  .dashboard .review-accept,
+  .dashboard .review-accept input {
+    flex-basis: 100%;
+  }
+  .dashboard .review-repository-table,
+  .dashboard .review-repository-table tbody {
+    display: block;
+    min-width: 0;
+  }
+  .dashboard .review-repository-table thead {
+    display: none;
+  }
+  .dashboard .review-repository-table tr {
     display: grid;
-    grid-template-columns: 14px minmax(200px, 2.5fr) minmax(125px, 1fr) minmax(110px, 1fr) minmax(70px, .6fr) minmax(130px, 1fr);
-    @apply items-center gap-4 list-none;
-  }
-  :where(html.dashboard) .review-summary::-webkit-details-marker { display: none; }
-  :where(html.dashboard) .review-summary::before { content: "›"; @apply text-xl text-muted; }
-  :where(html.dashboard) .review-job[open] > summary::before { content: "⌄"; }
-  :where(html.dashboard) .review-summary > span { @apply min-w-0; }
-  :where(html.dashboard) .review-identity,
-  :where(html.dashboard) .review-outcome,
-  :where(html.dashboard) .review-stat { @apply grid gap-1; overflow-wrap: anywhere; }
-  :where(html.dashboard) .review-summary .help { @apply text-xs m-0; }
-  :where(html.dashboard) .review-summary .badge { @apply justify-self-start whitespace-normal; }
-  :where(html.dashboard) .review-stat strong { font-variant-numeric: tabular-nums; }
-  :where(html.dashboard) .review-findings { @apply flex flex-wrap gap-1; }
-  :where(html.dashboard) .review-severity { @apply rounded px-2 py-1 text-xs bg-inset; }
-  :where(html.dashboard) .review-severity.critical,
-  :where(html.dashboard) .review-severity.high { @apply bg-negative text-negative-ink; }
-  :where(html.dashboard) .review-severity.medium { @apply bg-selected text-ink; }
-  :where(html.dashboard) .review-job:has(> summary:hover),
-  :where(html.dashboard) .review-job[open] { border-color: var(--color-control); }
-  @media (max-width: 1100px) {
-    :where(html.dashboard) .review-summary { grid-template-columns: 14px repeat(3, minmax(0, 1fr)); }
-    :where(html.dashboard) .review-summary::before { grid-row: 1 / 3; }
-    :where(html.dashboard) .review-identity { grid-column: 2 / 4; }
-    :where(html.dashboard) .review-summary .review-stat:nth-of-type(3) { grid-column: 2; }
-  }
-  @media (max-width: 540px) {
-    :where(html.dashboard) .review-summary { @apply gap-3; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    :where(html.dashboard) .review-summary { position: relative; padding-right: 24px; }
-    :where(html.dashboard) .review-summary::before { position: absolute; top: 0; right: 0; }
-    :where(html.dashboard) .review-identity { grid-column: 1 / -1; }
-    :where(html.dashboard) .review-outcome { grid-column: 1 / -1; }
-    :where(html.dashboard) .review-summary .review-stat:nth-of-type(3) { grid-column: 1; }
-  }
-  :where(html.dashboard) .review-setup {
-    @apply max-w-240;
-  }
-  :where(html.dashboard) .review-filters {
-    @apply flex flex-wrap items-end gap-3 mb-4;
-  }
-  :where(html.dashboard) .review-filters label { @apply grid gap-1 text-xs text-muted; min-width: 160px; flex: 1 1 160px; }
-  :where(html.dashboard) .review-filters :is(select, input) { @apply text-sm h-10 m-0; padding: 0 10px; }
-  :where(html.dashboard) .review-filters label { @apply m-0; }
-  :where(html.dashboard) .review-filters button { @apply h-10 min-h-10 py-0; }
-  :where(html.dashboard) .review-filters a { @apply leading-10; }
-  :where(html.dashboard) .review-setup fieldset {
-    @apply border-0 p-0 mt-8 mb-6 min-w-0;
-  }
-  :where(html.dashboard) .review-setup legend {
-    @apply text-[20px] font-semibold p-0 mb-2;
-  }
-  :where(html.dashboard) .review-setup > details {
-    @apply my-4;
-  }
-  :where(html.dashboard) .review-setup .review-installation {
-    @apply items-end pb-4 mb-4 border-b border-divider;
-  }
-  :where(html.dashboard) .review-setup .review-installation label {
-    @apply my-2;
-  }
-  :where(html.dashboard) .review-setup .review-installation .help {
-    @apply m-0 self-center;
-  }
-  :where(html.dashboard) .review-setup .review-installation button {
-    @apply justify-self-start;
-  }
-  :where(html.dashboard) .review-repositories {
-    @apply mt-4;
-  }
-  :where(html.dashboard) .review-repository-tools {
-    @apply flex flex-wrap items-center gap-3 mb-3;
-  }
-  :where(html.dashboard) .review-repository-tools .help {
-    @apply m-0 flex-1;
-  }
-  :where(html.dashboard) .review-repository-tools input[type="search"] {
-    @apply w-56 p-[7px_10px];
-  }
-  :where(html.dashboard) .review-repository-tools [data-review-count] {
-    @apply flex-none whitespace-nowrap;
-  }
-  :where(html.dashboard) .review-repository-table td,
-  :where(html.dashboard) .review-repository-table th {
-    @apply p-[6px_10px] align-middle;
-  }
-  :where(html.dashboard) .review-repository-table th:first-child,
-  :where(html.dashboard) .review-repository-table td:first-child {
-    @apply w-18;
-  }
-  :where(html.dashboard) .review-repository-table th:nth-child(4) {
-    @apply w-40;
-  }
-  :where(html.dashboard) .review-repository-table th:last-child {
-    @apply w-10;
-  }
-  :where(html.dashboard) .review-repository-table td input:not([type="checkbox"]) {
-    @apply p-[6px_8px] border-transparent bg-transparent;
-  }
-  :where(html.dashboard) .review-repository-table td input:not([type="checkbox"]):hover,
-  :where(html.dashboard) .review-repository-table td input:not([type="checkbox"]):focus {
-    border-color: #bccdc0;
-    @apply bg-surface;
-  }
-  :where(html.dashboard) .review-repository-table .badge {
-    @apply ml-1 p-[1px_8px] text-[11px] bg-selected;
-  }
-  :where(html.dashboard) .reviews .review-switch {
-    @apply relative inline-block w-9 h-5 m-0 align-middle;
-  }
-  :where(html.dashboard) .reviews .review-switch input {
-    @apply absolute opacity-0 w-full h-full m-0 cursor-pointer;
-  }
-  :where(html.dashboard) .review-switch span {
-    @apply absolute inset-0 rounded-full pointer-events-none;
-    background: #c3c9d4;
-    transition: background .15s;
-  }
-  :where(html.dashboard) .review-switch span::before {
-    content: "";
-    @apply absolute w-4 h-4 left-0.5 top-0.5 rounded-full bg-white;
-    transition: transform .15s;
-  }
-  :where(html.dashboard) .review-switch input:checked + span {
-    @apply bg-positive-ink;
-  }
-  :where(html.dashboard) .review-switch input:checked + span::before {
-    transform: translateX(16px);
-  }
-  :where(html.dashboard) .review-switch input:focus-visible + span {
-    outline: 2px solid var(--color-link);
-    outline-offset: 2px;
-  }
-  :where(html.dashboard) .review-override-chip,
-  :where(html.dashboard) .review-remove {
-    @apply p-[3px_10px] text-[12px] font-semibold border-transparent rounded-full bg-inset;
-  }
-  :where(html.dashboard) .review-override-chip.review-overridden {
-    @apply bg-selected;
-  }
-  :where(html.dashboard) .review-remove {
-    @apply bg-transparent text-muted;
-  }
-  :where(html.dashboard) .review-override-chip:hover,
-  :where(html.dashboard) .review-remove:hover {
-    border-color: #bccdc0;
-  }
-  :where(html.dashboard) .review-overrides {
-    @apply w-80 p-5 m-auto;
-  }
-  :where(html.dashboard) .review-overrides h3 {
-    @apply mt-0;
-  }
-  :where(html.dashboard) .review-overrides label {
-    @apply my-3;
-  }
-  :where(html.dashboard) .review-repository-add {
-    @apply grid gap-2 items-center mt-3;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
-  }
-  :where(html.dashboard) .review-repository-add input {
-    @apply p-[8px_10px];
-  }
-  @media (max-width: 600px) {
-    :where(html.dashboard) .review-repository-add { grid-template-columns: 1fr; }
-  }
-  :where(html.dashboard) .review-picker {
-    @apply mt-3 p-4;
-  }
-  :where(html.dashboard) .review-picker[hidden] {
-    display: none;
-  }
-  :where(html.dashboard) .review-picker-head {
-    @apply flex flex-wrap items-start gap-3;
-  }
-  :where(html.dashboard) .review-picker-head > div {
-    @apply flex-1;
-  }
-  :where(html.dashboard) .review-picker-head .help {
-    @apply m-0;
-  }
-  :where(html.dashboard) .review-picker-head input {
-    @apply w-56 p-[7px_10px];
-  }
-  :where(html.dashboard) .review-picker ul {
-    @apply list-none p-0 my-3 max-h-80 overflow-y-auto border-y border-divider;
-  }
-  :where(html.dashboard) .review-picker li {
-    @apply grid gap-3 items-center p-[4px_0];
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-  :where(html.dashboard) .review-picker li[hidden] {
-    display: none;
-  }
-  :where(html.dashboard) .review-picker li label {
-    @apply m-0;
-  }
-  :where(html.dashboard) .review-picker li input:not([type]) {
-    @apply p-[6px_8px];
-  }
-  :where(html.dashboard) .review-picker .actions {
-    @apply items-center mt-0;
-  }
-  :where(html.dashboard) .review-picker .actions .help {
-    @apply m-0 mr-auto;
-  }
-  :where(html.dashboard) .review-pending.card {
-    @apply max-w-240 mb-6 p-[16px_20px];
-    border-color: #e9cf7a;
-    background: #fffaea;
-  }
-  :where(html.dashboard) .review-pending h2 {
-    @apply mt-0 mb-1 text-[18px];
-  }
-  :where(html.dashboard) .review-pending-row {
-    @apply grid gap-4 items-center py-3 border-t;
-    border-color: #f0e2b0;
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
-  }
-  :where(html.dashboard) .review-pending-row > div:first-of-type {
-    @apply flex flex-col;
-  }
-  :where(html.dashboard) .reviews .review-pending-row label {
-    @apply m-0 text-[12px] text-muted;
-  }
-  :where(html.dashboard) .review-pending-row input {
-    @apply p-[6px_8px] text-[14px] text-ink;
-  }
-  :where(html.dashboard) .review-pending-row .actions {
-    @apply m-0 flex-nowrap;
-  }
-  @media (max-width: 700px) {
-    :where(html.dashboard) .review-pending-row { grid-template-columns: 1fr; }
-  }
-  :where(html.dashboard) .review-accept {
-    @apply flex flex-1 items-center gap-3 min-w-[280px];
-  }
-  :where(html.dashboard) .review-accept button {
-    @apply whitespace-nowrap;
-  }
-  :where(html.dashboard) .review-save-bar,
-  :where(html.dashboard) .policy-footer {
-    @apply sticky bottom-0 z-10 items-center mt-4 -mx-4 p-[12px_16px] bg-surface border-t border-divider;
-    box-shadow: 0 -6px 16px rgb(21 36 67 / 0.06);
-  }
-  :where(html.dashboard) .review-save-bar .help {
-    @apply m-0 font-semibold;
-  }
-  :where(html.dashboard) .review-dirty .review-save-bar {
-    @apply bg-selected;
-  }
-  :where(html.dashboard) .field small,
-  :where(html.dashboard) .help {
-    color: #586b62;
-    @apply leading-[1.5];
-  }
-  :where(html.dashboard) input,
-  :where(html.dashboard) select,
-  :where(html.dashboard) textarea {
-    @apply box-border w-full p-[11px_12px];
-    border: 1px solid #bccdc0;
-    @apply rounded-[6px];
-    background: white;
-    color: #172b26;
-    font: inherit;
-  }
-  :where(html.dashboard) input:focus,
-  :where(html.dashboard) select:focus,
-  :where(html.dashboard) textarea:focus {
-    outline: 2px solid #216442;
-    @apply outline-offset-[2px];
-  }
-  :where(html.dashboard) .setup details {
-    @apply m-[16px_0];
-  }
-  :where(html.dashboard) .setup summary,
-  :where(html.dashboard) summary {
-    @apply cursor-pointer;
-  }
-  :where(html.dashboard) .setup details .field {
-    @apply mt-[18px];
-  }
-  :where(html.dashboard) .error {
-    @apply bg-negative;
-    border-left: 3px solid #9f3535;
-    @apply p-4;
-  }
-  :where(html.dashboard) .success {
-    @apply bg-positive p-4;
-  }
-  :where(html.dashboard)
-    .setup
-    form:not(:has(option[value="bearer"]:checked))
-    .bearer-fields {
-    @apply hidden;
-  }
-  :where(html.dashboard)
-    .setup
-    form:not(:has(option[value="oauth"]:checked))
-    .oauth-fields {
-    @apply hidden;
-  }
-  :where(html.dashboard) .setup form:has(option[value="oauth"]:checked) .direct-review {
-    @apply hidden;
-  }
-  :where(html.dashboard) label.direct-review,
-  :where(html.dashboard) .confirm-access {
-    @apply flex gap-2 items-start text-[14px] mb-3;
-  }
-  :where(html.dashboard) label.direct-review input,
-  :where(html.dashboard) .confirm-access input {
-    @apply w-4 h-4 shrink-0;
-  }
-  :where(html.dashboard) .relay-code {
-    font:
-      600 15px ui-monospace,
-      monospace;
-    letter-spacing: 0.08em;
-  }
-  :where(html.dashboard) .relay-code-large {
-    @apply inline-block p-[8px_14px];
-    font-size: 24px;
-    background: #f1f4ef;
-  }
-  :where(html.dashboard) .relay-pairing {
-    @apply my-4 p-4;
-    border: 1px solid #d9dfd5;
-  }
-  :where(html.dashboard) .relay-pairing h3 {
-    @apply m-[0_0_8px];
-  }
-  :where(html.dashboard) .relay-address {
-    @apply w-full;
-    font:
-      13px ui-monospace,
-      monospace;
-  }
-  :where(html.dashboard) .tool-row {
-    @apply grid grid-cols-[minmax(0,1fr)_210px] gap-6 p-[22px_0];
-    border-bottom: 1px solid #e7ebe5;
-  }
-  :where(html.dashboard) .tool-row:last-child {
-    border: 0;
-  }
-  :where(html.dashboard) .tool-row h2 {
-    @apply m-[0_0_8px];
-    font:
-      600 16px ui-monospace,
-      monospace;
-    overflow-wrap: anywhere;
-  }
-  :where(html.dashboard) .tool-row p {
-    @apply leading-[1.5];
-    overflow-wrap: anywhere;
-  }
-  :where(html.dashboard) .tool-row details {
-    @apply mt-3;
-  }
-  :where(html.dashboard) .tool-row label {
-    @apply block text-[13px] mb-2;
-  }
-  :where(html.dashboard) .actions {
-    @apply flex-wrap;
-  }
-  :where(html.dashboard) .endpoint {
-    overflow-wrap: anywhere;
-  }
-  @media (max-width: 600px) {
-    :where(html.dashboard) .tool-row {
-      @apply grid-cols-[1fr] gap-2;
-    }
-    :where(html.dashboard) .heading {
-      @apply items-start flex-col;
-    }
-  }
-  @media (min-width: 601px) {
-    :where(html.dashboard) .tool-row {
-      @apply grid-cols-[minmax(0,1fr)_260px];
-    }
-  }
-  :where(html.dashboard) .permissions {
-    @apply max-w-205 m-auto;
-  }
-  :where(html.dashboard) .connection-heading {
-    @apply flex justify-between items-center gap-5 m-[18px_0_6px];
-  }
-  :where(html.dashboard) .connection-heading h1 {
-    @apply m-0 text-[28px];
-    overflow-wrap: anywhere;
-  }
-  :where(html.dashboard) .auth-status {
-    flex-shrink: 0;
-    @apply text-[13px];
-    list-style: none;
-    border: 1px solid #bccdc0;
-    @apply rounded-[6px] p-[8px_12px] cursor-pointer;
-    color: #226a4d;
-  }
-  :where(html.dashboard) .auth-status::-webkit-details-marker {
-    @apply hidden;
-  }
-  :where(html.dashboard) .auth-status:before {
-    content: "●";
-    @apply mr-2;
-  }
-  :where(html.dashboard) .auth-status.pending {
-    color: #77550b;
-  }
-  :where(html.dashboard) .auth-details {
-    @apply max-w-110;
-  }
-  :where(html.dashboard) .auth-details[open] {
-    align-self: flex-start;
-  }
-  :where(html.dashboard) .auth-details .help {
-    @apply text-[13px];
-  }
-  :where(html.dashboard) .auth-details summary:focus-visible,
-  :where(html.dashboard) button:focus-visible,
-  :where(html.dashboard) .button:focus-visible {
-    outline: 2px solid #216442;
-    @apply outline-offset-[3px];
-  }
-  :where(html.dashboard) .connection-access {
-    border: 0;
-    @apply p-0 m-[38px_0_28px];
-  }
-  :where(html.dashboard) .connection-access legend,
-  :where(html.dashboard) .permission-default legend {
-    @apply text-[16px] font-[650] p-0;
-  }
-  :where(html.dashboard) .connection-access label {
-    @apply flex items-start gap-3 mt-3 cursor-pointer;
-  }
-  :where(html.dashboard) .connection-access input {
-    margin-top: 3px !important;
-    flex: none;
-  }
-  :where(html.dashboard) .connection-access span {
-    @apply grid gap-1;
-  }
-  :where(html.dashboard) .connection-access small {
-    color: #586b62;
-    @apply leading-[1.5];
-  }
-  :where(html.dashboard) .permission-default {
-    border: 0;
-    @apply p-0 m-[28px_0] min-w-0;
-  }
-  :where(html.dashboard) .permission-default .help {
-    @apply text-[14px] m-[8px_0_16px];
-  }
-  :where(html.dashboard) .default-options {
-    @apply flex;
-    border: 1px solid #bccdc0;
-    @apply rounded-[6px] overflow-hidden;
-    background: white;
-  }
-  :where(html.dashboard) .default-options label {
-    @apply relative;
-    flex: 1;
-    @apply text-center cursor-pointer;
-  }
-  :where(html.dashboard) .default-options label + label {
-    border-left: 1px solid #bccdc0;
-  }
-  :where(html.dashboard) .default-options input {
-    @apply absolute opacity-[0] w-[1px] h-[1px];
-  }
-  :where(html.dashboard) .default-options span {
-    @apply flex items-center justify-center min-h-11 p-2 text-[14px] h-full;
-  }
-  :where(html.dashboard) .default-options input:checked + span {
-    background: #216442;
-    color: white;
-  }
-  :where(html.dashboard) .default-options input:focus-visible + span {
-    outline: 2px solid #172b26;
-    @apply outline-offset-[-4px];
-  }
-  :where(html.dashboard) .default-warning {
-    @apply text-negative-ink;
-  }
-  :where(html.dashboard) .permissions .note {
-    @apply m-[24px_0];
-  }
-  :where(html.dashboard) .tool-overview {
-    @apply my-4 p-5;
-  }
-  :where(html.dashboard) .review-heading {
-    @apply flex flex-wrap items-center justify-between gap-3;
-  }
-  :where(html.dashboard) .tool-overview h2 {
-    @apply m-0 text-[18px];
-  }
-  :where(html.dashboard) .tool-overview p,
-  :where(html.dashboard) .tool-overview > details {
-    @apply mt-2 mb-0 text-[14px];
-    overflow-wrap: anywhere;
-  }
-  :where(html.dashboard) .access-settings summary,
-  :where(html.dashboard) .tool-overview summary {
-    @apply text-[14px] cursor-pointer;
-  }
-  :where(html.dashboard) #default-summary {
-    @apply inline-block ml-1 text-[13px] text-[#226a4d];
-  }
-  :where(html.dashboard) .exceptions-card {
-    @apply rounded-[7px] p-[22px] m-[24px_0];
-  }
-  :where(html.dashboard) .exceptions-heading {
-    @apply flex;
-    align-items: start;
-    @apply justify-between gap-4 mb-[22px];
-  }
-  :where(html.dashboard) .exceptions-heading h2 {
-    @apply m-[6px_0_0] text-[18px];
-  }
-  :where(html.dashboard) .refresh-tools {
-    @apply ml-auto text-right;
-  }
-  :where(html.dashboard) .refresh-tools button {
-    @apply p-[7px_12px] text-[13px];
-  }
-  :where(html.dashboard) .refresh-tools .help {
-    @apply m-[6px_0_0] text-[12px];
-  }
-  :where(html.dashboard) .exception-search {
-    @apply flex gap-3 mb-4;
-  }
-  :where(html.dashboard) .exception-search input {
-    flex: 1;
-    @apply min-w-0 text-[14px];
-  }
-  :where(html.dashboard) .exception-search button {
-    @apply whitespace-nowrap text-[14px];
-  }
-  :where(html.dashboard) .policy-columns,
-  :where(html.dashboard) .policy-row {
-    @apply grid grid-cols-[minmax(0,1fr)_260px_32px] gap-[14px] items-center;
-  }
-  :where(html.dashboard) .policy-columns {
-    background: #f5f7f3;
-    @apply m-[0_-22px] p-[10px_30px];
-    border-block: 1px solid #e7ebe5;
-    @apply text-[12px];
-  }
-  :where(html.dashboard) .policy-row {
-    @apply m-[0_-22px] p-[12px_30px];
-    border-bottom: 1px solid #e7ebe5;
-  }
-  :where(html.dashboard) .policy-row summary {
-    overflow-wrap: anywhere;
-    @apply text-[14px] cursor-pointer;
-  }
-  :where(html.dashboard) .policy-row details p {
-    @apply text-[13px] leading-[1.5];
-    overflow-wrap: anywhere;
-  }
-  :where(html.dashboard) .policy-row select {
-    @apply text-[13px] p-[9px_10px];
-  }
-  :where(html.dashboard) .policy-row pre {
-    @apply p-3;
-  }
-  :where(html.dashboard) .policy-choice {
-    @apply relative flex items-center gap-[6px];
-  }
-  :where(html.dashboard) .policy-choice select {
-    @apply min-w-0 flex-1;
-  }
-  :where(html.dashboard) .policy-suggestion {
-    @apply flex-none;
-  }
-  :where(html.dashboard) .policy-suggestion > summary {
-    @apply flex items-center justify-center w-7 h-8 rounded list-none;
-    color: #526486;
-  }
-  :where(html.dashboard) .policy-suggestion > summary::-webkit-details-marker,
-  :where(html.dashboard) .refresh-options > summary::-webkit-details-marker {
-    display: none;
-  }
-  :where(html.dashboard) .policy-suggestion > summary:hover,
-  :where(html.dashboard) .policy-suggestion[open] > summary {
-    background: #edf2fa;
-  }
-  :where(html.dashboard) .policy-suggestion > summary:focus-visible {
-    outline: 2px solid #216442;
-    outline-offset: 2px;
-  }
-  :where(html.dashboard) .policy-suggestion svg {
-    @apply w-[18px] h-[18px];
-  }
-  :where(html.dashboard) .suggestion-popover {
-    @apply absolute right-0 z-2 overflow-auto p-4 bg-white rounded-[6px] text-[13px] leading-[1.5];
-    top: calc(100% + 6px);
-    width: min(320px, calc(100vw - 100px));
-    max-height: 300px;
-    border: 1px solid #bccdc0;
-    box-shadow: 0 5px 18px #15244026;
-  }
-  :where(html.dashboard) .suggestion-popover p {
-    @apply m-[8px_0_0];
-  }
-  :where(html.dashboard) .suggestion-popover .help {
-    @apply text-[12px];
-  }
-  :where(html.dashboard) .policy-suggestion.above .suggestion-popover,
-  :where(html.dashboard) .refresh-options.above .suggestion-popover {
-    top: auto;
-    bottom: calc(100% + 6px);
-  }
-  :where(html.dashboard) .refresh-options {
-    @apply relative inline-block align-top ml-1 text-left;
-  }
-  :where(html.dashboard) .refresh-options > summary {
-    @apply flex items-center justify-center w-8 h-10 list-none rounded-[6px] border border-[#c3c9d2] cursor-pointer;
-  }
-  :where(html.dashboard) .remove-exception {
-    @apply p-[6px];
-    border: 0;
-    background: transparent;
-    @apply leading-[1] flex justify-center;
-  }
-  :where(html.dashboard) .remove-exception svg {
-    @apply w-[17px] h-[17px];
-  }
-  :where(html.dashboard) .tool-select {
-    @apply hidden;
-  }
-  :where(html.dashboard) .permissions input[type="checkbox"],
-  :where(html.dashboard) .relay-remove input[type="checkbox"] {
-    @apply w-4 h-4 m-0;
-    accent-color: #216442;
-  }
-  :where(html.dashboard) .bulk-mode .policy-columns,
-  :where(html.dashboard) .bulk-mode .policy-row {
-    @apply grid-cols-[20px_minmax(0,1fr)_260px];
-  }
-  :where(html.dashboard) .bulk-mode .policy-columns span:last-child {
-    @apply hidden;
-  }
-  :where(html.dashboard) .bulk-mode .tool-select {
-    @apply block;
-  }
-  :where(html.dashboard) .bulk-actions {
-    @apply flex items-center flex-wrap gap-2 m-[16px_0] text-[13px];
-  }
-  :where(html.dashboard) .bulk-actions button {
-    @apply text-[12px] p-[7px_10px];
-  }
-  :where(html.dashboard) .bulk-actions span {
-    @apply mr-auto;
-  }
-  :where(html.dashboard) .tool-navigation {
-    @apply flex flex-wrap items-center gap-4 mt-2 text-[13px];
-  }
-  :where(html.dashboard) .text-button {
-    border: 0;
-    @apply p-0;
-    background: transparent;
-    color: #226a4d;
-    @apply underline text-[13px];
-  }
-  :where(html.dashboard) .policy-footer {
-    @apply flex flex-wrap gap-x-4 gap-y-2 text-[14px] font-medium;
-  }
-  :where(html.dashboard) #policies .policy-row {
-    scroll-margin-bottom: 12rem;
-  }
-  :where(html.dashboard) #permission-counts {
-    @apply my-0 mr-auto;
-  }
-  :where(html.dashboard) .policy-footer .help {
-    @apply m-0 w-full text-[12px] font-normal;
-  }
-  :where(html.dashboard) .policy-footer .actions {
-    @apply mt-0 flex-wrap;
-  }
-  :where(html.dashboard) .visually-hidden {
-    @apply absolute w-[1px] h-[1px] p-0 m-[-1px] overflow-hidden;
-    clip-path: inset(50%);
-    @apply whitespace-nowrap;
-    border: 0;
-  }
-  :where(html.dashboard) [hidden] {
-    display: none !important;
-  }
-  @media (max-width: 600px) {
-    :where(html.dashboard) .connection-heading {
-      @apply items-start flex-col gap-3;
-    }
-    :where(html.dashboard) .auth-details {
-      @apply max-w-full;
-    }
-    :where(html.dashboard) .exceptions-card {
-      @apply p-4;
-    }
-    :where(html.dashboard) .policy-columns,
-    :where(html.dashboard) .policy-row {
-      @apply grid-cols-[minmax(0,1fr)_32px] gap-[10px];
-      @apply m-[0_-16px] px-6;
-    }
-    :where(html.dashboard) .policy-columns .permission-column {
-      @apply hidden;
-    }
-    :where(html.dashboard) .policy-row details {
-      grid-column: 1;
-    }
-    :where(html.dashboard) .policy-row .policy-choice {
-      grid-column: 1;
-      grid-row: 2;
-    }
-    :where(html.dashboard) .policy-row .remove-exception {
-      grid-column: 2;
-      grid-row: 2;
-    }
-    :where(html.dashboard) .bulk-mode .policy-columns,
-    :where(html.dashboard) .bulk-mode .policy-row {
-      @apply grid-cols-[20px_minmax(0,1fr)];
-    }
-    :where(html.dashboard) .bulk-mode .policy-row details,
-    :where(html.dashboard) .bulk-mode .policy-row .policy-choice {
-      grid-column: 2;
-    }
-    :where(html.dashboard) .exception-search {
-      @apply flex-wrap;
-    }
-    :where(html.dashboard) .exception-search input {
-      flex-basis: 100%;
-    }
-    :where(html.dashboard) .default-options span {
-      @apply text-[12px];
-    }
-    :where(html.dashboard) .exceptions-heading {
-      @apply gap-2 flex-wrap;
-    }
-    :where(html.dashboard) .tool-overview.card {
-      @apply p-4;
-    }
-  }
-  :where(html.dashboard) .connection-status {
-    @apply m-[16px_0] flex;
-    align-items: start;
-    @apply justify-between gap-4 flex-wrap;
-  }
-  :where(html.dashboard) .connection-health {
-    @apply min-w-0;
-    flex: 1;
-  }
-  :where(html.dashboard) .connection-health .help {
-    @apply text-[13px] m-[10px_0];
-  }
-  :where(html.dashboard) .health-times {
-    @apply text-[12px];
-  }
-  :where(html.dashboard) .health-times p {
-    @apply m-[5px_0];
-  }
-  :where(html.dashboard) .connection-test.actions {
-    @apply m-0 gap-2;
-  }
-  :where(html.dashboard) .connection-test.oauth-connect {
-    @apply basis-full;
-  }
-  :where(html.dashboard) .oauth-review dd {
-    overflow-wrap: anywhere;
-  }
-  :where(html.dashboard) .oauth-review label {
-    @apply flex items-center gap-2 font-semibold;
-  }
-  :where(html.dashboard) .connection-test button {
-    @apply text-[13px] px-[10px] py-2;
-  }
-  :where(html.dashboard) .connection-test button:disabled {
-    @apply cursor-wait opacity-[.65];
-  }
-  :where(html.dashboard) .health-details summary {
-    @apply whitespace-nowrap;
-  }
-  :where(html.dashboard) .health-warning {
-    @apply max-w-[46ch];
-  }
-  :where(html.dashboard) .connection-list {
-    border: 1px solid;
-    @apply m-[20px_0] overflow-x-auto;
-  }
-  :where(html.dashboard) .connections-heading {
-    @apply items-start flex-wrap;
-  }
-  :where(html.dashboard) .connections-heading .sub {
-    @apply mb-[6px];
-  }
-  :where(html.dashboard) .connection-summary {
-    @apply text-[13px] text-muted m-[4px_0_0];
-  }
-  :where(html.dashboard) .connection-summary strong {
-    color: #8a5a00;
-  }
-  :where(html.dashboard) .heading-actions {
-    @apply flex items-center gap-3 flex-wrap;
-  }
-  :where(html.dashboard) .heading-actions input {
-    @apply min-h-10 w-60 px-3;
-  }
-  :where(html.dashboard) .connection-table {
-    @apply min-w-180;
-  }
-  :where(html.dashboard) .connection-table th {
-    @apply p-[10px_16px] text-[11px] font-semibold tracking-[.06em] text-muted bg-inset;
-  }
-  :where(html.dashboard) .connection-table th:first-child {
-    @apply w-[26%];
-  }
-  :where(html.dashboard) .connection-table th:nth-child(3) {
-    @apply w-[17%];
-  }
-  :where(html.dashboard) .connection-table th:nth-child(4) {
-    @apply w-[14%];
-  }
-  :where(html.dashboard) .connection-table td {
-    @apply p-[14px_16px] align-middle text-ink;
-    border-top: 1px solid #e7ebe5;
-  }
-  :where(html.dashboard) .connection-table th:last-child,
-  :where(html.dashboard) .connection-table td:last-child {
-    @apply w-0 text-right;
-  }
-  :where(html.dashboard) .connection-table td .sub {
-    @apply block text-[13px] mt-[2px];
-  }
-  :where(html.dashboard) .connection-row {
-    @apply relative;
-  }
-  :where(html.dashboard) .connection-row:is(:hover, :has(.connection-name:focus-visible)) {
-    background: #f7f6f1;
-  }
-  :where(html.dashboard) .connection-row.attention td:first-child {
-    box-shadow: inset 3px 0 0 #e0a526;
-  }
-  :where(html.dashboard) .connection-identity {
-    @apply flex flex-wrap items-center gap-[4px_8px];
-    overflow-wrap: anywhere;
-  }
-  :where(html.dashboard) .connection-name {
-    @apply font-semibold text-ink no-underline;
-  }
-  :where(html.dashboard) .connection-name:hover {
-    @apply underline;
-  }
-  :where(html.dashboard) .connection-name:focus-visible {
-    @apply outline-offset-1;
-  }
-  :where(html.dashboard) .connection-table td:is(:nth-child(3), :nth-child(4)) {
-    @apply whitespace-nowrap;
-  }
-  /* The name link covers the row; row controls stay above it. */
-  :where(html.dashboard) .connection-name::after {
-    content: "";
-    @apply absolute inset-0;
-  }
-  :where(html.dashboard) .connection-row :is(button, time, .connection-fix, .test-error) {
-    @apply relative z-1;
-  }
-  :where(html.dashboard) .chip {
-    @apply p-[1px_7px] rounded-[5px] text-[11px] font-medium text-muted whitespace-nowrap;
-    border: 1px solid var(--color-divider);
-  }
-  :where(html.dashboard) .badge.neutral {
-    @apply bg-inset text-muted;
-  }
-  :where(html.dashboard) .connection-row .connection-health .help {
-    @apply text-[13px] m-[4px_0_0] max-w-[64ch];
-  }
-  :where(html.dashboard) .connection-fix {
-    @apply font-semibold no-underline whitespace-nowrap;
-  }
-  :where(html.dashboard) .connection-fix:hover {
-    @apply underline;
-  }
-  :where(html.dashboard) .connection-table .call-failed {
-    color: #8a5a00;
-  }
-  :where(html.dashboard) .connection-table .call-unknown {
-    @apply text-negative-ink;
-  }
-  :where(html.dashboard) .connection-row .test-error {
-    @apply text-[13px] m-[4px_0_0];
-  }
-  /* Quiet until the row is hovered or focused, so the column does not read as a wall of buttons. */
-  :where(html.dashboard) .connection-test .icon-button {
-    @apply inline-grid place-items-center size-9 min-h-9 p-0 text-muted;
-    border-color: transparent;
-  }
-  :where(html.dashboard) .connection-row:is(:hover, :focus-within) .icon-button {
-    @apply text-ink;
-    border-color: #c9ccd3;
-  }
-  :where(html.dashboard) .icon-button svg {
-    @apply size-4;
-  }
-  :where(html.dashboard) .icon-button:disabled {
-    @apply cursor-wait opacity-[.65];
-  }
-  :where(html.dashboard) .icon-button.htmx-request svg {
-    animation: spin 0.9s linear infinite;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    :where(html.dashboard) .icon-button.htmx-request svg {
-      animation: none;
-    }
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-  :where(html.dashboard) .integration-grid {
-    @apply grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4 m-[24px_0];
-  }
-  :where(html.dashboard) .integration-card {
-    @apply flex flex-col min-h-[190px] m-0;
-  }
-  :where(html.dashboard) .integration-card h2 {
-    @apply m-[0_0_8px];
-  }
-  :where(html.dashboard) .integration-card .sub {
-    flex: 1;
-  }
-  :where(html.dashboard) .integration-card .button {
-    align-self: flex-start;
-  }
-  :where(html.dashboard) .integration-card .actions {
-    @apply mt-auto;
-  }
-  :where(html.dashboard) .javascript-management .card > h2:first-child {
-    @apply mt-0;
-  }
-  :where(html.dashboard) .javascript-management .integration-card {
-    @apply min-w-0;
-    overflow-wrap: anywhere;
-  }
-  :where(html.dashboard) .javascript-management .integration-card h2 {
-    @apply grid justify-items-start gap-2;
-  }
-  :where(html.dashboard) .javascript-management .integration-card .sub {
-    flex: none;
-    @apply mb-0;
-  }
-  :where(html.dashboard) .javascript-management .integration-card .endpoint {
-    @apply my-3;
-  }
-  :where(html.dashboard) .provider-mark {
-    @apply inline-flex items-center justify-center w-9 h-9 mb-5 rounded-[4px];
-    background: #7b3ff2;
-    color: white;
-    @apply font-extrabold text-[18px];
-  }
-  :where(html.dashboard) .secret-list {
-    @apply grid;
-  }
-  :where(html.dashboard) .secret-row {
-    @apply flex items-center justify-between gap-4 p-[14px_0];
-    border-bottom: 1px solid #e7ebe5;
-  }
-  :where(html.dashboard) .secret-row:last-child {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    align-items: center;
+    padding: 12px;
+    border-bottom: 1px solid var(--divider-soft);
+  }
+  .dashboard .review-repository-table tbody tr:last-child {
     border-bottom: 0;
   }
-  :where(html.dashboard) .secret-row .sub {
-    @apply m-[5px_0_0];
-  }
-  :where(html.dashboard) .integration-status {
-    @apply ml-2;
-  }
-  :where(html.dashboard) .danger-zone {
-    @apply mt-8;
-  }
-  @media (max-width: 600px) {
-    :where(html.dashboard) .secret-row {
-      @apply items-start flex-col;
-    }
-    :where(html.dashboard) .connection-table,
-    :where(html.dashboard) .connection-table tbody {
-      @apply block min-w-0;
-    }
-    :where(html.dashboard) .connection-table thead {
-      @apply hidden;
-    }
-    :where(html.dashboard) .connection-row {
-      @apply grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 p-[14px_16px];
-      border-top: 1px solid #e7ebe5;
-    }
-    :where(html.dashboard) .connection-row:first-child {
-      border-top: 0;
-    }
-    :where(html.dashboard) .connection-table td {
-      @apply block p-0;
-      grid-column: 1;
-      border: 0;
-    }
-    :where(html.dashboard) .connection-table td:last-child {
-      @apply w-auto;
-      grid-column: 2;
-      grid-row: 1;
-    }
-    :where(html.dashboard) .connection-row.attention {
-      box-shadow: inset 3px 0 0 #e0a526;
-    }
-    :where(html.dashboard) .connection-row.attention td:first-child {
-      box-shadow: none;
-    }
-    :where(html.dashboard) .heading-actions input {
-      @apply w-full;
-    }
-    :where(html.dashboard) .connection-test .icon-button {
-      border-color: #c9ccd3;
-    }
-    :where(html.dashboard) .connection-status {
-      @apply flex-col;
-    }
-  }
-  html.dashboard {
-    font-family:
-      system-ui,
-      -apple-system,
-      BlinkMacSystemFont,
-      "Segoe UI",
-      sans-serif;
-    @apply text-ink bg-canvas text-[14px] leading-[1.5];
-  }
-  :where(html.dashboard) a {
-    @apply text-link;
-    text-underline-offset: 3px;
-  }
-  :where(html.dashboard) button,
-  :where(html.dashboard) .button {
-    @apply min-h-10 rounded-[6px] text-ink font-semibold;
-    border-color: #c3c9d2;
-    background: transparent;
-  }
-  :where(html.dashboard) button:hover,
-  :where(html.dashboard) .button:hover {
-    background: #efeee9;
-  }
-  :where(html.dashboard) .primary {
-    @apply bg-ink border-ink;
-    color: white;
-  }
-  :where(html.dashboard) .primary:hover {
-    background: #293e64;
-  }
-  :where(html.dashboard) .danger {
-    color: #9c3030;
-    border-color: #be7777;
-  }
-  :where(html.dashboard) a:focus-visible,
-  :where(html.dashboard) button:focus-visible,
-  :where(html.dashboard) summary:focus-visible,
-  :where(html.dashboard) input:focus-visible,
-  :where(html.dashboard) select:focus-visible {
-    outline: 3px solid #2866cb;
-    @apply outline-offset-[3px];
-  }
-  :where(html.dashboard) .skip {
-    @apply absolute left-[16px] top-[-80px] p-3;
-    background: white;
-    @apply z-[2];
-  }
-  :where(html.dashboard) .skip:focus {
-    @apply top-[12px];
-  }
-  :where(html.dashboard) .topbar {
-    @apply min-h-16;
-    border-bottom: 1px solid var(--color-divider);
-    @apply flex items-center justify-start gap-2 p-[12px_24px];
-    background: transparent;
-    @apply text-ink;
-  }
-  :where(html.dashboard) .topbar .brand {
-    @apply flex items-center gap-[10px] mr-4 no-underline text-ink text-[21px] font-bold tracking-[-.3px] whitespace-nowrap;
-  }
-  /* Line icons are masks over currentColor, so templates carry no SVG and links
-   * recolour them with their text. Each sidebar link picks its icon by href. */
-  :where(html.dashboard) :is(.brand-mark, .nav-symbol) {
-    @apply flex-none;
-    background: currentColor;
-    mask: var(--icon) center / contain no-repeat;
-  }
-  :where(html.dashboard) .brand-mark {
-    @apply size-7;
-    --icon: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3 3 7.5l9 4.5 9-4.5z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg>');
-  }
-  :where(html.dashboard) .shell {
-    @apply grid grid-cols-[216px_minmax(0,1fr)] min-h-[calc(100vh_-_64px)];
-  }
-  :where(html.dashboard) .sidebar {
-    border-right: 1px solid var(--color-divider);
-    @apply p-[24px_12px];
-  }
-  :where(html.dashboard) .sidebar nav {
-    @apply grid gap-1;
-  }
-  :where(html.dashboard) .sidebar a {
-    @apply flex items-center gap-3 min-h-10 p-[8px_12px] text-[14px] font-medium no-underline rounded-[8px];
-    color: #3a4760;
-  }
-  :where(html.dashboard) .sidebar a:hover {
-    @apply text-ink;
-    background: #f0eee7;
-  }
-  :where(html.dashboard) .sidebar a[aria-current] {
-    @apply text-ink font-semibold;
-    background: #fdf1c9;
-  }
-  :where(html.dashboard) .nav-symbol {
-    @apply size-5;
-  }
-  :where(html.dashboard) .sidebar a[href="/approvals"] {
-    --icon: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 4.5 6v5.5c0 4.5 3.2 8 7.5 9.5 4.3-1.5 7.5-5 7.5-9.5V6z"/></svg>');
-  }
-  :where(html.dashboard) .sidebar a[href="/connections"] {
-    --icon: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3v4.5M15 3v4.5M6.5 7.5h11V11a5.5 5.5 0 0 1-11 0zM12 16.5V21"/></svg>');
-  }
-  :where(html.dashboard) .sidebar a[href="/secrets"] {
-    --icon: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><circle cx="8" cy="16" r="4.5"/><path d="M11.2 12.8 20 4M16.5 7.5l2.5 2.5M18.5 5.5l2 2"/></svg>');
-  }
-  :where(html.dashboard) .sidebar a[href="/integrations"] {
-    --icon: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3 3 7.5l9 4.5 9-4.5z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg>');
-  }
-  :where(html.dashboard) .sidebar a[href="/audit"] {
-    --icon: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3h8.5L19 7.5V21H6z"/><path d="M14 3v5h5M9.5 12.5h6M9.5 16.5h6"/></svg>');
-  }
-  :where(html.dashboard) main {
-    @apply min-w-0 w-full max-w-330 m-[0_auto] p-[38px_40px_28px];
-  }
-  :where(html.dashboard) h1 {
-    @apply text-[28px] font-bold leading-[1.25] tracking-[-.5px] m-[0_0_8px];
-    overflow-wrap: anywhere;
-  }
-  :where(html.dashboard) h2 {
-    @apply text-[18px] font-semibold tracking-[-.2px];
-  }
-  :where(html.dashboard) .sub,
-  :where(html.dashboard) .help,
-  :where(html.dashboard) .field small,
-  :where(html.dashboard) .health-times {
-    @apply text-muted;
-  }
-  :where(html.dashboard) .sub {
-    overflow-wrap: anywhere;
-  }
-  :where(html.dashboard) .card,
-  :where(html.dashboard) .connection-list {
-    @apply bg-surface rounded-[10px];
-    border-color: var(--color-divider);
-  }
-  :where(html.dashboard) .card {
-    @apply p-6;
-  }
-  :where(html.dashboard) .card > :first-child {
-    @apply mt-0;
-  }
-  :where(html.dashboard) .card > :last-child {
-    @apply mb-0;
-  }
-  :where(html.dashboard) .tabs {
-    @apply flex flex-wrap gap-2 m-[24px_0];
-    border-bottom: 1px solid var(--color-divider);
-  }
-  :where(html.dashboard) .tabs a {
-    @apply p-[10px_12px] mb-[-1px] text-muted text-[14px] font-medium no-underline;
-    border-bottom: 2px solid transparent;
-  }
-  :where(html.dashboard) .tabs a[aria-current] {
-    @apply text-ink font-semibold;
-    border-bottom-color: var(--color-ink);
-  }
-  :where(html.dashboard) .tabs a:hover {
-    @apply text-ink;
-  }
-  :where(html.dashboard) input,
-  :where(html.dashboard) select {
-    @apply rounded-[6px] border-control text-ink bg-surface;
-  }
-  :where(html.dashboard) .default-options {
-    @apply rounded-[6px] border-control;
-  }
-  :where(html.dashboard) .default-options input:checked + span {
-    @apply bg-ink;
-  }
-  :where(html.dashboard) .permissions input[type="checkbox"] {
-    @apply accent-ink;
-  }
-  :where(html.dashboard) .text-button {
-    @apply text-link;
-  }
-  :where(html.dashboard) .policy-columns {
-    @apply bg-inset text-muted;
-  }
-  :where(html.dashboard) .badge {
-    @apply rounded-[6px];
-  }
-  :where(html.dashboard) .pending {
-    @apply bg-selected;
-    color: #6d5010;
-  }
-  :where(html.dashboard) .note {
-    background: #fff6d8;
-    border-color: #e9ba42;
-  }
-  :where(html.dashboard) pre {
-    @apply bg-inset rounded-[6px];
-  }
-  :where(html.dashboard) .permissions,
-  :where(html.dashboard) .setup {
-    @apply max-w-220;
-  }
-  :where(html.dashboard) .empty {
-    @apply p-[44px_24px] text-center;
-  }
-  :where(html.dashboard) .empty h2 {
-    @apply m-[0_0_8px];
-  }
-  :where(html.dashboard) .empty p {
-    @apply m-0 text-muted;
-  }
-  :where(html.dashboard) .request-id {
-    @apply block;
-    font:
-      11px ui-monospace,
-      monospace;
-    @apply text-muted mt-[5px];
-    overflow-wrap: anywhere;
-  }
-  :where(html.dashboard) .operation-list .select {
-    @apply w-8 pr-0;
-  }
-  :where(html.dashboard) .operation-list input[type="checkbox"] {
-    @apply size-4 m-0 mr-2 align-middle cursor-pointer;
-  }
-  :where(html.dashboard) .operation-list td.select input[type="checkbox"] {
-    @apply mr-0;
-  }
-  :where(html.dashboard) .operation-list .thread-row th {
-    @apply pt-5 pb-2 normal-case text-[14px] font-semibold text-ink;
-  }
-  :where(html.dashboard) .operation-list .thread-row label {
-    @apply inline-flex items-baseline;
-  }
-  :where(html.dashboard) .operation-list .thread-row input {
-    @apply flex-none self-center;
-  }
-  :where(html.dashboard) .operation-list tbody:first-child .thread-row th {
-    @apply pt-2;
-  }
-  :where(html.dashboard) .operation-list a strong {
-    @apply text-ink;
-  }
-  :where(html.dashboard) .thread-shared {
-    @apply ml-2 bg-selected rounded-[4px] px-2 py-0.5 text-[12px] font-normal;
-  }
-  :where(html.dashboard) .bulk-bar {
-    @apply flex flex-wrap items-center gap-3 pb-3 mb-1;
-    border-bottom: 1px solid #dedfe3;
-  }
-  :where(html.dashboard) .bulk-all {
-    @apply text-[14px] text-muted cursor-pointer;
-  }
-  :where(html.dashboard) .bulk-all input {
-    @apply size-4 m-0 mr-2 align-middle;
-  }
-  :where(html.dashboard) .bulk-decide {
-    @apply flex gap-2 ml-auto;
-  }
-  :where(html.dashboard) .bulk-decide .primary {
-    background: #3c6e55;
-    border-color: #3c6e55;
-  }
-  :where(html.dashboard) .bulk-decide .danger {
-    background: #8f4444;
-    border-color: #8f4444;
-    color: white;
-  }
-  :where(html.dashboard) .bulk-decide button:disabled {
-    @apply opacity-50 cursor-not-allowed;
-  }
-  :where(html.dashboard) .operation .result pre {
-    @apply bg-inset rounded-[3px];
-  }
-  :where(html.dashboard) .operation .scope-option input {
-    @apply accent-ink;
-  }
-  @media (max-width: 800px) {
-    :where(html.dashboard) .shell {
-      @apply grid-cols-[1fr] min-h-0;
-    }
-    :where(html.dashboard) .sidebar {
-      @apply p-[8px_16px];
-      border-right: 0;
-      border-bottom: 1px solid var(--color-divider);
-    }
-    :where(html.dashboard) .sidebar nav {
-      @apply flex flex-wrap;
-    }
-    :where(html.dashboard) main {
-      @apply p-[28px_20px];
-    }
-    :where(html.dashboard) .topbar {
-      @apply p-[12px_16px];
-    }
-  }
-  :where(html.dashboard) table {
-    @apply min-w-155;
-  }
-  :where(html.dashboard) th,
-  :where(html.dashboard) .badge,
-  :where(html.dashboard) .audit-list td:nth-child(3) {
-    @apply whitespace-nowrap;
-  }
-  @media (max-width: 600px) {
-    :where(html.dashboard) .operation-list {
-      @apply block min-w-0;
-    }
-    :where(html.dashboard) .operation-list thead {
-      @apply absolute w-[1px] h-[1px] overflow-hidden;
-      clip-path: inset(50%);
-    }
-    :where(html.dashboard) .operation-list tbody {
-      @apply block;
-    }
-    :where(html.dashboard) .operation-list tr {
-      @apply grid grid-cols-[auto_minmax(0,1fr)] p-[14px_0];
-      border-bottom: 1px solid #dedfe3;
-      @apply gap-2;
-    }
-    :where(html.dashboard) .operation-list td {
-      @apply p-0;
-      border: 0;
-    }
-    :where(html.dashboard) .operation-list .thread-row {
-      @apply block pb-1;
-      border-bottom: 0;
-    }
-    :where(html.dashboard) .operation-list .thread-row th {
-      @apply block p-0 whitespace-normal;
-      overflow-wrap: anywhere;
-    }
-  }
-  /* Below this width the labels no longer fit on one row beside their icons,
-   * so the sidebar becomes a single row of icon-over-label items. */
-  @media (max-width: 640px) {
-    :where(html.dashboard) .sidebar {
-      @apply p-[6px_8px];
-    }
-    :where(html.dashboard) .sidebar nav {
-      @apply grid grid-flow-col auto-cols-auto gap-0;
-    }
-    :where(html.dashboard) .sidebar a {
-      @apply flex-col justify-center gap-1 min-w-0 p-[8px_2px] text-[12px] text-center;
-    }
-  }
-  @media (max-width: 480px) {
-    :where(html.dashboard) .topbar {
-      @apply gap-1 p-[10px_12px_10px_16px];
-    }
-    :where(html.dashboard) .topbar .brand {
-      @apply text-[18px] gap-2 mr-2;
-    }
-    :where(html.dashboard) .brand-mark {
-      @apply size-6;
-    }
-    :where(html.dashboard) .sidebar a {
-      @apply text-[11px];
-    }
-    :where(html.dashboard) .tool-navigation .help {
-      @apply basis-full;
-    }
-    :where(html.dashboard) .tool-navigation {
-      @apply gap-x-4 gap-y-2;
-    }
-    :where(html.dashboard) main {
-      @apply p-[24px_16px];
-    }
-    :where(html.dashboard) .card {
-      @apply p-4;
-    }
-    :where(html.dashboard) .tabs {
-      @apply grid grid-cols-[repeat(3,minmax(0,1fr))] gap-0;
-    }
-    :where(html.dashboard) .tabs[aria-label="Connection pages"] {
-      @apply grid-cols-[repeat(2,minmax(0,1fr))];
-    }
-    :where(html.dashboard) .tabs a {
-      @apply flex items-center justify-center text-center p-[12px_8px] text-[12px];
-    }
-    :where(html.dashboard) h1 {
-      @apply text-[24px];
-    }
-  }
-  /* Narrow phones: the one-row top bar and nav only fit with tighter spacing. */
-  @media (max-width: 360px) {
-    :where(html.dashboard) .topbar {
-      @apply gap-0 p-[10px_6px_10px_12px];
-    }
-    :where(html.dashboard) .topbar .brand {
-      @apply text-[16px] gap-[6px] mr-auto;
-    }
-    :where(html.dashboard) .topbar :is(.user-menu-trigger, .notification-trigger) {
-      @apply size-9 min-h-9;
-    }
-    :where(html.dashboard) .sidebar {
-      @apply px-0;
-    }
-    :where(html.dashboard) .sidebar a {
-      @apply px-0 text-[10px] rounded-[6px];
-    }
-  }
-  :where(html.dashboard) .operation {
-    @apply max-w-215 m-auto;
-    overflow-wrap: anywhere;
-  }
-  :where(html.dashboard) .operation h1 {
-    @apply capitalize;
-  }
-  :where(html.dashboard) .operation .heading h1 {
-    @apply mt-4;
-  }
-  :where(html.dashboard) .operation .heading {
-    @apply flex-row flex-wrap items-center;
-  }
-  :where(html.dashboard) .operation h2 {
-    @apply mt-0;
-  }
-  :where(html.dashboard) .operation summary {
-    @apply font-semibold;
-  }
-  :where(html.dashboard) .operation details.card {
-    @apply p-[18px_24px];
-  }
-  :where(html.dashboard) .operation pre {
-    @apply leading-[1.65] text-[13px];
-  }
-  :where(html.dashboard) .operation .attribution {
-    @apply text-[14px] m-[22px_0];
-  }
-  :where(html.dashboard) .operation .result pre {
-    background: #f7f9f5;
-    border: 1px solid #e7ebe5;
-  }
-  :where(html.dashboard) .operation .result details {
-    @apply mt-6;
-  }
-  :where(html.dashboard) .operation .result summary {
-    @apply text-[13px];
-    color: #586b62;
-  }
-  :where(html.dashboard) .receipt {
-    @apply p-0 pb-6 mt-4 bg-white;
-  }
-  :where(html.dashboard) .receipt-head {
-    @apply flex items-start gap-4 p-[24px_28px_0];
-  }
-  :where(html.dashboard) .receipt-head > div {
-    @apply min-w-0;
-  }
-  :where(html.dashboard) .operation .receipt-head h1 {
-    @apply m-0 text-[24px] leading-tight;
-  }
-  :where(html.dashboard) .receipt-head .sub {
-    @apply text-muted m-0 mt-1;
-    overflow-wrap: normal;
-  }
-  :where(html.dashboard) .receipt-head .badge {
-    @apply ml-auto whitespace-nowrap;
-  }
-  :where(html.dashboard) .receipt-icon {
-    @apply grid place-items-center size-11 rounded-[6px] font-mono text-[14px] font-semibold flex-none bg-inset;
-    border: 1px solid var(--color-divider);
-  }
-  :where(html.dashboard) .receipt-context {
-    @apply flex flex-wrap gap-2 items-center text-muted text-[13px] m-[16px_28px_0];
-  }
-  :where(html.dashboard) .receipt-warning {
-    @apply bg-selected rounded-[4px] p-[8px_12px] text-[13px] m-[16px_28px_0];
-  }
-  :where(html.dashboard) .receipt-rows {
-    @apply grid gap-0 m-[16px_28px_0];
-    grid-template-columns: 120px minmax(0, 1fr);
-    border-top: 1px solid var(--color-divider);
-  }
-  :where(html.dashboard) .receipt-rows :is(dt, dd) {
-    @apply m-0 py-3;
-    border-bottom: 1px solid var(--color-divider);
-  }
-  :where(html.dashboard) .receipt-rows dt {
-    @apply text-muted font-normal;
-  }
-  :where(html.dashboard) .receipt-unverified {
-    @apply inline-block ml-2 px-[6px] py-[1px] rounded-[3px] text-[11px] font-semibold text-muted align-middle bg-inset;
-    border: 1px solid var(--color-divider);
-  }
-  :where(html.dashboard) .receipt-arg {
-    @apply flex items-baseline gap-2 font-mono text-[13px];
-  }
-  :where(html.dashboard) .receipt-arg code {
-    @apply flex-none;
-  }
-  :where(html.dashboard) .receipt-arg + .receipt-arg {
-    @apply mt-1;
-  }
-  :where(html.dashboard) .operation .receipt-arg pre {
-    @apply m-0 p-0 min-w-0 flex-1 bg-transparent whitespace-pre-wrap text-[13px] leading-[1.5];
-    overflow-wrap: anywhere;
-  }
-  :where(html.dashboard) .receipt-actions {
-    @apply flex flex-wrap items-center gap-3 p-[20px_28px_0];
-  }
-  :where(html.dashboard) .receipt-actions > button,
-  :where(html.dashboard) .split-button > button {
-    @apply inline-flex items-center justify-center gap-2;
-  }
-  :where(html.dashboard) .receipt-actions button svg {
-    @apply flex-none;
-  }
-  :where(html.dashboard) .split-button {
-    @apply relative flex;
-  }
-  :where(html.dashboard) .receipt-actions > .primary {
-    background: #3c6e55;
-    border-color: #3c6e55;
-  }
-  :where(html.dashboard) .receipt-actions > .primary:hover {
-    background: #315b46;
-  }
-  :where(html.dashboard) .receipt-actions > .danger {
-    background: #8f4444;
-    border-color: #8f4444;
-    color: white;
-  }
-  :where(html.dashboard) .receipt-actions > .danger:hover {
-    background: #783838;
-  }
-  :where(html.dashboard) .split-button > button,
-  :where(html.dashboard) .split-menu summary {
-    background: #eceef1;
-    border: 1px solid #c3c9d2;
-    @apply text-ink;
-  }
-  :where(html.dashboard) .split-button > button:hover,
-  :where(html.dashboard) .split-menu summary:hover,
-  :where(html.dashboard) .split-menu[open] summary {
-    background: #dfe3e8;
-  }
-  :where(html.dashboard) .split-button > button {
-    @apply rounded-r-none;
-  }
-  :where(html.dashboard) .trust-covers {
-    @apply ml-2 font-normal text-muted;
-  }
-  :where(html.dashboard) .trust-note {
-    @apply text-[13px] text-muted m-[12px_28px_0];
-  }
-  :where(html.dashboard) .split-menu summary {
-    @apply flex items-center h-full px-3 cursor-pointer list-none rounded-r-[6px];
-    border-left-color: #c3c9d2;
-    margin-left: -1px;
-  }
-  :where(html.dashboard) .split-menu summary::-webkit-details-marker {
-    @apply hidden;
-  }
-  :where(html.dashboard) .split-options {
-    @apply absolute right-0 top-full mt-1 z-10 w-max max-w-[90vw] p-1 bg-white rounded-[6px];
-    border: 1px solid var(--color-divider);
-    box-shadow: 0 6px 20px rgb(21 36 67 / 0.12);
-  }
-  :where(html.dashboard) .split-menu:not([open]) .split-options {
-    @apply hidden;
-  }
-  :where(html.dashboard) .split-options button {
-    @apply block w-full text-left border-0 rounded-[4px] p-[8px_10px] font-semibold bg-transparent;
-  }
-  :where(html.dashboard) .split-options button:hover {
-    @apply bg-inset;
-  }
-  :where(html.dashboard) .approval-grants button {
-    @apply whitespace-nowrap;
-  }
-  @media (max-width: 600px) {
-    :where(html.dashboard) .receipt-rows {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    :where(html.dashboard) .receipt-rows dt {
-      @apply pb-0;
-      border-bottom: 0;
-    }
-    :where(html.dashboard) .receipt-head {
-      @apply flex-wrap p-[20px_20px_0];
-    }
-    :where(html.dashboard) .receipt-head .badge {
-      @apply ml-0 basis-full w-fit;
-    }
-    :where(html.dashboard) :is(.receipt-context, .receipt-warning, .receipt-rows) {
-      @apply mx-5;
-    }
-    :where(html.dashboard) .receipt-actions {
-      @apply flex-col items-stretch p-[20px_20px_0];
-    }
-    :where(html.dashboard) .split-button > button {
-      @apply flex-1;
-    }
-    :where(html.dashboard) .split-options {
-      @apply w-full;
-    }
-  }
-
-  /* login */
-  :where(html.login) body {
-    @apply m-0 bg-canvas text-ink;
-    font:
-      14px system-ui,
-      -apple-system,
-      BlinkMacSystemFont,
-      "Segoe UI",
-      sans-serif;
-    @apply grid;
-    place-items: center;
-    @apply min-h-[100vh];
-  }
-  :where(html.login) main {
-    @apply box-border p-10 rounded-[4px] bg-surface;
-    border: 1px solid #dcdde1;
-    box-shadow: 0 6px 20px #15244320;
-    @apply w-[min(27rem,calc(100%_-_2rem))];
-  }
-  @media (max-width: 480px) {
-    :where(html.login) main {
-      @apply p-6;
-    }
-  }
-  :where(html.login) h1 {
-    @apply m-[.2rem_0] text-[32px] leading-[1.2] tracking-[-1.1px];
-  }
-  :where(html.login) p {
-    @apply leading-[1.6] text-muted;
-  }
-  :where(html.login) label,
-  :where(html.login) input,
-  :where(html.login) button,
-  :where(html.login) a.button {
-    @apply block w-full box-border;
-    font: inherit;
-  }
-  :where(html.login) label {
-    @apply mt-[1.5rem] font-semibold text-ink;
-  }
-  :where(html.login) input {
-    @apply m-[.45rem_0_1rem] p-[.75rem];
-    border: 1px solid var(--color-control);
-    @apply rounded-[3px] bg-surface text-ink;
-  }
-  :where(html.login) button,
-  :where(html.login) a.button {
-    @apply p-[.8rem];
-    border: 1px solid var(--color-ink);
-    @apply rounded-[3px] bg-ink;
-    color: white;
-    @apply font-semibold text-center no-underline;
-  }
-  :where(html.login) button:hover,
-  :where(html.login) a.button:hover {
-    background: #293e64;
-  }
-  :where(html.login) input:focus-visible,
-  :where(html.login) button:focus-visible,
-  :where(html.login) a.button:focus-visible {
-    outline: 3px solid #2866cb;
-    @apply outline-offset-[3px];
-  }
-  :where(html.login) .error {
-    @apply p-4 bg-negative text-negative-ink;
-    border-left: 3px solid #9c3724;
-  }
-
-}
-
-@layer components {
-  /* Request history shares the dashboard theme and native form controls. */
-  .audit .filters {
-    @apply grid gap-3 items-end mt-6;
-    grid-template-columns: minmax(180px, 2fr) minmax(150px, 1fr) minmax(140px, 1.2fr) minmax(180px, 1.3fr) minmax(140px, 1fr) auto;
-  }
-  .audit .filters label { @apply grid gap-2 text-[12px] text-muted min-w-0; }
-  .audit .filters input,
-  .audit .filters select,
-  .audit .filters > button { @apply h-11 min-w-0 text-[14px] py-2 px-3; }
-  .audit .filters input,
-  .audit .filters select { @apply w-full; }
-  .audit .filter-footer,
-  .audit .list-meta,
-  .audit .pagination { @apply flex items-center justify-between gap-4 flex-wrap; }
-  .audit .filter-footer { @apply mt-4 mb-6; }
-  .audit .chips { @apply flex gap-2 flex-wrap; }
-  .audit .chips button { @apply min-h-9 py-2 px-3 text-[13px] rounded-full; }
-  .audit .chips [aria-pressed=true] { @apply bg-selected; border-color: #d6b44a; }
-  .audit .list-meta { @apply mb-3 text-[12px] text-muted; }
-  .audit .requests { @apply rounded-[10px] bg-surface overflow-hidden; border: 1px solid var(--color-divider); }
-  .audit .columns,
-  .audit-entry > summary {
-    @apply grid gap-4 items-center p-4;
-    grid-template-columns: 18px 1.2fr 1.8fr 1.2fr 1fr 1.2fr;
-  }
-  .audit .columns { @apply bg-inset text-muted uppercase text-[11px] tracking-[.03em]; }
-  .audit-entry + .audit-entry { border-top: 1px solid var(--color-divider); }
-  .audit-entry > summary { @apply list-none min-h-22; }
-  .audit-entry > summary::-webkit-details-marker { @apply hidden; }
-  .audit-entry > summary::before { content: "›"; @apply text-[22px] text-muted; }
-  .audit-entry[open] > summary::before { content: "⌄"; }
-  .audit-entry > summary:hover,
-  .audit-entry[open] > summary { background: #f2f6fc; }
-  .audit-entry > summary > span { @apply min-w-0; overflow-wrap: anywhere; }
-  .audit .tool { @apply font-semibold; }
-  .audit .secondary { @apply block text-[12px] font-normal text-muted mt-1; }
-  .audit .request-id { @apply truncate; }
-  .audit .badge { @apply font-sans font-semibold text-[12px] whitespace-normal py-2 px-2; }
-  .audit .badge.unknown { @apply bg-selected; color: #765000; border: 1px solid #d6b44a; }
-  .audit .detail { @apply py-6 pr-7 pl-12; background: #f8faff; border-top: 1px solid #e1e7f0; }
-  .audit .detail h2 { @apply text-[15px] mt-0 mb-4; }
-  .audit .timeline { @apply flex list-none p-0 mt-0 mb-5 gap-6 flex-wrap; }
-  .audit .timeline li { flex: 1 1 150px; border-top: 2px solid #b8c7dc; @apply pt-3 text-[13px]; overflow-wrap: anywhere; }
-  .audit .timeline time { @apply block text-muted text-[12px] mb-2; }
-  .audit .timeline strong { @apply block; }
-  .audit .timeline small { @apply block text-muted mt-2; }
-  .audit .identity { @apply font-mono text-[11px]; overflow-wrap: anywhere; }
-  .audit .notice { @apply py-3 px-4 leading-[1.6] mt-0 mb-5; border-left: 3px solid #d6a327; background: #fff5d7; }
-  .audit .failure { @apply bg-negative; border-color: #b54839; }
-  .audit .detail-bottom { @apply flex justify-between items-center gap-5 flex-wrap; }
-  .audit .full-id { @apply font-mono select-all; overflow-wrap: anywhere; }
-  .audit .empty { @apply py-14 px-6; }
-  .audit .empty p { @apply mb-4; }
-  .audit .pagination { @apply mt-5; }
-  .audit .pagination a { @apply py-2; }
-  @media (max-width: 1400px) {
-    .audit .filters { @apply grid-cols-3; }
-  }
-  @media (max-width: 1200px) {
-    .audit .columns,
-    .audit-entry > summary { grid-template-columns: 18px 1.3fr 1.8fr 1.2fr 1.2fr; @apply gap-3; }
-    .audit .requester { @apply hidden; }
-    .audit .detail { @apply pl-8; }
-  }
-  @media (max-width: 650px) {
-    .audit .filters { @apply grid-cols-2; }
-    .audit .search { @apply col-span-full; }
-    .audit .filters label:has(select[name="outcome"]) { @apply col-span-full; }
-    .audit .columns { @apply hidden; }
-    .audit-entry > summary { grid-template-columns: 14px minmax(0, 1fr) auto; @apply p-4 gap-3; }
-    .audit-entry > summary .when { grid-column: 2 / -1; @apply text-[12px] text-muted; }
-    .audit-entry > summary::before { grid-row: 1 / 4; }
-    .audit .request-tool { grid-column: 2; }
-    .audit .request-connection { grid-column: 2; @apply text-[12px]; }
-    .audit .outcome { grid-column: 3; grid-row: 2 / 4; @apply max-w-28; }
-    .audit .detail { @apply p-5; }
-    .audit .timeline { @apply block; }
-    .audit .timeline li { border-top: 0; border-left: 2px solid #b8c7dc; @apply pt-0 pr-0 pb-5 pl-4; }
-    .audit .filter-footer { @apply items-start; }
-  }
-  @media (max-width: 380px) {
-    .audit .filters { @apply grid-cols-1; }
+  .dashboard .review-repository-table td {
+    width: auto !important;
+    padding: 0;
+    border: 0;
+  }
+  .dashboard .review-repository-table td:nth-child(3),
+  .dashboard .review-repository-table td:nth-child(4) {
+    grid-column: 1 / -1;
+  }
+  .dashboard .review-repository-table td:nth-child(5) {
+    grid-area: 1 / 3;
+  }
+  .dashboard .review-repository-table td > input:not([type="checkbox"]) {
+    border-color: var(--divider);
+    background: #fff;
   }
 }
