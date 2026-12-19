@@ -21,23 +21,41 @@ type claim struct {
 	Login, Destination               string
 }
 
-// Reservations are permanent and inert. A reinstall gets a new ID and cannot
-// inherit settings. Only an exact retry can resume an interrupted handoff.
+func (c claim) key() string { return fmt.Sprintf("reserved/%d/%d", c.App, c.Installation) }
+
+// GitHub logins can change without a change of ownership.
+func (c claim) matches(other claim) bool {
+	c.Login, other.Login = "", ""
+	return c == other
+}
+
+func (c claim) reserved(ctx context.Context, db *store.Store) (bool, error) {
+	data, err := db.LoadToken(ctx, c.key())
+	if err != nil || data == nil {
+		return false, err
+	}
+	var prior claim
+	if err := json.Unmarshal(data, &prior); err != nil {
+		return false, err
+	}
+	return c.matches(prior), nil
+}
+
+// Only the installation is exclusive. A tenant can reserve many installations.
 func reserve(ctx context.Context, db *store.Store, c claim) error {
-	id := fmt.Sprintf("reserved/%d/%d", c.App, c.Installation)
 	data, err := json.Marshal(c)
 	if err != nil {
 		return err
 	}
-	created, err := db.Reserve(ctx, data, id, fmt.Sprintf("invited/%d", c.User))
+	created, err := db.Reserve(ctx, data, c.key())
 	if err != nil || created {
 		return err
 	}
-	prior, err := db.LoadToken(ctx, id)
+	mine, err := c.reserved(ctx, db)
 	if err != nil {
 		return err
 	}
-	if string(prior) != string(data) {
+	if !mine {
 		return errors.New("installation unavailable")
 	}
 	return nil
@@ -108,7 +126,7 @@ func (b Broker) Handler() http.Handler {
 			return
 		}
 		var user struct{ ID int64 }
-		if !readJSON(ctx, b.Client, "https://api.github.com/user", token.AccessToken, &user) || user.ID <= 0 || b.Invites[user.ID].Origin == "" {
+		if readJSON(ctx, b.Client, "https://api.github.com/user", token.AccessToken, &user) != 200 || user.ID <= 0 || b.Invites[user.ID].Origin == "" {
 			deny(w)
 			return
 		}
@@ -131,12 +149,20 @@ func (b Broker) Handler() http.Handler {
 			render(w, view{Step: "login"})
 			return
 		}
-		owners, err := b.owners(r.Context(), s)
+		owners, err := b.owners(r.Context(), s, 0)
 		if err != nil {
 			render(w, view{Step: "unavailable", Status: 502})
 			return
 		}
-		render(w, view{Step: "choose", Owners: owners, Slug: b.Slug})
+		reserved := make(map[int64]bool)
+		for _, c := range owners {
+			reserved[c.Installation], err = c.reserved(r.Context(), b.Store)
+			if err != nil {
+				http.Error(w, "Cannot read reservations", 500)
+				return
+			}
+		}
+		render(w, view{Step: "choose", Owners: owners, Reserved: reserved, Slug: b.Slug})
 	})
 	mux.HandleFunc("POST /reserve", func(w http.ResponseWriter, r *http.Request) {
 		key := cookieValue(r, cookie)
@@ -146,7 +172,7 @@ func (b Broker) Handler() http.Handler {
 			deny(w)
 			return
 		}
-		owners, err := b.owners(r.Context(), s)
+		owners, err := b.owners(r.Context(), s, id)
 		if err != nil {
 			render(w, view{Step: "unavailable", Status: 502})
 			return
@@ -177,7 +203,8 @@ func (b Broker) Handler() http.Handler {
 		if first {
 			pool = &tickets
 		}
-		t, ok := pool.get(r.PostFormValue("ticket"), true)
+		key := r.PostFormValue("ticket")
+		t, ok := pool.get(key, false)
 		if !ok {
 			deny(w)
 			return
@@ -188,25 +215,34 @@ func (b Broker) Handler() http.Handler {
 			deny(w)
 			return
 		}
-		if first {
-			next := confirmations.put(t)
-			if next == "" {
-				http.Error(w, "Try again later", 429)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(grant{t.Claim, next})
+		owners, err := b.owners(r.Context(), s, t.Claim.Installation)
+		if err != nil {
+			http.Error(w, "GitHub unavailable", 502)
 			return
 		}
-		owners, err := b.owners(r.Context(), s)
-		if err == nil {
-			for _, c := range owners {
-				if c == t.Claim {
-					w.Header().Set("Content-Type", "application/json")
-					_ = json.NewEncoder(w).Encode(grant{c, ""})
+		if _, ok := pool.get(key, true); !ok {
+			deny(w)
+			return
+		}
+		if _, ok := sessions.get(t.Session, false); !ok {
+			deny(w)
+			return
+		}
+		for _, c := range owners {
+			if !c.matches(t.Claim) {
+				continue
+			}
+			var next string
+			if first {
+				next = confirmations.put(t)
+				if next == "" {
+					http.Error(w, "Try again later", 429)
 					return
 				}
 			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(grant{c, next})
+			return
 		}
 		deny(w)
 	})
@@ -215,7 +251,7 @@ func (b Broker) Handler() http.Handler {
 
 var loginPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$`)
 
-func (b Broker) owners(ctx context.Context, s session) ([]claim, error) {
+func (b Broker) owners(ctx context.Context, s session, installation int64) ([]claim, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var result []claim
@@ -232,10 +268,13 @@ func (b Broker) owners(ctx context.Context, s session) ([]claim, error) {
 			}
 		}
 		path := fmt.Sprintf("https://api.github.com/user/installations?per_page=100&page=%d", page)
-		if !readJSON(ctx, b.Client, path, s.token, &list) {
+		if readJSON(ctx, b.Client, path, s.token, &list) != 200 {
 			return nil, errors.New("cannot list installations")
 		}
 		for _, i := range list.Installations {
+			if installation != 0 && installation != i.ID {
+				continue
+			}
 			a := i.Account
 			if i.AppID != b.AppID || i.ID <= 0 || i.Suspended != nil || a.ID <= 0 || !loginPattern.MatchString(a.Login) {
 				continue
@@ -250,7 +289,11 @@ func (b Broker) owners(ctx context.Context, s session) ([]claim, error) {
 					Role, State  string
 					Organization struct{ ID int64 }
 				}
-				if !readJSON(ctx, b.Client, "https://api.github.com/user/memberships/orgs/"+a.Login, s.token, &m) || m.Role != "admin" || m.State != "active" || m.Organization.ID != a.ID {
+				status := readJSON(ctx, b.Client, "https://api.github.com/user/memberships/orgs/"+a.Login, s.token, &m)
+				if status != 200 && status != 404 {
+					return nil, errors.New("cannot check membership")
+				}
+				if status == 404 || m.Role != "admin" || m.State != "active" || m.Organization.ID != a.ID {
 					continue
 				}
 			default:

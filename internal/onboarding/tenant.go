@@ -52,11 +52,30 @@ func (a Tenant) Handler() http.Handler {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("Authorization", "Bearer "+a.RuntimeKey)
 		var g grant
-		if !responseJSON(a.Client, req, &g) || g.Claim.Destination != a.Origin || g.Claim.User != a.UserID || start != (g.Next != "") {
+		status := responseJSON(a.Client, req, &g)
+		if status == 502 {
+			if start {
+				render(w, view{Step: "unavailable", Status: 502, Destination: a.Registry})
+			} else {
+				render(w, view{Step: "connect", Status: 502, Ticket: ticket})
+			}
+			return
+		}
+		if status != 200 || g.Claim.Destination != a.Origin || g.Claim.User != a.UserID || start != (g.Next != "") {
 			deny(w)
 			return
 		}
+		pending := view{Step: "pending", Owner: g.Claim.Login, Actor: a.ActorID, Destination: a.Registry}
 		if start {
+			saved, err := a.Store.LoadToken(r.Context(), credentialKey)
+			if err != nil {
+				http.Error(w, "Cannot read connection", 500)
+				return
+			}
+			if saved != nil {
+				render(w, pending)
+				return
+			}
 			render(w, view{Step: "connect", Ticket: g.Next})
 			return
 		}
@@ -67,15 +86,14 @@ func (a Tenant) Handler() http.Handler {
 				Scopes   []string
 			}
 		}
-		if !strings.HasPrefix(token, "amp_pat_") || !readJSON(r.Context(), a.Client, "https://ampcode.com/api/v2/actor", token, &identity) || identity.Actor.Type != "user" || identity.Actor.ID != a.ActorID || !reviewScopes(identity.Actor.Scopes) {
+		if !strings.HasPrefix(token, "amp_pat_") || readJSON(r.Context(), a.Client, "https://ampcode.com/api/v2/actor", token, &identity) != 200 || identity.Actor.Type != "user" || identity.Actor.ID != a.ActorID || !reviewScopes(identity.Actor.Scopes) {
 			render(w, view{Step: "invalid", Status: 403, Destination: a.Registry})
 			return
 		}
 		// Pending credentials have no path into the review worker's configuration.
 		data, err := json.Marshal(struct {
-			Claim        claim
 			Actor, Token string
-		}{g.Claim, a.ActorID, token})
+		}{a.ActorID, token})
 		if err != nil {
 			http.Error(w, "Cannot prepare connection", 500)
 			return
@@ -89,7 +107,7 @@ func (a Tenant) Handler() http.Handler {
 			render(w, view{Step: "conflict", Status: 409})
 			return
 		}
-		render(w, view{Step: "pending", Owner: g.Claim.Login, Actor: a.ActorID})
+		render(w, pending)
 	})
 	return protect(mux, a.Origin)
 }

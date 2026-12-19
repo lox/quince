@@ -114,23 +114,14 @@ func (s *Store) LoadToken(ctx context.Context, id string) ([]byte, error) {
 	return s.open("token:"+id, b)
 }
 
-// Reserve stores one immutable record under all its unique keys or none of them.
-func (s *Store) Reserve(ctx context.Context, b []byte, ids ...string) (bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+// Reserve inserts an immutable record only if its key is unclaimed.
+func (s *Store) Reserve(ctx context.Context, b []byte, id string) (bool, error) {
+	result, err := s.db.ExecContext(ctx, "INSERT INTO tokens VALUES (?,?) ON CONFLICT(id) DO NOTHING", id, s.seal("token:"+id, b))
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback()
-	for _, id := range ids {
-		result, err := tx.ExecContext(ctx, "INSERT INTO tokens VALUES (?,?) ON CONFLICT(id) DO NOTHING", id, s.seal("token:"+id, b))
-		if err != nil {
-			return false, err
-		}
-		if n, err := result.RowsAffected(); err != nil || n == 0 {
-			return false, err
-		}
-	}
-	return true, tx.Commit()
+	n, err := result.RowsAffected()
+	return n == 1, err
 }
 
 // SaveToken stores b under id. See keys.go.

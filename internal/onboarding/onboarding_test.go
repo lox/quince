@@ -67,6 +67,9 @@ func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f
 
 func TestStagingOnboarding(t *testing.T) {
 	role, actor := "admin", "user_bot"
+	user, ampCalls := 12, 0
+	var outage bool
+	secondRole := "admin"
 	const required = `["amp.api:threads:write","amp.api:threads.meta:read","amp.api:threads.contents:read"]`
 	scopes := required
 	var broker http.Handler
@@ -80,19 +83,27 @@ func TestStagingOnboarding(t *testing.T) {
 			}
 			fmt.Fprint(w, `{"access_token":"github-fixture","token_type":"bearer"}`)
 		case "api.github.com/user":
-			fmt.Fprint(w, `{"id":12}`)
+			fmt.Fprintf(w, `{"id":%d}`, user)
 		case "api.github.com/user/installations":
 			fmt.Fprint(w, `{"installations":[
 				{"id":55,"app_id":42,"account":{"type":"Organization","id":7,"login":"orchard"}},
+				{"id":60,"app_id":42,"account":{"type":"Organization","id":8,"login":"grove"}},
 				{"id":56,"app_id":42,"account":{"type":"User","id":34,"login":"hidden"}},
 				{"id":57,"app_id":42,"account":{"type":"User","id":12,"login":"paused"},"suspended_at":"today"},
 				{"id":58,"app_id":41,"account":{"type":"User","id":12,"login":"foreign"}}
 			]}`)
 		case "api.github.com/user/memberships/orgs/orchard":
+			if outage {
+				w.WriteHeader(429)
+				break
+			}
 			fmt.Fprintf(w, `{"role":%q,"state":"active","organization":{"id":7}}`, role)
+		case "api.github.com/user/memberships/orgs/grove":
+			fmt.Fprintf(w, `{"role":%q,"state":"active","organization":{"id":8}}`, secondRole)
 		case "join.example.org/redeem":
 			broker.ServeHTTP(w, r)
 		case "ampcode.com/api/v2/actor":
+			ampCalls++
 			if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer amp_pat_fixture" {
 				t.Error("unexpected Amp call")
 			}
@@ -208,7 +219,14 @@ func TestStagingOnboarding(t *testing.T) {
 	if request(other.Handler(), tenant+"/connect", form, nil).Code != 403 {
 		t.Fatal("cross-tenant handoff")
 	}
+	concurrent := connect()
 	form = connect()
+	outage = true
+	retry := request(h, tenant+"/connect", form, nil)
+	if retry.Code != 502 || ticket(retry) != form.Get("ticket") || strings.Contains(retry.Body.String(), "amp_pat_") {
+		t.Fatal("lost confirmation during outage")
+	}
+	outage = false
 	w := request(h, tenant+"/connect", form, nil)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "Pending verification") || strings.Contains(w.Body.String(), "amp_pat_") {
 		t.Fatalf("connect %d: %s", w.Code, w.Body.String())
@@ -216,8 +234,38 @@ func TestStagingOnboarding(t *testing.T) {
 	if request(h, tenant+"/connect", form, nil).Code != 403 {
 		t.Fatal("ticket reused")
 	}
-	if request(h, tenant+"/connect", connect(), nil).Code != 409 {
+	if request(h, tenant+"/connect", concurrent, nil).Code != 409 {
 		t.Fatal("replaced pending credential")
+	}
+	calls := ampCalls
+	second := url.Values{"installation": {"60"}}
+	secondRole = "member"
+	if request(broker, registry+"/reserve", second, cookie).Code != 403 {
+		t.Fatal("first organisation granted access to second")
+	}
+	secondRole = "admin"
+	for _, target := range []url.Values{second, claimForm} {
+		w := request(broker, registry+"/reserve", target, cookie)
+		if w.Code != 200 {
+			t.Fatalf("reserve %v: %d", target, w.Code)
+		}
+		start := url.Values{"ticket": {ticket(w)}}
+		result := from(h, tenant+"/connect", start, nil, registry)
+		if result.Code != 200 || !strings.Contains(result.Body.String(), "Pending verification") || strings.Contains(result.Body.String(), `id="token"`) || ampCalls != calls {
+			t.Fatal("expected existing tenant credential")
+		}
+	}
+	user = 34
+	page = request(broker, registry+"/", nil, cookie).Body.String()
+	if !strings.Contains(page, "orchard reserved") || !strings.Contains(page, "grove reserved") {
+		t.Fatal("missing installation status")
+	}
+	b.Invites[34] = Invite{"https://two.example.org", "second"}
+	coOwner := login(303)
+	for _, target := range []url.Values{claimForm, second} {
+		if request(broker, registry+"/reserve", target, coOwner).Code != 409 {
+			t.Fatal("another tenant claimed an installation")
+		}
 	}
 	b.Invites[12] = Invite{"https://other.example.org", "different"}
 	if request(broker, registry+"/reserve", claimForm, cookie).Code != 409 {
@@ -231,18 +279,18 @@ func TestStagingOnboarding(t *testing.T) {
 	}
 }
 
-func TestReservationRollback(t *testing.T) {
+func TestReservationIdentity(t *testing.T) {
 	db := database(t)
 	first := claim{App: 1, Installation: 10, Account: 20, User: 30}
 	if err := reserve(t.Context(), db, first); err != nil {
 		t.Fatal(err)
 	}
-	second := claim{App: 1, Installation: 11, Account: 21, User: 30}
-	if reserve(t.Context(), db, second) == nil {
-		t.Fatal("reserved twice")
+	first.Login = "renamed"
+	if err := reserve(t.Context(), db, first); err != nil {
+		t.Fatal("rename", err)
 	}
-	second.User = 31
-	if err := reserve(t.Context(), db, second); err != nil {
-		t.Fatal("partial reservation", err)
+	first.Account++
+	if reserve(t.Context(), db, first) == nil {
+		t.Fatal("account changed")
 	}
 }
