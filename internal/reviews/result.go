@@ -188,26 +188,41 @@ func changedLines(changed map[string]map[int]bool) int {
 	return n
 }
 
-// Merge adds the second reviewer's findings that do not overlap any first
-// finding's lines in the same file, most severe first, up to the 20-finding
-// limit every stored result must keep. It returns the number added.
+// Merge keeps the 20 most severe finalized findings, preferring the first
+// reviewer on ties and overlaps. It counts only published second findings.
 func Merge(first, second Result) (Result, int) {
-	out := Result{Summary: first.Summary, Findings: slices.Clone(first.Findings)}
-	extra := slices.Clone(second.Findings)
-	slices.SortStableFunc(extra, func(a, b Finding) int { return severityRank(b.Severity) - severityRank(a.Severity) })
+	type candidate struct {
+		Finding
+		fromSecond bool
+	}
+	candidates := make([]candidate, 0, len(first.Findings)+len(second.Findings))
+	for _, f := range first.Findings {
+		candidates = append(candidates, candidate{Finding: f})
+	}
 	end := func(f Finding) int { return max(f.EndLine, f.StartLine) }
-	added := 0
-	for _, f := range extra {
-		if len(out.Findings) >= 20 {
-			break
-		}
+	for _, f := range second.Findings {
 		if slices.ContainsFunc(first.Findings, func(o Finding) bool {
 			return o.Path == f.Path && o.StartLine <= end(f) && f.StartLine <= end(o)
 		}) {
 			continue
 		}
-		out.Findings = append(out.Findings, f)
-		added++
+		candidates = append(candidates, candidate{Finding: f, fromSecond: true})
+	}
+	slices.SortStableFunc(candidates, func(a, b candidate) int {
+		return severityRank(b.Severity) - severityRank(a.Severity)
+	})
+	selected := candidates[:min(20, len(candidates))]
+	out := Result{Summary: first.Summary, Findings: make([]Finding, 0, len(selected))}
+	added := 0
+	for _, c := range selected {
+		out.Findings = append(out.Findings, c.Finding)
+		if c.fromSecond {
+			added++
+		}
+	}
+	// As in Finalize, the first summary may repeat a discarded finding.
+	if len(selected)-added < len(first.Findings) {
+		out.Summary = fmt.Sprintf("_%d finding(s) omitted to keep the 20 most severe findings._", len(candidates)-len(selected))
 	}
 	if note := fmt.Sprintf("\n\n_A second reviewer, run because this review found two or more high or critical issues, added %d finding(s)._", added); added > 0 && len(out.Summary)+len(note) <= 60000 {
 		out.Summary += note

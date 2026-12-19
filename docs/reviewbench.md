@@ -25,9 +25,11 @@ mode, `medium`, in the stream, so the stream's label is not checked). Each findi
 The `mode` configuration label picks the reviewer. `reviewbot-v1` (the default)
 is the first reviewer alone. `reviewbot-v2` is what production runs: when the
 first review finds two or more high or critical issues on changed lines, the
-`reviewbot-v1-escalate` mode reviews the PR again, and its findings that don't
-overlap the first review's lines are added. It starts and stops as production's
-would, with the container's limit standing in for the job timeout. If the second
+`reviewbot-v1-escalate` mode reviews the PR again. The adapter uses the same
+[merge rules as production](reviews.md#escalation): it removes second-review
+findings that overlap the first review, then keeps the 20 most severe findings
+across both reviews, favoring the first on ties. The container's time limit
+stands in for the production job timeout. If the second
 reviewer fails or stalls, the first review is kept. Unlike production, the second
 reviewer never starts early on large diffs, so v2 runs take longer.
 Set `RB_AMP_LOG_FILE` to keep
