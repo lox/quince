@@ -52,6 +52,32 @@ explicit transient failures after 5 then 20 seconds. If a completed answer fails
 validation and a call remains, it asks once for corrected JSON without another
 review. It never retries a truncated stream or accepts a different thread.
 
+## Capture anchored candidates
+
+For a separate judging pass, run the locally built image with capture enabled
+from a ReviewBench checkout (spends Amp credits). For example:
+
+```sh
+scripts/try-agent.sh amp-review-bench --set full --pr 9 -e AMP_API_KEY \
+  -e RB_CONFIG_MODE=reviewbot-v2 -e RB_CAPTURE_CANDIDATES=1
+key=DisciplinedSoftware_Codebase-Conversion_1-4b46d68c
+mkdir -p candidates
+cp "${TRY_AGENT_WORK:-$PWD/.try-agent}/out/$key/candidates.json" "candidates/$key.json"
+```
+
+Copy the file before rerunning that key: `try-agent.sh` clears its work output
+and copies only `/work/out/findings.json` to `./findings/<key>.json`.
+The optional `/work/out/candidates.json` uses the same `pr`, `agent` and
+`findings` format, with `producer` set to the reviewer mode. It lists all
+anchored `reviewbot-v1` findings followed by any `reviewbot-v1-escalate`
+findings, each in reviewer order. A skipped or failed reviewer contributes none.
+
+Count a second finding as an overlap if its inclusive line range intersects
+any first finding in the same file, even one missing from the published set.
+Then compare the remaining findings with the published file by location and
+message, counting duplicates and ignoring `producer`. Unmatched candidates
+lost to the publication cap.
+
 ## Review presets
 
 Use [ReviewBench 4055596](https://github.com/review-bench/ReviewBench/tree/4055596a2bfa9e933a086e5311116f8b1c2b118a).

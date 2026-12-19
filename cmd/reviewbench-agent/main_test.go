@@ -116,6 +116,7 @@ func TestSecondReviewer(t *testing.T) {
 			t.Setenv("CALLS", filepath.Join(dir, "calls"))
 			t.Setenv("AMP_API_KEY", "fixture")
 			t.Setenv("RB_CONFIG_MODE", tc.mode)
+			t.Setenv("RB_CAPTURE_CANDIDATES", "")
 			script := `#!/bin/sh
 set -eu
 first=T-00000000-0000-0000-0000-000000000001
@@ -147,7 +148,7 @@ case "$SCENARIO" in full*)
     OVERLAPS=$(echo "$OVERLAPS" | sed s/high/critical/g)
     line=3
   fi
-  answer="{\"summary\":\"full\",\"findings\":[${OVERLAPS}$(echo "$h" | sed s/high/critical/)${line}}]}";;
+  answer="{\"summary\":\"full\",\"findings\":[${OVERLAPS}${h}4},$(echo "$h" | sed s/high/critical/)${line}}]}";;
 esac
 printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$id"
 printf '{"type":"result","session_id":"%s","result":"%s"}\n' "$id" "$(printf %s "$answer" | sed 's/"/\\"/g')"
@@ -160,7 +161,7 @@ printf '{"type":"result","session_id":"%s","result":"%s"}\n' "$id" "$(printf %s 
 			t.Setenv("RB_PR_NUMBER", "1")
 			t.Setenv("RB_BASE", "base")
 			t.Setenv("RB_HEAD", "head")
-			t.Setenv("RB_OUT", filepath.Join(dir, "out"))
+			t.Setenv("RB_OUT", filepath.Join(dir, "findings.json"))
 			t.Setenv("RB_DIFF", filepath.Join(dir, "diff"))
 			diff := "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -0,0 +1,3 @@\n+one\n+two\n+three\n"
 			if err := os.WriteFile(os.Getenv("RB_DIFF"), []byte(diff), 0600); err != nil {
@@ -186,6 +187,51 @@ printf '{"type":"result","session_id":"%s","result":"%s"}\n' "$id" "$(printf %s 
 			if strings.Count(string(calls), "\n") != tc.calls || strings.Join(files, ",") != strings.Join(tc.files, ",") {
 				t.Fatalf("calls: %s findings: %v", calls, files)
 			}
+			path := filepath.Join(dir, "candidates.json")
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("unexpected default capture: %v", err)
+			}
+			if !strings.HasPrefix(tc.scenario, "full") {
+				return
+			}
+			t.Setenv("RB_CAPTURE_CANDIDATES", "1")
+			if err := os.Remove(os.Getenv("RB_OUT")); err != nil {
+				t.Fatal(err)
+			}
+			if err := run(); err != nil {
+				t.Fatal(err)
+			}
+			if published, err := os.ReadFile(os.Getenv("RB_OUT")); err != nil || string(published) != string(out) {
+				t.Fatalf("published output changed: %v", err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var capture struct{ Findings []finding }
+			if err := json.Unmarshal(data, &capture); err != nil {
+				t.Fatal(err)
+			}
+			want := 22
+			if tc.mode == "reviewbot-v2" && tc.scenario == "full" {
+				want = 44
+			}
+			if len(capture.Findings) != want {
+				t.Fatalf("got %d candidates, want %d", len(capture.Findings), want)
+			}
+			for i, f := range capture.Findings {
+				mode, line := reviews.ReviewMode, 1
+				if i >= 22 {
+					mode = reviews.EscalationMode
+				}
+				if i%22 == 21 {
+					line = 2 + i/22
+				}
+				if f.Producer != mode || f.StartLine != line || f.EndLine != line {
+					t.Fatalf("candidate %d: %+v", i, f)
+				}
+			}
+			t.Logf("%d anchored candidates, %d byte-identical published findings", want, len(got.Findings))
 		})
 	}
 }
