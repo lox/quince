@@ -34,5 +34,5 @@ for index, key in cases.items():
         subprocess.run([
             args.source / "scripts/try-agent.sh", args.run,
             "--set", "test" if dev else "full", "--pr", str(index),
-            "-e", "AMP_API_KEY", "-e", "RB_CONFIG_MODE=reviewbot-v2",
+            "-e", "AMP_API_KEY", "-e", "RB_CONFIG_MODE=quince-pair",
         ], check=True)

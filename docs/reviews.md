@@ -94,8 +94,8 @@ credentials are retained even when no installation currently selects them.
    project). Replace the legacy all-purpose plugin with this production-only
    version: it removes the evaluation judge and message-triggered shell setup hook.
    Keep evaluation tooling separate from production execution accounts. It registers
-   `reviewbot-v1` with main model `openai/gpt-6.2-sol`, medium reasoning and the same
-   Oracle model at high reasoning, and `reviewbot-v1-escalate` with
+   `quince` with main model `openai/gpt-6.2-sol`, medium reasoning and the same
+   Oracle model at high reasoning, and `quince-escalate` with
    `deepseek/deepseek-v4.1-flash` at high reasoning (see
    [Escalation](#escalation)). Plugin provisioning is a separate operator step;
    this feature never changes global plugins, so deploying a model change here does
@@ -126,7 +126,7 @@ review keeps its original order unless more than 20 findings qualify, in which
 case Quince keeps the most severe and preserves the order of ties.
 
 When the first review has two or more high or critical findings on changed lines,
-the service runs a second, independent review in `reviewbot-v1-escalate` with the
+the service runs a second, independent review in `quince-escalate` with the
 same prompt, within the same job timeout. It discards second-review findings
 that overlap any anchored first-review finding in the same file, even one
 outside the first review's top 20. It publishes the 20 most
@@ -166,7 +166,7 @@ a review service runtime. For non-container deployment install the version pinne
 in `Dockerfile` on the service PATH. The Go executor uses the official CLI's
 `--execute --stream-json --orb-execute` protocol, as the old Amp SDK did. Each call
 has an isolated temporary HOME and a minimal environment. It rejects a stream
-whose mode is not the one requested (`reviewbot-v1` or `reviewbot-v1-escalate`); this verifies the mode key, **not cryptographic
+whose mode is not the one requested (`quince` or `quince-escalate`); this verifies the mode key, **not cryptographic
 attestation of its model definition**. Keep the execution account's plugin under
 operator control.
 
@@ -209,7 +209,7 @@ exact values; a dash means no reported usage, not zero. Refresh to update.
   non-draft PRs. `closed` and `converted_to_draft` are accepted; the live GitHub
   state check cancels closed/draft work, so delayed events cannot cancel a reopened
   PR. Other actions do not launch reviews. Delivery IDs deduplicate; an active or unknown head cannot
-  be enqueued again. GitHub's **Re-run** on the Amp Review check and **Re-run all
+  be enqueued again. GitHub's **Re-run** on the Quince check and **Re-run all
   checks** (a `check_suite` rerequest) both rerun the head's latest review; the
   suite's own checks name its PRs, so fork PRs rerun too.
   Explicit reruns use stored base/head SHAs and PR text, while

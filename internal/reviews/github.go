@@ -281,7 +281,7 @@ func (g *githubSession) current(ctx context.Context, j Job) (bool, error) {
 
 func (g *githubSession) createCheck(ctx context.Context, j Job) (int64, error) {
 	var check struct{ ID int64 }
-	err := g.request(ctx, "POST", "/check-runs", map[string]any{"name": "Amp Review", "head_sha": j.HeadSHA, "status": "in_progress", "external_id": j.ID, "started_at": time.Now().UTC().Format(time.RFC3339)}, &check)
+	err := g.request(ctx, "POST", "/check-runs", map[string]any{"name": "Quince", "head_sha": j.HeadSHA, "status": "in_progress", "external_id": j.ID, "started_at": time.Now().UTC().Format(time.RFC3339)}, &check)
 	if err == nil && check.ID <= 0 {
 		err = errors.New("GitHub returned no check ID")
 	}

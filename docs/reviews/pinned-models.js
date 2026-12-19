@@ -1,8 +1,8 @@
-// @amp-agent-mode {"key":"reviewbot-v1","label":"reviewbot-v1"}
-// @amp-agent-mode {"key":"reviewbot-v1-escalate","label":"reviewbot-v1-escalate"}
+// @amp-agent-mode {"key":"quince","label":"quince"}
+// @amp-agent-mode {"key":"quince-escalate","label":"quince-escalate"}
 
 export const description =
-  "Pins the production reviewbot-v1 agent and Oracle models, and the second reviewer used for escalation. Install in the Amp account that runs gateway reviews."
+  "Pins the models for both Quince reviewers and their Oracles. Install in the Amp account that runs Quince reviews."
 
 const model = "openai/gpt-6.2-sol"
 // A different model family finds issues the first reviewer misses; it supports high effort, not medium.
@@ -14,11 +14,11 @@ export default function (amp) {
     model,
     reasoningEffort: "medium",
     oracle: { model, reasoningEffort: "high" },
-    display: { label: "reviewbot-v1" },
+    display: { label: "quince" },
   })
   amp.registerAgentMode({
-    key: "reviewbot-v1",
-    description: "Production code review with a fixed main model. Use for amp-reviewbot reviews.",
+    key: "quince",
+    description: "Primary reviewer for Quince pull request checks.",
     agent: reviewer.definition,
   })
   const second = amp.createAgent({
@@ -26,11 +26,11 @@ export default function (amp) {
     model: escalationModel,
     reasoningEffort: "high",
     oracle: { model: escalationModel, reasoningEffort: "high" },
-    display: { label: "reviewbot-v1-escalate" },
+    display: { label: "quince-escalate" },
   })
   amp.registerAgentMode({
-    key: "reviewbot-v1-escalate",
-    description: "Second code reviewer the gateway runs when reviewbot-v1 finds two or more high-severity issues.",
+    key: "quince-escalate",
+    description: "Independent second reviewer for Quince escalations.",
     agent: second.definition,
   })
 }

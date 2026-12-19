@@ -1,5 +1,5 @@
-// Command reviewbench-agent runs the production Amp review (reviewbot-v1 mode,
-// optionally with the production second reviewer as reviewbot-v2, embedded
+// Command reviewbench-agent runs the production Amp review (quince mode,
+// optionally with the production second reviewer as quince-pair, embedded
 // methodology, result validation and changed-line anchoring) on one
 // ReviewBench pull request, per its agent contract:
 // https://github.com/review-bench/ReviewBench/blob/main/AGENT_CONTRACT.md
@@ -52,10 +52,10 @@ func run() (err error) {
 	agent := cmp(env("RB_AGENT"), "amp-review")
 	repo := cmp(env("RB_REPO"), "/work/repo")
 	failOn := cmp(env("RB_CONFIG_FAIL_ON"), "high")
-	// reviewbot-v1 is the first reviewer alone; reviewbot-v2 adds the
+	// quince is the first reviewer alone; quince-pair adds the
 	// production second reviewer.
-	variant := cmp(env("RB_CONFIG_MODE"), "reviewbot-v1")
-	if variant != "reviewbot-v1" && variant != "reviewbot-v2" {
+	variant := cmp(env("RB_CONFIG_MODE"), "quince")
+	if variant != "quince" && variant != "quince-pair" {
 		return fmt.Errorf("unknown mode %q", variant)
 	}
 
@@ -145,11 +145,11 @@ func run() (err error) {
 		return err
 	}
 	result := first.Single()
-	// reviewbot-v2 is production's pair: the second reviewer runs only when
+	// quince-pair is production's pair: the second reviewer runs only when
 	// the first finds two or more high issues and production would still
 	// have time to run it, it stops when production's would, and a failed
 	// second review leaves the first unchanged.
-	if variant == "reviewbot-v2" && reviews.Escalate(first) {
+	if variant == "quince-pair" && reviews.Escalate(first) {
 		// Time it against the job, as production does; ctx still stops the
 		// second reviewer in time to write output.
 		deadline, ok := reviews.EscalationDeadline(job)

@@ -667,7 +667,7 @@ func TestSignedLifecycleAndReruns(t *testing.T) {
 	f.mu.Lock()
 	check := f.checks[j.CheckID]
 	f.mu.Unlock()
-	if check["conclusion"] != "failure" || check["details_url"] != "https://ampcode.com/threads/"+testThread {
+	if check["name"] != "Quince" || check["conclusion"] != "failure" || check["details_url"] != "https://ampcode.com/threads/"+testThread {
 		t.Fatalf("check: %+v", check)
 	}
 	if j.Started < j.Created || j.Threads[0].Stream == nil || *j.Threads[0].Stream != (StreamUsage{InputTokens: 100, OutputTokens: 7, Turns: 2}) {
