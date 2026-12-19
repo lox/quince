@@ -21,10 +21,10 @@ Before merging, check for active reviews. A restart can interrupt a running revi
 
 Existing checks keep their names. Reconciliation skips reviewed commits. For each open, non-draft PR, inspect the current head SHA. If the same App already posted the required check, leave it alone. Never replay deliveries or rerun queued, running or unresolved reviews.
 
-If the latest review for that SHA has finished and the required check is missing, choose **one** action. Either starts a full review and can spend Amp credits.
+If the latest review for that SHA has finished and the required check is missing, fix any underlying failure first. Choose **one** action. Either starts a full review and can spend Amp credits.
 
 - If the review has a GitHub check under the old name, use **Re-run** on that check.
-- If GitHub rejected check creation, fix the rejection first. The integration owner can then select **Re-run frozen review** on that exact SHA in the [dashboard](https://quince.sh/dashboard).
+- If the review has no GitHub check, have the integration owner select **Re-run frozen review** on that exact SHA in the [dashboard](https://quince.sh/dashboard).
 
 Verify the replacement check on the current head before resuming merges.
 
