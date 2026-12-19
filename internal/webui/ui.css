@@ -570,6 +570,36 @@
   min-height: 44px;
   margin-bottom: 16px;
 }
+.amp-steps {
+  margin: 0 0 24px;
+  padding-left: 22px;
+  list-style: decimal;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.amp-steps > li {
+  padding-left: 6px;
+  margin-bottom: 12px;
+}
+.amp-steps > li::marker {
+  color: var(--green-700);
+  font-weight: 700;
+}
+.amp-steps ul {
+  margin-top: 8px;
+  padding: 10px 14px;
+  background: var(--inset);
+  border-radius: 6px;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+#token-help {
+  margin: -8px 0 18px;
+  font-size: 13px;
+  color: var(--muted);
+}
 .github-accounts {
   padding: 0;
   margin: 0 0 16px;

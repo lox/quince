@@ -123,7 +123,9 @@ func (a Tenant) Handler() http.Handler {
 	return protect(mux, a.Origin)
 }
 
+var requiredScopes = []string{"amp.api:threads.contents:read", "amp.api:threads.meta:read", "amp.api:threads:write"}
+
 func reviewScopes(scopes []string) bool {
 	slices.Sort(scopes)
-	return slices.Equal(scopes, []string{"amp.api:threads.contents:read", "amp.api:threads.meta:read", "amp.api:threads:write"})
+	return slices.Equal(scopes, requiredScopes)
 }

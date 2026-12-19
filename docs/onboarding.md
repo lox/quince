@@ -4,6 +4,8 @@
 
 Build with `mise exec -- go build -o bin/quince-onboard ./cmd/quince-onboard`. Run one broker and a separate VM per invited user. Give each process a fresh private volume, a distinct `PUBLIC_URL` (canonical HTTPS hostname without port or trailing slash) and its own `ONBOARDING_STORAGE_KEY` (32 random bytes in standard base64). Never mount a review database. Use a trusted HTTPS proxy preserving Host and Origin, restrict ingress to testers, rate limit requests and disable logging of query strings, headers and request bodies. Allow `/redeem` only from tenant servers. Keep secret values in the deployment secret store.
 
+Pause onboarding before upgrading or rolling back. Deploy the broker and every tenant together because the handoff format changed. Resume with fresh sign-ins.
+
 ## Broker
 
 Register a separate GitHub App with **Members: read**, callback `https://join.example.org/callback` on the broker host, no webhooks and no automatic OAuth on install. Select **Any account** so other organisations can install it. The broker still requires an invitation and checks ownership separately for each installation.
@@ -20,7 +22,7 @@ Set `ONBOARDING_BROKER` to the broker origin, `GITHUB_USER_ID` and `ONBOARDING_R
 
 1. Sign in as the invited GitHub user. If no eligible installation appears, choose **Install Quince on GitHub** and select the account and repositories. GitHub returns you to Quince. Use **Install on another organisation** to add more. Sessions expire after ten minutes or on broker restart.
 2. Check the list, then choose **Continue to Amp**. Quince rechecks ownership and links all displayed accounts together. Opening the page links nothing. Another owner cannot take over a linked installation.
-3. Confirm the destination before entering a token on the tenant host. Use a dedicated service account without unrelated projects, secrets or integrations. Grant exactly `amp.api:threads:write`, `amp.api:threads.meta:read` and `amp.api:threads.contents:read`. These scopes do not sandbox an agent. Never submit a personal or full-access key.
+3. As a workspace admin, open [Amp Service Accounts](https://ampcode.com/workspace/service-accounts). On the dedicated account, choose **⋮ → Create Access Token…**. Grant exactly `amp.api:threads:write`, `amp.api:threads.meta:read` and `amp.api:threads.contents:read`. These scopes do not sandbox an agent. Keep unrelated projects, secrets and integrations off this account. Confirm the tenant host before entering the token. Never submit a personal or full-access key.
 4. Expect **Pending verification**. GitHub ownership is checked again at submission. Amp's `GET /api/v2/actor` confirms the ID and scopes only. Independently verify the service account, workspace billing authority, project UUID and source repository with the workspace admin. No approval enables execution in this build.
 5. Choose **Manage GitHub accounts** to add organisations later. All installations for this tenant share the same pending Amp credential. Quince does not request another token or enable any repositories. Verify each project and source repository separately.
 
