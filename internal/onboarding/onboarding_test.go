@@ -238,6 +238,58 @@ func TestStagingOnboarding(t *testing.T) {
 		}
 		return url.Values{"ticket": {ticket(w)}}
 	}
+	t.Run("owner setup on the review host", func(t *testing.T) {
+		db := database(t)
+		if err := db.SaveToken(t.Context(), store.KeyReviewsConfig, []byte("live settings")); err != nil {
+			t.Fatal(err)
+		}
+		owner := b
+		owner.Store = db
+		setup := owner.OwnerHandler(12, "user_bot")
+		do := func(path string, form url.Values, c *http.Cookie) *httptest.ResponseRecorder {
+			return request(setup, registry+"/setup/"+path, form, c)
+		}
+		signIn := func() *http.Cookie {
+			start := do("login", nil, nil).Result()
+			u, err := start.Location()
+			if err != nil || u.Query().Get("redirect_uri") != registry+"/setup/callback" {
+				t.Fatal("wrong callback")
+			}
+			w := do("callback?code=accepted&state="+u.Query().Get("state"), nil, start.Cookies()[0])
+			if w.Header().Get("Location") != "/setup/" {
+				t.Fatal("wrong return path")
+			}
+			return w.Result().Cookies()[0]
+		}
+		c := signIn()
+		start := url.Values{"ticket": {ticket(do("", nil, c))}}
+		if ticket(do("", nil, c)) != start.Get("ticket") {
+			t.Fatal("refresh allocated another ticket")
+		}
+		if from(setup, registry+"/setup/connect", start, c, "https://other.example.org").Code != 403 {
+			t.Fatal("wrong origin accepted")
+		}
+		if do("redeem", start, c).Code != 404 || do("connect", start, signIn()).Code != 403 {
+			t.Fatal("unbound handoff")
+		}
+		prompt := do("connect", start, c)
+		if !strings.Contains(prompt.Body.String(), `action="/setup/token"`) {
+			t.Fatal("token form left setup")
+		}
+		form := url.Values{"ticket": {ticket(prompt)}, "token": {"amp_pat_fixture"}}
+		if w := do("token", form, c); !strings.Contains(w.Body.String(), "Pending verification") || do("token", form, c).Code != 403 {
+			t.Fatal("expected one successful confirmation")
+		}
+		setup = owner.OwnerHandler(12, "user_bot")
+		c = signIn()
+		start.Set("ticket", ticket(do("", nil, c)))
+		if !strings.Contains(do("connect", start, c).Body.String(), "Pending verification") || ampCalls != 1 {
+			t.Fatal("lost pending credential on restart")
+		}
+		if v, err := db.LoadToken(t.Context(), store.KeyReviewsConfig); err != nil || string(v) != "live settings" {
+			t.Fatal("changed review configuration")
+		}
+	})
 	before := begin()
 	if from(h, tenant+"/connect", before, nil, "https://unrelated.example.org").Code != 403 {
 		t.Fatal("accepted wrong origin")

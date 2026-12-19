@@ -1,4 +1,4 @@
-// Package onboarding implements the staging-only, no-execution connection flow.
+// Package onboarding verifies pending connections without starting reviews.
 package onboarding
 
 import (
@@ -27,6 +27,10 @@ type entry[T any] struct {
 func (c *cache[T]) put(value T) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.putLocked(value)
+}
+
+func (c *cache[T]) putLocked(value T) string {
 	if c.entries == nil {
 		c.entries = make(map[string]entry[T])
 	}
@@ -124,6 +128,7 @@ type view struct {
 	Owners                                 []claim
 	Unavailable                            bool
 	Partial                                bool
+	Local                                  bool
 }
 
 func (view) Scopes() []string { return requiredScopes }
@@ -141,18 +146,18 @@ func render(w http.ResponseWriter, v view) {
 
 var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
 <html lang="en" class="login"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect · Quince</title>` + webui.Head + `</head>
-<body><div class="login-shell"><header class="login-brand"><img src="/assets/quince-logo-dark.svg" alt="Quince" width="970" height="280"><p>Connect GitHub and Amp for pull request reviews.</p><span class="login-domain">Staging · Reviews disabled</span></header><main>
-{{if eq .Step "login"}}<h1>Connect GitHub</h1><p>Sign in with the GitHub account you received an invitation for. Setup won’t start reviews or spend Amp credits.</p><a class="button primary" href="/login">Continue with GitHub</a>
+<body><div class="login-shell"><header class="login-brand"><img src="/assets/quince-logo-dark.svg" alt="Quince" width="970" height="280"><p>Connect GitHub and Amp for pull request reviews.</p><span class="login-domain">Setup · No new reviews</span></header><main>
+{{if eq .Step "login"}}<h1>Connect GitHub</h1><p>Sign in with the GitHub account configured for Quince. Setup won’t start reviews or spend Amp credits.</p><a class="button primary" href="login">Continue with GitHub</a>
 {{else if eq .Step "choose"}}<h1>Connect GitHub</h1>
-{{if .Owners}}<p>Continue to link these accounts to one Amp service account. Reviews stay off throughout this pilot.</p>
+{{if .Owners}}<p>Continue to link these accounts to one Amp service account. This won’t change your review settings.</p>
 <ul class="github-accounts">{{range .Owners}}<li><strong>{{.Login}}</strong><span>✓ Installed on GitHub</span></li>{{end}}</ul>
 {{else}}<p>Choose your personal account or an organisation you own, then select the repositories Quince can access. GitHub will bring you back here.</p>{{end}}
-{{if .Partial}}<p role="alert">GitHub couldn’t verify every installation. <a href="/">Try again</a></p>{{end}}
+{{if .Partial}}<p role="alert">GitHub couldn’t verify every installation. <a href="./">Try again</a></p>{{end}}
 {{if .Unavailable}}<p>Some installations are already linked to another Quince account. Contact the pilot administrator for help.</p>{{end}}
 {{if .Owners}}<p><a href="https://github.com/apps/{{.Slug}}/installations/new">Install on another organisation</a></p>
 <form method="post" action="{{.Destination}}/connect"><input type="hidden" name="ticket" value="{{.Ticket}}"><button>Continue to Amp</button></form>
 {{else}}<a class="button primary" href="https://github.com/apps/{{.Slug}}/installations/new">Install Quince on GitHub</a>{{end}}
-<form method="post" action="/logout"><button>Sign out</button></form>
+<form method="post" action="logout"><button>Sign out of setup</button></form>
 {{else if eq .Step "connect"}}<h1>Connect Amp</h1>
 {{if eq .Status 502}}<p role="alert">GitHub couldn’t confirm ownership. We didn’t save your token. Enter it again to retry.</p>{{end}}
 <p>Only an Amp workspace admin can create this token. Setup won’t start reviews or spend credits.</p>
@@ -162,8 +167,8 @@ var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
 <li>Select only the three permissions below. They let Quince start and read review threads.
 <ul>{{range .Scopes}}<li><code>{{.}}</code></li>{{end}}</ul></li>
 </ol>
-<form method="post" action="/connect" autocomplete="off"><input type="hidden" name="ticket" value="{{.Ticket}}"><label for="token">Service account token</label><input type="password" name="token" id="token" required autocomplete="off" aria-describedby="token-help"><p id="token-help">Don’t use a personal token or a full-access key.</p><button>Check and save token</button></form>
-{{else if eq .Step "pending"}}<h1>Pending verification</h1><p>Your GitHub accounts are linked. Ask your workspace admin to confirm the Amp account ({{.Actor}}), billing workspace, project ID and source repository. Reviews stay off throughout this pilot.</p><a href="{{.Destination}}">Manage GitHub accounts</a>
+<form method="post" action="{{if .Local}}/setup/token{{else}}/connect{{end}}" autocomplete="off"><input type="hidden" name="ticket" value="{{.Ticket}}"><label for="token">Service account token</label><input type="password" name="token" id="token" required autocomplete="off" aria-describedby="token-help"><p id="token-help">Don’t use a personal token or a full-access key.</p><button>Check and save token</button></form>
+{{else if eq .Step "pending"}}<h1>Pending verification</h1><p>Your GitHub accounts are linked. Ask your workspace admin to confirm the Amp account ({{.Actor}}), billing workspace, project ID and source repository. This connection won’t run reviews.</p><a href="{{.Destination}}">Manage GitHub accounts</a>
 {{else if eq .Step "conflict"}}<h1>Connection changed</h1><p>Another setup finished first. Check your GitHub accounts before continuing.</p><a href="{{.Destination}}">Check GitHub accounts</a>
 {{else if eq .Step "invalid"}}<h1>Couldn’t verify Amp</h1><p>We didn’t save your token. Check that it belongs to the service account set up for Quince and has exactly the three permissions listed during setup.</p><a href="{{.Destination}}">Restart setup</a>
 {{else if eq .Step "unavailable"}}<h1>GitHub unavailable</h1><p>Couldn’t check your installations. Try again in a moment.</p><a href="{{.Destination}}/">Try again</a> · <a href="{{.Destination}}/login">Sign in again</a>
