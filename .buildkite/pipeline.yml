@@ -36,6 +36,9 @@ steps:
     key: ovh-publish
     depends_on: check
     if: build.source == "webhook" && build.branch == "main" && build.pull_request.id == null && build.merge_queue.base_branch == null && build.tag == null
+    env:
+      OVH_KEY_ARN: arn:aws:kms:ap-southeast-2:005820773040:key/9796b826-4be3-4547-bcf6-60a43d1f8fe2
+      OVH_TS_CLIENT_ID: ToeWfswVDk61CNTRL-kBdKxoU1wx11CNTRL
     command: bash .buildkite/ovh/publish
     concurrency: 1
     concurrency_group: quince-ovh

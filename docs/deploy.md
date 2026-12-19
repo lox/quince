@@ -2,7 +2,7 @@
 
 The `lox/quince` Buildkite pipeline checks code and builds branch images without publishing. Only a GitHub push to `main` can run `ovh-publish` after checks pass. The publisher skips superseded commits and uses short-lived Buildkite identities to sign with AWS KMS and publish to `candidate/quince` in private Zot. Buildkite has no cluster credentials.
 
-Set `OVH_KEY_ARN` and `OVH_TS_CLIENT_ID` from `mise run bootstrap:app quince` in `lox/ops` as pipeline environment variables. Keep both `.buildkite/ovh` scripts in sync with the reviewed `mise run app:plan quince` output. A successful publish means the registry has the signed image. After cutover, the OVH promotion worker verifies it and rolls out one replica. Check `kubectl lox release quince`, `/healthz`, `/health` and the Amp link on `/login`.
+The `ovh-publish` step pins the public `OVH_KEY_ARN` and `OVH_TS_CLIENT_ID` from `mise run bootstrap:app quince` in `lox/ops`. Keep both `.buildkite/ovh` scripts in sync with the reviewed `mise run app:plan quince` output. A successful publish means the registry has the signed image. After cutover, the OVH promotion worker verifies it and rolls out one replica. Check `kubectl lox release quince`, `/healthz`, `/health` and the Amp link on `/login`.
 
 Keep fork builds disabled. The check step shares mise tools, Go modules and compiled packages across repository branches, including `main`. Isolate untrusted builds from that volume before enabling forks.
 
