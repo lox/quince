@@ -24,7 +24,7 @@ type outcome struct {
 }
 
 // incomplete is the outcome of a step that ended without saying why.
-const incomplete = "Review could not complete. Inspect its gateway history before rerunning."
+const incomplete = "Review could not complete. Check the review history in Quince before rerunning."
 
 func failed(gh *githubSession, message string) outcome {
 	return outcome{status: store.ReviewFailed, message: message, gh: gh}
@@ -396,7 +396,7 @@ func (s *Service) finish(ctx context.Context, a App, j *Job, stop *atomic.Bool, 
 			// saved first review recoverable.
 			// A check whose creation failed definitely stays closed.
 			if shutdown && (j.Phase != "creating_check" || j.CheckID != 0) {
-				status, message = store.ReviewUnknown, "Interrupted by a gateway restart; recovery finishes the review once its threads stop."
+				status, message = store.ReviewUnknown, "Quince restarted during the review. Recovery finishes the review once its threads stop."
 			} else if keepFirst {
 				status, message = store.ReviewUnknown, "Interrupted during the second review; recovery publishes the first review once its threads stop."
 			}

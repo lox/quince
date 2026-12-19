@@ -21,10 +21,10 @@ func TestCLIStreamAndEnvironmentIsolation(t *testing.T) {
 		omitInit             bool
 		wantErr              bool
 	}{
-		{"valid", "reviewbot-v1", testThread, false, false},
+		{"valid", "quince", testThread, false, false},
 		{"mode-fallback", "medium", testThread, false, true},
-		{"wrong-result-thread", "reviewbot-v1", "T-00000000-0000-0000-0000-000000000456", false, true},
-		{"no-init", "reviewbot-v1", testThread, true, true},
+		{"wrong-result-thread", "quince", "T-00000000-0000-0000-0000-000000000456", false, true},
+		{"no-init", "quince", testThread, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			init, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "agent_mode": tc.mode, "session_id": testThread})
@@ -42,7 +42,7 @@ func TestCLIStreamAndEnvironmentIsolation(t *testing.T) {
 			}
 			seen := ""
 			var usage []StreamUsage
-			output, err := (CLI{Binary: binary}).Execute(t.Context(), "tenant-execution-key", "reviewbot-v1", Job{Project: "workspace/project", Visibility: "private"}, func(id string) error { seen = id; return nil }, func(id string, u StreamUsage) {
+			output, err := (CLI{Binary: binary}).Execute(t.Context(), "tenant-execution-key", "quince", Job{Project: "workspace/project", Visibility: "private"}, func(id string) error { seen = id; return nil }, func(id string, u StreamUsage) {
 				if id != testThread {
 					t.Errorf("usage for %s", id)
 				}
@@ -75,7 +75,7 @@ func TestCLIAsksOnceToResendInvalidJSON(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			init, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "agent_mode": "reviewbot-v1", "session_id": testThread})
+			init, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "agent_mode": "quince", "session_id": testThread})
 			first, _ := json.Marshal(map[string]any{"type": "result", "session_id": testThread, "result": "Here is my review: " + valid})
 			resent, _ := json.Marshal(map[string]any{"type": "result", "session_id": testThread, "result": tc.resent})
 			if tc.resent == "" {
@@ -94,7 +94,7 @@ case "$*" in "threads continue THREAD "*) printf '%s\n' 'RESENT' ;; *) printf '%
 			if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
 				t.Fatal(err)
 			}
-			output, err := (CLI{Binary: binary}).Execute(t.Context(), "key", "reviewbot-v1", Job{Project: "workspace/project", Visibility: "private"}, func(string) error { return nil }, func(string, StreamUsage) {})
+			output, err := (CLI{Binary: binary}).Execute(t.Context(), "key", "quince", Job{Project: "workspace/project", Visibility: "private"}, func(string) error { return nil }, func(string, StreamUsage) {})
 			if err != nil || output != tc.want {
 				t.Fatalf("output %q error %v", output, err)
 			}
@@ -118,7 +118,7 @@ func TestCLITruncationAndTimeoutNeverReturnSuccess(t *testing.T) {
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-		_, err := (CLI{Binary: binary}).Execute(ctx, "fake-key", "reviewbot-v1", Job{}, func(string) error { return nil }, func(string, StreamUsage) {})
+		_, err := (CLI{Binary: binary}).Execute(ctx, "fake-key", "quince", Job{}, func(string) error { return nil }, func(string, StreamUsage) {})
 		cancel()
 		if block {
 			if !errors.Is(err, context.DeadlineExceeded) {
@@ -179,7 +179,7 @@ func TestStoppedRequiresIdleExecutor(t *testing.T) {
 }
 
 func TestCLIRejectsDuplicateInitAndWrongContinuation(t *testing.T) {
-	init := `{"type":"system","subtype":"init","agent_mode":"reviewbot-v1","session_id":"` + testThread + `"}`
+	init := `{"type":"system","subtype":"init","agent_mode":"quince","session_id":"` + testThread + `"}`
 	result := `{"type":"result","session_id":"` + testThread + `","result":"incorrect success"}`
 	other := "T-00000000-0000-0000-0000-000000000456"
 	for _, tc := range []struct{ expected, second string }{{"", testThread}, {other, testThread}, {"", other}} {
@@ -190,7 +190,7 @@ func TestCLIRejectsDuplicateInitAndWrongContinuation(t *testing.T) {
 			t.Fatal(err)
 		}
 		seen := map[string]bool{}
-		_, _, err := (CLI{Binary: binary}).execute(t.Context(), "fake-key", "reviewbot-v1", nil, "prompt", tc.expected, func(id string) error { seen[id] = true; return nil }, func(string, StreamUsage) {})
+		_, _, err := (CLI{Binary: binary}).execute(t.Context(), "fake-key", "quince", nil, "prompt", tc.expected, func(id string) error { seen[id] = true; return nil }, func(string, StreamUsage) {})
 		if !errors.Is(err, errAmbiguous) {
 			t.Fatalf("invalid stream became successful: %v", err)
 		}

@@ -129,8 +129,8 @@ type Job struct {
 
 // Amp agent modes registered by docs/reviews/pinned-models.js.
 const (
-	ReviewMode     = "reviewbot-v1"
-	EscalationMode = "reviewbot-v1-escalate"
+	ReviewMode     = "quince"
+	EscalationMode = "quince-escalate"
 )
 
 // Escalation records whether the second reviewer found anything the first

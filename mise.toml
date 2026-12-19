@@ -7,6 +7,7 @@ flyctl = "0.4.104"
 run = """
 test -z "$(gofmt -l cmd internal)"
 node --check internal/gateway/assets/reviews.js
+node --test docs/reviews/pinned-models.test.mjs
 go test -race -vet=all ./...
 go build ./cmd/...
 """

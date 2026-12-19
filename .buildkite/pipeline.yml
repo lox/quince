@@ -34,6 +34,13 @@ steps:
           version: "2026.12.3"
           install_args: flyctl
 
+  - label: ":docker: Build Quince for ReviewBench"
+    key: reviewbench
+    depends_on: check
+    if: build.branch != "main" || build.source == "ui"
+    command: .buildkite/build-reviewbench
+    timeout_in_minutes: 15
+
   - label: ":fly: Deploy quince.sh"
     key: deploy
     depends_on: [check, main-image]

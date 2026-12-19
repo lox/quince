@@ -1,10 +1,18 @@
-# ReviewBench submission
+# Quince on ReviewBench
+
+To publish a candidate, run a manual Buildkite build of the current `main` in `lox/quince` with `PUBLISH_REVIEWBENCH=1`. The check step must pass. Configure `QUINCE_GHCR_PUSH` for the Quince pipeline’s manual main builds with permission to publish `ghcr.io/lox/quince-reviewbench`. Branch builds test the image without publishing. A manual build does not deploy quince.sh.
+
+Use the digest in the build annotation. Verify anonymous pull and test the candidate before submitting it. For Quince 1.0, coordinate the registration with the ReviewBench maintainers. Publishing an image does not change the leaderboard.
+
+## Historical submission
 
 [Registration #144](https://github.com/review-bench/ReviewBench/pull/144) merged as `lox-reviewbot`. Keep that name and the existing public image:
 
 `ghcr.io/lox/amp-mcp-gateway-reviewbench@sha256:1439f72f65017907d076a558e7d7048c515014a4c7e02123d515179b6d75c782`
 
-The gateway repository retains its publisher and historical evaluation data. Exclude this digest from package cleanup. A service rename or webhook cutover requires no ReviewBench change. For a future release, coordinate one publisher, test the candidate separately, and update the existing registration by PR only after verifying public pull by digest. Retain the previous digest for rollback. Never submit a second agent or silently move the registered image.
+Exclude this digest from package cleanup. Use the [registered configuration](https://github.com/review-bench/ReviewBench/blob/main/agents/lox-reviewbot.json) (`reviewbot-v2`) with that image. The modes below apply to the new Quince image.
+
+## Agent contract
 
 [ReviewBench](https://review-bench.ai/) scores reviewers on 219 frozen public PRs.
 A vendor supplies a `linux/amd64` image on `ghcr.io`, pinned by digest, that
@@ -13,39 +21,39 @@ one container per PR, checkout at `/work/repo`, findings JSON at `$RB_OUT`, and
 egress only to declared hosts. There is no GitHub App or API access.
 
 [`cmd/reviewbench-agent`](../cmd/reviewbench-agent) runs the same review as the
-service: the `reviewbot-v1` mode from [pinned-models.js](reviews/pinned-models.js),
+service: the `quince` mode from [pinned-models.js](reviews/pinned-models.js),
 the embedded methodology and severity rubric, `ParseResult` validation and
 changed-line anchoring. Differences from production: the Amp CLI runs locally in
 the container rather than in an orb (there is nothing to clone from), and the
 prompt says the checkout is already at head. It fails the PR unless the thread
-records plugin mode `reviewbot-v1` (locally run plugin modes report their base
+records plugin mode `quince` (locally run plugin modes report their base
 mode, `medium`, in the stream, so the stream's label is not checked). Each finding's message is
 `[severity] title: message Suggested fix: suggestion`.
 
 Each reviewer can return up to 40 candidates within 512 KiB of JSON. Both modes
 write at most 20 findings to the benchmark output, keeping the most severe.
-The `mode` configuration label picks the reviewer. `reviewbot-v1` (the default)
-is the first reviewer alone. `reviewbot-v2` is what production runs: when the
+The `mode` configuration label picks the reviewer. `quince` (the default)
+is the first reviewer alone. `quince-pair` is what production runs: when the
 first review finds two or more high or critical issues on changed lines, the
-`reviewbot-v1-escalate` mode reviews the PR again. The adapter uses the same
+`quince-escalate` mode reviews the PR again. The adapter uses the same
 [merge rules as production](reviews.md#escalation): it removes second-review
 findings that overlap the first review, then keeps the 20 most severe findings
 across both reviews, favoring the first on ties. The container's time limit
 stands in for the production job timeout. If the second
 reviewer fails or stalls, the first review is kept. Unlike production, the second
-reviewer never starts early on large diffs, so v2 runs take longer.
+reviewer never starts early on large diffs, so paired runs can take longer.
 Set `RB_AMP_LOG_FILE` to keep
 the Amp CLI's log, for example when a run hangs.
 
 ## Build and try
 
 ```sh
-docker build --platform linux/amd64 -f cmd/reviewbench-agent/Dockerfile -t amp-review-bench .
+docker build --platform linux/amd64 -f cmd/reviewbench-agent/Dockerfile -t quince-reviewbench .
 # from a ReviewBench clone; spends Amp credits
-scripts/try-agent.sh amp-review-bench --pr 0 -e AMP_API_KEY
+scripts/try-agent.sh quince-reviewbench --pr 0 -e AMP_API_KEY
 ```
 
-The key must belong to an account that may run `reviewbot-v1` threads. The agent
+The key must belong to an account that may run `quince` threads. The agent
 keeps the thread private and archives it after the last attempt. It shares the
 service’s limit of three calls in one thread under one deadline. It retries
 explicit transient failures after 5 then 20 seconds. If a completed answer fails
@@ -60,8 +68,8 @@ from a ReviewBench checkout (spends Amp credits). For example:
 ```sh
 key=DisciplinedSoftware_Codebase-Conversion_1-4b46d68c
 capture="${TRY_AGENT_WORK:-$PWD/.try-agent}/out/$key/candidates.json"
-scripts/try-agent.sh amp-review-bench --set full --pr 9 -e AMP_API_KEY \
-  -e RB_CONFIG_MODE=reviewbot-v2 -e RB_CAPTURE_CANDIDATES=1 &&
+scripts/try-agent.sh quince-reviewbench --set full --pr 9 -e AMP_API_KEY \
+  -e RB_CONFIG_MODE=quince-pair -e RB_CAPTURE_CANDIDATES=1 &&
   jq -e '.findings | type == "array"' "$capture" >/dev/null &&
   mkdir -p candidates && cp "$capture" "candidates/$key.json"
 ```
@@ -71,7 +79,7 @@ and copies only `/work/out/findings.json` to `./findings/<key>.json`.
 If capture fails, the agent logs a warning and still publishes the review.
 The optional `/work/out/candidates.json` uses the same `pr`, `agent` and
 `findings` format, with `producer` set to the reviewer mode. It lists all
-anchored `reviewbot-v1` findings followed by any `reviewbot-v1-escalate`
+anchored `quince` findings followed by any `quince-escalate`
 findings, each in reviewer order. A skipped or failed reviewer contributes none.
 
 Count a second finding as an overlap if its inclusive line range intersects
@@ -105,10 +113,10 @@ At this revision the stress output should be:
 195 tallclub_matimo_77-7e783139
 ```
 
-To spend Amp credits, append `--run amp-review-bench` with `AMP_API_KEY`
+To spend Amp credits, append `--run quince-reviewbench` with `AMP_API_KEY`
 exported. Run from a fresh directory using absolute paths to the script and
 checkout to keep `./findings` separate from other runs. This runs the image
-built above in `reviewbot-v2` mode and stops on the first failure. Judging
+built above in `quince-pair` mode and stops on the first failure. Judging
 is separate.
 
 ## Local scoring
