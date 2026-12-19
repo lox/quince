@@ -1,0 +1,17 @@
+# Deploy Quince
+
+The `lox/quince` Buildkite pipeline uploads `.buildkite/pipeline.yml` on GitHub pushes and pull requests. Branch builds run the checks and build the container without Fly credentials. Only a push to `main` publishes the commit-tagged image. After checks pass, one deploy at a time verifies the current main SHA and public origin, deploys with `--ha=false`, then checks liveness and the sign-in page.
+
+Before merging, check for active reviews. A restart can interrupt a running review and leave its check waiting for recovery. Do not rerun it while the original thread may still be working. Follow [cutover](cutover.md) for ledger moves, not routine releases.
+
+## Buildkite secret
+
+Create a deploy token on a trusted machine with `fly tokens create deploy --app lox-quince --name buildkite --expiry 2160h`. Store it as `QUINCE_FLY_DEPLOY` in the Hosted cluster. Replace it before 90 days and revoke the previous token. Keep OAuth and storage keys in Fly.
+
+Restrict agent access to this pipeline's ID and main webhook builds:
+
+```yaml
+- pipeline_id: "QUINCE_PIPELINE_ID"
+  build_branch: "main"
+  build_source: "webhook"
+```
