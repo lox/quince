@@ -1708,7 +1708,8 @@
 }
 .site .wrap { width: min(1100px, 88%); margin: auto; }
 .site a { color: inherit; text-decoration: none; }
-.site a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.site p a, .site a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.site .hero p a { color: var(--gold); white-space: nowrap; }
 .site :focus-visible { outline: 3px solid var(--amber); outline-offset: 4px; }
 .site header, .site .hero { background: var(--green-900); color: var(--cream); }
 .site nav, .site footer, .site .finding strong {

@@ -14,7 +14,7 @@
 <section class="hero"><div class="wrap">
 <div><div class="kicker">Code review for GitHub</div>
 <h1>Catch bugs<br> <em>before you merge.</em></h1>
-<p>Quince reviews pull requests with Amp. It shows you the line that breaks, explains what goes wrong and suggests a fix.</p>
+<p>Quince uses <a href="https://ampcode.com">Amp</a> to review your pull requests. Each review runs in an <a href="https://ampcode.com/docs/orbs">Amp Orb</a>, where Amp can follow the code beyond the diff and suggest a fix.</p>
 {{template "install"}}</div>
 <svg class="orchard" viewBox="0 0 440 366" aria-hidden="true">
 <defs>
@@ -45,7 +45,8 @@ The run-ID step declares <code>env</code> twice in the same mapping. GitHub Acti
 <div class="wrap reading"><div class="kicker">How it works</div><h1>From pull request<br> to <em>GitHub check.</em></h1>
 <p class="lead">Quince reviews a specific commit. When you push a new one, Quince checks the new diff instead of posting stale findings.</p>
 <section><h2>Choose the repositories</h2><p>Install the GitHub App and select the repositories you want reviewed. The Quince operator must approve each repository and connect it to an Amp project before any reviews run. Dashboard access requires an account in the configured Amp workspace.</p>{{template "install"}}</section>
-<section><h2>Review the changed lines</h2><p>Open or reopen a pull request, mark a draft ready, or push a commit. An Amp reviewer reads the diff in the context of the repository. Only findings on added or modified lines qualify for the check.</p></section>
+<section><h2>Review the change in an Amp Orb</h2><p>When you open or reopen a pull request, mark a draft ready or push a commit, Quince starts a review in an <a href="https://ampcode.com/docs/orbs">Amp Orb</a>. An Orb is an isolated cloud environment with a checkout of your repository.</p>
+<p>Inside the Orb, <a href="https://ampcode.com">Amp</a> can trace how other parts of the code use a changed function. Quince only reports findings on lines you added or modified.</p></section>
 <section><h2>Get a second opinion when it matters</h2><p>Two or more high or critical findings trigger an independent review if time permits. On large changes of at least 1,000 added or modified lines, Quince can start that pass early and stop it if it isn’t needed.</p>
 <p>Each reviewer can propose up to 40 findings. Quince drops second-pass findings that overlap the first reviewer’s lines in the same file. It keeps up to 20, prioritising severity and giving the first reviewer the tie.</p></section>
 <section><h2>Read the check on GitHub</h2><p>The <b>Amp Review</b> check fails when a finding meets your blocking threshold. Advisory findings alone give a neutral check. No findings give a passing check, though the reviewer can still miss bugs.</p>
