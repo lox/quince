@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import runpy
+from statistics import mean
 import sys
 
 score = runpy.run_path(sys.argv[1])
@@ -28,9 +29,30 @@ def row(run):
     )
 
 
+def subset(rows):
+    highs = [r["metrics"]["by_severity"].get("high", {}) for r in rows]
+    precision = mean(h["grounded_precision"] for h in highs if h.get("grounded_precision") is not None)
+    recall = mean(h["grounded_recall"] for h in highs if h.get("grounded_recall") is not None)
+    return dict(usable=len(rows), found=sum(h.get("golden_covered_count", 0) for h in highs),
+                total=sum(h.get("golden_tp_count", 0) for h in highs),
+                precision=round(100 * precision, 1), recall=round(100 * recall, 1),
+                f1=round(200 * precision * recall / (precision + recall), 1))
+
+
+# Split one saved run, never the separately reviewed development cases.
+stress = set(json.loads(Path(__file__).with_name("stress.json").read_text()))
+full = score["FULL_RUNS"][0]
+rows = score["load"](full[0])[0]["per_pr"]
+keys = {r["pr_key"] for r in rows}
+if len(rows) != 219 or len(keys) != 219 or len(stress) != 4 or not stress <= keys:
+    sys.exit("Expected 219 distinct PRs including all four stress cases")
+
 # Compare single reviewers using the same rubric and parser.
 tags = {"cal-sol62-med", "astra63-med", "neon", "cal-dsflash", "cal-gemhydro", "cal-grok47"}
-snapshot = dict(full=row(score["FULL_RUNS"][0]), models=[row(r) for r in score["RUNS"] if r[0] in tags])
+snapshot = dict(full=row(full),
+                standard=subset([r for r in rows if r["pr_key"] not in stress]),
+                stress=subset([r for r in rows if r["pr_key"] in stress]),
+                models=[row(r) for r in score["RUNS"] if r[0] in tags])
 if len(snapshot["models"]) != len(tags) or any(m["cents"] is None for m in snapshot["models"]):
     sys.exit("Incomplete 25-PR comparison: check run tags and recorded usage")
 target = Path(__file__).resolve().parents[1] / "internal/webui/benchmarks.json"
