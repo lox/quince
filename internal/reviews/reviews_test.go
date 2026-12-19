@@ -733,6 +733,45 @@ func TestSignedLifecycleAndReruns(t *testing.T) {
 	}
 }
 
+func TestMergeFullReview(t *testing.T) {
+	changed := map[string]map[int]bool{"main.go": {3: true, 4: true}}
+	first := Result{Summary: "Reviewed"}
+	for i := range 20 {
+		severity := "medium"
+		if i >= 18 {
+			severity = "high"
+		}
+		first.Findings = append(first.Findings, Finding{Path: "main.go", StartLine: 3, Severity: severity, Title: strconv.Itoa(i)})
+	}
+	second := Result{Findings: []Finding{
+		{Path: "main.go", StartLine: 4, Severity: "medium", Title: "Tied"},
+		{Path: "main.go", StartLine: 2, Severity: "critical", Title: "Off diff"},
+		{Path: "main.go", StartLine: 3, EndLine: 4, Severity: "critical", Title: "Overlap"},
+		{Path: "main.go", StartLine: 4, Severity: "critical", Title: "New"},
+	}}
+	first, conclusion, _ := Finalize(first, changed, "critical")
+	if !Escalate(first) || conclusion != "neutral" {
+		t.Fatalf("expected a neutral review eligible for escalation, got %s", conclusion)
+	}
+	second, _, _ = Finalize(second, changed, "critical")
+	merged, added := Merge(first, second)
+	result, conclusion, _ := Finalize(merged, changed, "critical")
+	var titles []string
+	for _, f := range result.Findings {
+		titles = append(titles, f.Title)
+	}
+	want := []string{"New", "18", "19"}
+	for i := range 17 {
+		want = append(want, strconv.Itoa(i))
+	}
+	if !strings.HasPrefix(result.Summary, "_2 finding(s) omitted") || strings.Contains(result.Summary, first.Summary) {
+		t.Fatalf("expected an omission notice instead of the first summary, got %q", result.Summary)
+	}
+	if !slices.Equal(titles, want) || added != 1 || !strings.Contains(result.Summary, "added 1 finding") || conclusion != "failure" {
+		t.Fatalf("findings %v, added %d, conclusion %s, summary %q", titles, added, conclusion, result.Summary)
+	}
+}
+
 func TestEscalationAddsSecondReviewerFindings(t *testing.T) {
 	const second = "T-00000000-0000-0000-0000-000000000456"
 	oneHigh := `{"summary":"Reviewed","findings":[{"severity":"high","title":"Wrong result","message":"m","suggestion":"s","path":"main.go","startLine":3}]}`
@@ -753,13 +792,13 @@ func TestEscalationAddsSecondReviewerFindings(t *testing.T) {
 		wantEscalated *Escalation
 	}{
 		{"one high does not escalate", oneHigh, 0, 0, "", nil, []string{ReviewMode}, []string{"Wrong result"}, nil},
-		{"two highs merge new findings", twoHighs, 0, 0, "", nil, []string{ReviewMode, EscalationMode}, []string{"A", "B", "New", "Also new"}, &Escalation{Threads: []string{second}, Added: 2}},
+		{"two highs merge new findings", twoHighs, 0, 0, "", nil, []string{ReviewMode, EscalationMode}, []string{"B", "A", "New", "Also new"}, &Escalation{Threads: []string{second}, Added: 2}},
 		{"failed second review keeps the first", twoHighs, 0, 0, "", errAmbiguous, []string{ReviewMode, EscalationMode}, []string{"A", "B"}, &Escalation{Threads: []string{second}, Error: errAmbiguous.Error()}},
-		{"large diff starts the second reviewer alongside", twoHighs, earlyEscalationLines - 2, 0, "", nil, []string{EscalationMode, ReviewMode}, []string{"A", "B", "New", "Also new"}, &Escalation{Early: true, Threads: []string{second}, Added: 2}},
-		{"large diff without a spare slot escalates after", twoHighs, earlyEscalationLines - 2, 1, "", nil, []string{ReviewMode, EscalationMode}, []string{"A", "B", "New", "Also new"}, &Escalation{Threads: []string{second}, Added: 2}},
+		{"large diff starts the second reviewer alongside", twoHighs, earlyEscalationLines - 2, 0, "", nil, []string{EscalationMode, ReviewMode}, []string{"B", "A", "New", "Also new"}, &Escalation{Early: true, Threads: []string{second}, Added: 2}},
+		{"large diff without a spare slot escalates after", twoHighs, earlyEscalationLines - 2, 1, "", nil, []string{ReviewMode, EscalationMode}, []string{"B", "A", "New", "Also new"}, &Escalation{Threads: []string{second}, Added: 2}},
 		{"early second reviewer stops when not needed", oneHigh, earlyEscalationLines - 2, 0, "", nil, []string{EscalationMode, ReviewMode}, []string{"Wrong result"}, &Escalation{Early: true, Unneeded: true, Threads: []string{second}}},
-		{"re-review after an escalated review starts alongside", twoHighs, earlyEscalationLines - 2, 0, twoHighs, nil, []string{EscalationMode, ReviewMode}, []string{"A", "B", "New", "Also new"}, &Escalation{Early: true, Threads: []string{second}, Added: 2}},
-		{"re-review after an unescalated review escalates after", twoHighs, earlyEscalationLines - 2, 0, oneHigh, nil, []string{ReviewMode, EscalationMode}, []string{"A", "B", "New", "Also new"}, &Escalation{Threads: []string{second}, Added: 2}},
+		{"re-review after an escalated review starts alongside", twoHighs, earlyEscalationLines - 2, 0, twoHighs, nil, []string{EscalationMode, ReviewMode}, []string{"B", "A", "New", "Also new"}, &Escalation{Early: true, Threads: []string{second}, Added: 2}},
+		{"re-review after an unescalated review escalates after", twoHighs, earlyEscalationLines - 2, 0, oneHigh, nil, []string{ReviewMode, EscalationMode}, []string{"B", "A", "New", "Also new"}, &Escalation{Threads: []string{second}, Added: 2}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, gh := newGitHub(t)

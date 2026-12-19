@@ -117,10 +117,13 @@ prompt allows only the narrowest test that settles a specific suspected defect.
 
 When the first review has two or more high or critical findings on changed lines,
 the service runs a second, independent review in `reviewbot-v1-escalate` with the
-same prompt, within the same job timeout. It adds the second reviewer's findings
-that do not overlap any first finding's lines in the same file, up to 20 findings,
-and notes the addition in the summary. A failed or unparseable second review
-publishes the first review unchanged. The second reviewer stops after 7 minutes
+same prompt, within the same job timeout. It discards second-review findings
+that overlap a first-review finding in the same file. It publishes the 20 most
+severe remaining findings across both reviews, favoring the first reviewer on
+ties. If the cap displaces a first-review finding, an omission notice replaces
+the first summary. The service appends the second reviewer's contribution count
+when positive and space permits. A failed or unparseable second review leaves
+the first review unchanged. The second reviewer stops after 7 minutes
 even when the job timeout allows more. Three minutes of the job timeout are kept
 back for stopping the second reviewer, the final GitHub check and publication, and
 escalation is skipped unless at least two minutes beyond that remain; in practice a
