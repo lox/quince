@@ -48,7 +48,6 @@ func parseForm(w http.ResponseWriter, r *http.Request, limit int64) error {
 
 func (g *Gateway) UI() http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("GET /{$}", http.RedirectHandler("/integrations/reviews", http.StatusSeeOther))
 	mux.Handle("GET /assets/reviews.js", http.FileServerFS(assets))
 	g.registerReviews(mux)
 	return http.NewCrossOriginProtection().Handler(mux)

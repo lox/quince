@@ -1,7 +1,7 @@
 {{define "reviews"}}
 <div class="reviews">
 {{if .ReviewEditing}}
-<div class="heading"><div><a class="back-link" href="/integrations/reviews">← Reviews</a><h1>{{if .ReviewExisting}}Configure {{.ReviewApp.ID}}{{else}}Add review integration{{end}}</h1><p class="sub">Connect GitHub repositories to Amp reviews. This integration belongs to your account.</p></div></div>
+<div class="heading"><div><a class="back-link" href="/">← Reviews</a><h1>{{if .ReviewExisting}}Configure {{.ReviewApp.ID}}{{else}}Add review integration{{end}}</h1><p class="sub">Connect GitHub repositories to Amp reviews. This integration belongs to your account.</p></div></div>
 {{else}}
 <div class="heading">
 <h1>Reviews</h1>
@@ -9,10 +9,10 @@
 <nav class="review-nav" aria-label="Reviews">
 {{with .ReviewUsage}}<a href="#review-usage-heading">Usage</a>{{end}}
 {{if .ReviewApps}}<a href="#integrations">Integrations</a>{{end}}
-{{range $id, $count := .ReviewPendingCounts}}{{if $count}}<a class="integration-pending" href="/integrations/reviews?app={{$id}}">{{$id}} · {{$count}} awaiting approval</a>{{end}}{{end}}
+{{range $id, $count := .ReviewPendingCounts}}{{if $count}}<a class="integration-pending" href="/?app={{$id}}">{{$id}} · {{$count}} awaiting approval</a>{{end}}{{end}}
 </nav>
 {{end}}
-<a class="button primary" href="/integrations/reviews?new=1">Add integration</a>
+<a class="button primary" href="/?new=1">Add integration</a>
 </div>
 {{end}}
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{if .ReviewEditing}}<p class="help">New or changed secrets are not echoed back. Re-enter those values before saving again; existing saved secrets are retained.</p>{{end}}{{end}}
@@ -86,7 +86,7 @@
 </section>{{end}}
 <p class="help">Saving verifies installation owners and new repository IDs with GitHub. Removing or disabling a row revokes new reviews and cancels affected work; history remains.</p>
 </fieldset>
-<div class="actions review-save-bar"><button class="primary">{{if .ReviewExisting}}Save changes{{else}}Create review integration{{end}}</button><a class="button" href="/integrations/reviews">Cancel</a><span class="help" data-review-dirty aria-live="polite"></span></div>
+<div class="actions review-save-bar"><button class="primary">{{if .ReviewExisting}}Save changes{{else}}Create review integration{{end}}</button><a class="button" href="/">Cancel</a><span class="help" data-review-dirty aria-live="polite"></span></div>
 </form>
 <template id="review-installation-template">{{template "review-installation" .ReviewInstallationTemplate}}</template>
 <template id="review-repository-template">{{template "review-repository" .ReviewRepositoryTemplate}}</template>
@@ -140,7 +140,7 @@
 <div class="integration-head"><h3>{{.ID}}</h3><span class="badge {{if .Enabled}}succeeded{{end}}">{{if .Enabled}}Enabled{{else}}Paused{{end}}</span></div>
 <p class="sub">GitHub App {{.AppID}} · Fail on {{.FailOn}} or above</p>
 <ul class="integration-installations">{{range .Installations}}<li><strong>{{.Owner}}</strong><span class="help">{{len .Repositories}} {{if eq (len .Repositories) 1}}repository{{else}}repositories{{end}} · {{.ExecutionCredential}}</span></li>{{end}}</ul>
-<a class="button" href="/integrations/reviews?app={{.ID}}">Configure {{.ID}} →</a>
+<a class="button" href="/?app={{.ID}}">Configure {{.ID}} →</a>
 </section>{{end}}</div>
 {{end}}
 {{end}}
@@ -148,12 +148,12 @@
 {{end}}
 
 {{define "review-history"}}
-<section class="card" id="review-history"><div class="heading"><div><h2>Review history</h2><p class="sub">Latest 100 reviews plus unresolved work</p></div><a class="button" href="{{if .ReviewRefresh}}{{.ReviewRefresh}}{{else}}/integrations/reviews{{end}}">Refresh</a></div>
-<form class="review-filters" method="get" action="/integrations/reviews" role="search">
+<section class="card" id="review-history"><div class="heading"><div><h2>Review history</h2><p class="sub">Latest 100 reviews plus unresolved work</p></div><a class="button" href="{{if .ReviewRefresh}}{{.ReviewRefresh}}{{else}}/{{end}}">Refresh</a></div>
+<form class="review-filters" method="get" action="/" role="search">
 <label>Repository<select name="repo"><option value="">All repositories</option>{{range .ReviewFilterRepositories}}<option value="{{.}}" {{if eq . $.ReviewFilter.Repository}}selected{{end}}>{{.}}</option>{{end}}</select></label>
 <label>Pull request<input name="pr" inputmode="numeric" pattern="#?[0-9]+" placeholder="Exact number" value="{{if .ReviewFilter.Number}}{{.ReviewFilter.Number}}{{end}}"></label>
 <label>Status<select name="status"><option value="">Any status</option>{{range .ReviewStatuses}}<option value="{{.}}" {{if eq . $.ReviewFilter.Status}}selected{{end}}>{{.}}</option>{{end}}</select></label>
-<button>Filter</button>{{if or .ReviewFilter.Repository .ReviewFilter.Number .ReviewFilter.Status}}<a href="/integrations/reviews">Clear</a>{{end}}</form>
+<button>Filter</button>{{if or .ReviewFilter.Repository .ReviewFilter.Number .ReviewFilter.Status}}<a href="/">Clear</a>{{end}}</form>
 {{if or .ReviewFilter.Repository .ReviewFilter.Number .ReviewFilter.Status}}<p class="help">{{len .ReviewJobs}} matching review{{if ne (len .ReviewJobs) 1}}s{{end}}{{if eq (len .ReviewJobs) 100}} · showing the newest 100{{end}}</p>{{end}}
 <div class="review-list">{{if .ReviewJobs}}<div class="review-columns" aria-hidden="true"><span>Pull request</span><span>Outcome</span><span>Findings</span><span>Elapsed</span><span>Amp credits</span></div>{{end}}
 {{range .ReviewJobs}}{{$stats := reviewStats .}}<details class="review-job" data-outcome="{{$stats.Class}}"><summary class="review-summary">

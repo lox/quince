@@ -101,7 +101,7 @@ type reviewList struct {
 }
 
 func (g *Gateway) registerReviewTools(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{Name: "list_reviews", Description: "Read this account's code reviews, newest first, up to 100. Filters match exactly. Also reports paused_by, the unknown review that stops new reviews from starting until the owner resolves it, and running and queued counts. Read-only: the owner resolves, accepts, reruns and cancels reviews in the browser at /integrations/reviews."}, func(ctx context.Context, _ *mcp.CallToolRequest, in listReviewsInput) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(s, &mcp.Tool{Name: "list_reviews", Description: "Read this account's code reviews, newest first, up to 100. Filters match exactly. Also reports paused_by, the unknown review that stops new reviews from starting until the owner resolves it, and running and queued counts. Read-only: the owner resolves, accepts, reruns and cancels reviews on the Quince home page."}, func(ctx context.Context, _ *mcp.CallToolRequest, in listReviewsInput) (*mcp.CallToolResult, any, error) {
 		if err := g.reviewReader(ctx); err != nil {
 			return nil, nil, err
 		}

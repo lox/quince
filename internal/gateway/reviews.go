@@ -296,7 +296,11 @@ func reviewUsage(days []reviews.DailyUsage) any {
 }
 
 func (g *Gateway) registerReviews(mux *http.ServeMux) {
-	mux.HandleFunc("GET /integrations/reviews", g.reviewsPage)
+	mux.HandleFunc("GET /{$}", g.reviewsPage)
+	mux.HandleFunc("GET /integrations/reviews", func(w http.ResponseWriter, r *http.Request) {
+		target := url.URL{Path: "/", RawQuery: r.URL.RawQuery}
+		http.Redirect(w, r, target.String(), http.StatusPermanentRedirect)
+	})
 	mux.HandleFunc("POST /integrations/reviews", g.saveReviews)
 	mux.HandleFunc("GET /integrations/reviews/{id}/repositories", g.reviewInstallationRepositories)
 	mux.HandleFunc("GET /integrations/reviews/{id}/installations", g.reviewInstallations)
@@ -342,7 +346,7 @@ func (g *Gateway) registerReviews(mux *http.ServeMux) {
 			g.renderReviews(w, r, message, nil, nil)
 			return
 		}
-		destination := "/integrations/reviews"
+		destination := "/"
 		if repo, pr := r.URL.Query().Get("repo"), r.URL.Query().Get("pr"); repo != "" && pr != "" {
 			// Presentation only: actions still use the stored job and its authorization.
 			// Do not retain a status filter that would hide the new attempt.
@@ -434,7 +438,7 @@ func (g *Gateway) reviewPending(w http.ResponseWriter, r *http.Request) {
 		g.renderReviews(w, r, err.Error(), nil, nil)
 		return
 	}
-	http.Redirect(w, r, "/integrations/reviews?"+url.Values{"saved": {"1"}, "app": {id}}.Encode(), http.StatusSeeOther)
+	http.Redirect(w, r, "/?"+url.Values{"saved": {"1"}, "app": {id}}.Encode(), http.StatusSeeOther)
 }
 
 func (g *Gateway) reviewsPage(w http.ResponseWriter, r *http.Request) {
@@ -563,7 +567,7 @@ func (g *Gateway) renderReviews(w http.ResponseWriter, r *http.Request, message 
 	if filter.Number > 0 {
 		refresh.Set("pr", strconv.Itoa(filter.Number))
 	}
-	refreshURL := "/integrations/reviews"
+	refreshURL := "/"
 	if len(refresh) > 0 {
 		refreshURL += "?" + refresh.Encode()
 	}
@@ -667,5 +671,5 @@ func (g *Gateway) saveReviews(w http.ResponseWriter, r *http.Request) {
 		g.renderReviews(w, r, err.Error(), &a, rows)
 		return
 	}
-	http.Redirect(w, r, "/integrations/reviews?saved=1&app="+a.ID, http.StatusSeeOther)
+	http.Redirect(w, r, "/?saved=1&app="+a.ID, http.StatusSeeOther)
 }

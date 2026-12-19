@@ -165,8 +165,20 @@ func TestAmpHandshake(t *testing.T) {
 			}
 			app := http.NewServeMux()
 			a.Register(app)
+			app.Handle("/", a.Require(http.NotFoundHandler()))
+			const filters = "?pr=42&repo=lox%2Fquince"
+			bookmark := httptest.NewRecorder()
+			app.ServeHTTP(bookmark, httptest.NewRequest("GET", "/integrations/reviews"+filters+"&next=other", nil))
+			if got := bookmark.Header().Get("Location"); got != "/login"+filters {
+				t.Fatalf("bookmark redirected to %q", got)
+			}
+			page := httptest.NewRecorder()
+			app.ServeHTTP(page, httptest.NewRequest("GET", "/login"+filters, nil))
+			if !strings.Contains(page.Body.String(), `href="/auth/amp/login?pr=42&amp;repo=lox%2Fquince"`) {
+				t.Fatal("sign-in link lost filters")
+			}
 			login := httptest.NewRecorder()
-			app.ServeHTTP(login, httptest.NewRequest("GET", "/auth/amp/login", nil))
+			app.ServeHTTP(login, httptest.NewRequest("GET", "/auth/amp/login"+filters, nil))
 			location, _ := url.Parse(login.Header().Get("Location"))
 			q := location.Query()
 			nonce, challenge = q.Get("nonce"), q.Get("code_challenge")
@@ -193,6 +205,9 @@ func TestAmpHandshake(t *testing.T) {
 			success := strings.HasPrefix(scenario, "valid")
 			if success {
 				want = http.StatusSeeOther
+				if got := w.Header().Get("Location"); got != "/"+filters {
+					t.Fatalf("signed in at %q", got)
+				}
 			}
 			if scenario == "save failed" {
 				want = http.StatusServiceUnavailable

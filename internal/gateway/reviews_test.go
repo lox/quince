@@ -109,19 +109,25 @@ func TestReviewsBrowserAuthorizationAndSecretRetention(t *testing.T) {
 	if w := formRequest(h, cookie, "POST", "/integrations/reviews", values); w.Code != http.StatusSeeOther {
 		t.Fatal("blank secret fields did not retain credentials")
 	}
-	w = formRequest(h, cookie, "GET", "/integrations/reviews?app=lox", nil)
+	for _, query := range []string{"", "?app=lox", "?repo=lox%2Frepo&pr=1"} {
+		legacy := formRequest(h, cookie, "GET", "/integrations/reviews"+query, nil)
+		if legacy.Code != http.StatusPermanentRedirect || legacy.Header().Get("Location") != "/"+query {
+			t.Fatalf("old bookmark %q: %d %s", query, legacy.Code, legacy.Header().Get("Location"))
+		}
+	}
+	w = formRequest(h, cookie, "GET", "/?app=lox", nil)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Configure lox") || strings.Contains(w.Body.String(), "Import amp-reviewbot history") || strings.Contains(w.Body.String(), "fake-execution-key") || strings.Contains(w.Body.String(), private) {
 		t.Fatal("configured page lost state or leaked credentials")
 	}
 	// Filters normalize "#1" to an exact number and ignore unconfigured values.
-	w = formRequest(h, cookie, "GET", "/integrations/reviews?repo=LOX/repo&pr=%231&status=bogus", nil)
+	w = formRequest(h, cookie, "GET", "/?repo=LOX/repo&pr=%231&status=bogus", nil)
 	if body := w.Body.String(); w.Code != http.StatusOK || !strings.Contains(body, `<option value="lox/repo" selected>`) || !strings.Contains(body, `name="pr" inputmode="numeric" pattern="#?[0-9]+" placeholder="Exact number" value="1"`) || strings.Contains(body, `<option value="bogus"`) || strings.Contains(body, `" selected>queued`) || !strings.Contains(body, "No reviews match these filters.") {
 		t.Fatal("history filter not parsed")
 	}
-	if body := formRequest(h, cookie, "GET", "/integrations/reviews?repo=lox/repo&pr=1", nil).Body.String(); !strings.Contains(body, `href="/integrations/reviews?pr=1&amp;repo=lox%2Frepo">Refresh`) {
+	if body := formRequest(h, cookie, "GET", "/?repo=lox/repo&pr=1", nil).Body.String(); !strings.Contains(body, `href="/?pr=1&amp;repo=lox%2Frepo">Refresh`) {
 		t.Fatal("refresh dropped the active filters")
 	}
-	if body := formRequest(h, cookie, "GET", "/integrations/reviews?repo=acme/other", nil).Body.String(); strings.Contains(body, " selected>acme/other") || strings.Contains(body, "No reviews match") {
+	if body := formRequest(h, cookie, "GET", "/?repo=acme/other", nil).Body.String(); strings.Contains(body, " selected>acme/other") || strings.Contains(body, "No reviews match") {
 		t.Fatal("unconfigured repository applied as a filter")
 	}
 	if w := formRequest(h, cookie, "POST", "/integrations/reviews/import", nil); w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
@@ -131,16 +137,16 @@ func TestReviewsBrowserAuthorizationAndSecretRetention(t *testing.T) {
 		path    string
 		editing bool
 	}{
-		{"/integrations/reviews", false},
-		{"/integrations/reviews?new=1", true},
-		{"/integrations/reviews?app=lox", true},
+		{"/", false},
+		{"/?new=1", true},
+		{"/?app=lox", true},
 	} {
 		w := formRequest(h, cookie, "GET", tc.path, nil)
 		body := w.Body.String()
 		if w.Code != http.StatusOK || strings.Contains(body, `name="private_key"`) != tc.editing || strings.Contains(body, "Review history</h2>") == tc.editing {
 			t.Fatalf("overview and setup mixed at %s", tc.path)
 		}
-		if !tc.editing && !strings.Contains(body, `href="/integrations/reviews?new=1"`) {
+		if !tc.editing && !strings.Contains(body, `href="/?new=1"`) {
 			t.Fatal("overview has no explicit add action")
 		}
 	}
@@ -182,7 +188,7 @@ func TestReviewRerunReturnsToPullHistory(t *testing.T) {
 		}
 	}
 	h, cookie := adminUI(t, g)
-	w := formRequest(h, cookie, "GET", "/integrations/reviews?status=cancelled", nil)
+	w := formRequest(h, cookie, "GET", "/?status=cancelled", nil)
 	// Follow the rendered form, as a browser would, rather than constructing its URL.
 	_, action, ok := strings.Cut(w.Body.String(), `action="/integrations/reviews/`+j.ID+`/rerun`)
 	if !ok {
@@ -190,7 +196,7 @@ func TestReviewRerunReturnsToPullHistory(t *testing.T) {
 	}
 	suffix, _, _ := strings.Cut(action, `"`)
 	w = formRequest(h, cookie, "POST", "/integrations/reviews/"+j.ID+"/rerun"+html.UnescapeString(suffix), nil)
-	want := "/integrations/reviews?pr=119&repo=lox%2Frepo#review-history"
+	want := "/?pr=119&repo=lox%2Frepo#review-history"
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != want {
 		t.Fatalf("rerun redirect: %d %q, want %q", w.Code, w.Header().Get("Location"), want)
 	}
