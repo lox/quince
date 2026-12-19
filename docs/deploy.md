@@ -19,7 +19,14 @@ Before merging, check for active reviews. A restart can interrupt a running revi
 
 ### Open PRs during cutover or rollback
 
-Existing checks keep their names. Reconciliation skips reviewed commits. For each open, non-draft PR, inspect the current head SHA. If the same App already posted the required check, leave it alone. Otherwise, after confirming the latest review for that SHA has finished, use **Re-run** once on its GitHub check. This starts a full review and can spend Amp credits. Never replay deliveries or rerun queued, running or unresolved reviews. Verify the replacement check on the current head before resuming merges.
+Existing checks keep their names. Reconciliation skips reviewed commits. For each open, non-draft PR, inspect the current head SHA. If the same App already posted the required check, leave it alone. Never replay deliveries or rerun queued, running or unresolved reviews.
+
+If the latest review for that SHA has finished and the required check is missing, choose **one** action. Either starts a full review and can spend Amp credits.
+
+- If the review has a GitHub check under the old name, use **Re-run** on that check.
+- If GitHub rejected check creation, fix the rejection first. The integration owner can then select **Re-run frozen review** on that exact SHA in the [dashboard](https://quince.sh/dashboard).
+
+Verify the replacement check on the current head before resuming merges.
 
 ## Buildkite secret
 
