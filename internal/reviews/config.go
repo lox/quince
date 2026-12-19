@@ -145,6 +145,22 @@ func (s *Service) Configuration() Configuration {
 	return c
 }
 
+type DiscoveredInstallation struct {
+	ID    int64  `json:"id,string"`
+	Owner string `json:"owner"`
+}
+
+// DiscoverInstallations suggests new owners without granting execution access.
+func (s *Service) DiscoverInstallations(ctx context.Context, id string) ([]DiscoveredInstallation, error) {
+	s.mu.Lock()
+	in, ok := s.config.Integrations[id]
+	s.mu.Unlock()
+	if !ok {
+		return nil, errors.New("unknown review integration")
+	}
+	return s.github.installations(ctx, in)
+}
+
 // InstallationRepositories lists repositories visible to an integration's saved
 // installations, sorted by name. Unsaved installations are not listed: their
 // owner has not been verified. Listing approves nothing.

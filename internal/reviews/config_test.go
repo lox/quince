@@ -299,6 +299,62 @@ func TestSlowInstallationVerificationCannotBlockOrOverwriteRevocation(t *testing
 	}
 }
 
+func TestDiscoveryDoesNotAuthorizeReviews(t *testing.T) {
+	f, gh := newGitHub(t)
+	f.sharedApp = true
+	s, _, _, _ := fixtureService(t, "admin", &fakeAmp{}, gh, semaphore.NewWeighted(4))
+	in, signer := sharedIntegration(t)
+	second := in.Installations[1]
+	in.Installations = in.Installations[:1]
+	if err := s.SaveIntegration(t.Context(), in, map[string]string{"bot": "fake-service-account"}); err != nil {
+		t.Fatal(err)
+	}
+	transport := gh.Client.Transport
+	gh.Client.Transport = reviewTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method != "GET" || r.URL.Path != "/app/installations" || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+			t.Fatalf("unexpected discovery request: %s %s", r.Method, r.URL)
+		}
+		w := httptest.NewRecorder()
+		switch r.URL.Query().Get("page") {
+		case "1":
+			_, _ = w.WriteString(`[` + strings.Repeat(`{},`, 98) + `{"id":11,"app_id":1,"account":{"login":"lox","id":111}},{"id":33,"app_id":1,"account":{"login":"paused","id":133},"suspended_at":"today"}]`)
+		case "2":
+			_, _ = w.WriteString(`[{"id":22,"app_id":1,"account":{"login":"SporeVM","id":122}},{"id":44,"app_id":2,"account":{"login":"other","id":144}}]`)
+		default:
+			t.Fatal("unexpected page")
+		}
+		return w.Result(), nil
+	})
+	if _, err := s.DiscoverInstallations(t.Context(), "missing"); err == nil {
+		t.Fatal("listed an unknown integration")
+	}
+	found, err := s.DiscoverInstallations(t.Context(), in.ID)
+	if err != nil || !slices.Equal(found, []DiscoveredInstallation{{ID: 22, Owner: "sporevm"}}) {
+		t.Fatalf("discovered %v: %v", found, err)
+	}
+	gh.Client.Transport = transport
+	signer.InstallationID = found[0].ID
+	pull := fixturePull("sporevm/repo", 55)
+	if len(s.Configuration().Integrations[in.ID].Installations) != 1 || deliver(t, s, signer, pull, "discovered", "pull_request", "opened", nil) != 403 || len(history(t, s)) != 0 {
+		t.Fatal("discovery approved an installation or queued work")
+	}
+	in.Installations = append(in.Installations, Installation{ID: found[0].ID, Owner: found[0].Owner, ExecutionCredential: "bot"})
+	if err := s.SaveIntegration(t.Context(), in, nil); err != nil {
+		t.Fatal(err)
+	}
+	if deliver(t, s, signer, pull, "installed", "pull_request", "opened", nil) != 403 || len(history(t, s)) != 0 {
+		t.Fatal("saving the installation approved a repository")
+	}
+	second.Repositories[0].Enabled = true
+	in.Installations[1] = second
+	if err := s.SaveIntegration(t.Context(), in, nil); err != nil {
+		t.Fatal(err)
+	}
+	if deliver(t, s, signer, pull, "enabled", "pull_request", "opened", nil) != 202 || len(history(t, s)) != 1 {
+		t.Fatal("enabled repository did not queue exactly one review")
+	}
+}
+
 func TestInstallationRepositoriesUseMetadataOnlyTokens(t *testing.T) {
 	f, gh := newGitHub(t)
 	f.sharedApp = true

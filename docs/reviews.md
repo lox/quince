@@ -73,8 +73,12 @@ credentials are retained even when no installation currently selects them.
 2. In **Reviews**, choose **Add review integration**. The overview
    shows existing integrations and review history; **Configure** opens an existing
    integration. Store the App ID, PEM private key and webhook secret once. Add a
-   named Amp execution credential, then installation sections with their owner,
-   installation ID and chosen credential.
+   named Amp execution credential and save. Open **Configure → GitHub installations**.
+   When you open Configure, Quince checks the App's first 1,000 installations
+   for new active owners. It skips suspended installations.
+   Choose an owner, click **Add selected**, select a credential and save to verify
+   the installation. **Add manually** also accepts an owner and installation ID.
+   Neither discovery nor saving an installation enables any repositories.
 3. Add `owner/repo` rows to the single **Repositories** list, typed or picked
    with **Add from GitHub…**, which lists the repositories that saved, verified
    installations can see (using a metadata-only installation token). Listing

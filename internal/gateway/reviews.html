@@ -53,11 +53,15 @@
 <p class="help">Service account usage belongs to its workspace. Keep “Members Can Drive Threads” off unless workspace members should use its connected access; workspace policy can override thread visibility.</p>
 </fieldset>
 </details>
-<details {{if or .Error (not .ReviewExisting)}}open{{end}}><summary>GitHub installations · {{range $n, $i := .ReviewInstallations}}{{if $n}}, {{end}}{{$i.Owner}}{{else}}none yet{{end}}</summary>
+<details {{if or .Error (not .ReviewExisting)}}open{{end}}><summary>GitHub installations · {{range $n, $i := .ReviewInstallations}}{{if $n}}, {{end}}{{$i.Owner}}{{else}}none yet{{end}}{{if and .ReviewExisting (not .ReviewDemo)}}<span class="help" role="status" data-review-discovery="/integrations/reviews/{{.ReviewApp.ID}}/installations"></span>{{end}}</summary>
 <fieldset><legend>GitHub installations</legend>
-<p class="help">Add each GitHub owner the App is installed on. Repositories below belong to the installation matching their <code>owner/</code> prefix. Unknown installations never enrol automatically.</p>
+<p class="help">{{if not .ReviewExisting}}Save the integration to discover installations automatically. {{end}}Choose a credential and save to approve an installation. Reviews only run for repositories you enable.</p>
+{{if and .ReviewExisting (not .ReviewDemo)}}<div class="form-grid review-installation" data-review-discovered hidden>
+<label>New GitHub installation<select></select></label>
+<button type="button" data-review-add="installation">Add selected</button>
+</div>{{end}}
 <div data-review-installations>{{range .ReviewInstallations}}{{template "review-installation" .}}{{end}}</div>
-<button type="button" data-review-add="installation">Add installation</button>
+<button type="button" data-review-add="installation">Add manually</button>
 </fieldset>
 </details>
 <details {{if or .Error (not .ReviewExisting)}}open{{end}}><summary>Review settings · {{if .ReviewApp.Enabled}}Enabled{{else}}Paused{{end}} · fail on {{.ReviewApp.FailOn}} · {{.ReviewApp.Visibility}} · {{.ReviewApp.TimeoutMinutes}} min</summary>
