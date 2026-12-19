@@ -4,16 +4,9 @@ import json
 from pathlib import Path
 import subprocess
 
-STRESS = {
-    "DisciplinedSoftware_Codebase-Conversion_1-4b46d68c",
-    "WhatIfWeDigDeeper_application-tracker_261-c1bdc879",
-    "hoangsonww_Claude-Code-Agent-Monitor_58-cd6b385a",
-    "tallclub_matimo_77-7e783139",
-}
-
 parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
 parser.add_argument("source", type=Path, help="ReviewBench checkout")
-parser.add_argument("preset", choices=("dev", "stress", "full"))
+parser.add_argument("preset", choices=("dev", "standard", "stress", "full"))
 parser.add_argument("--run", metavar="IMAGE", help="run reviews (spends Amp credits)")
 args = parser.parse_args()
 
@@ -22,15 +15,18 @@ manifest = args.source / "corpus" / ("test/test.json" if dev else "manifest.json
 cases = {}
 for index, pr in enumerate(json.loads(manifest.read_text())):
     key = f"{pr['nwo'].replace('/', '_')}_{pr['pr_number']}-{pr['head'][:8]}"
-    if args.preset != "stress" or key in STRESS:
-        cases[index] = key
+    cases[index] = key
 
-if args.preset == "stress":
-    missing = STRESS.difference(cases.values())
+if args.preset in ("standard", "stress"):
+    stress = set(json.loads(Path(__file__).with_name("stress.json").read_text()))
+    missing = stress.difference(cases.values())
     if missing:
         parser.error(f"missing stress cases: {', '.join(sorted(missing))}")
-    if len(cases) != len(STRESS):
+    if sum(key in stress for key in cases.values()) != len(stress):
         parser.error("duplicate stress cases in full manifest")
+    if args.preset == "standard" and (len(stress) != 4 or len(cases) != 219 or len(set(cases.values())) != 219):
+        parser.error("standard requires 219 distinct PRs including four stress cases")
+    cases = {i: key for i, key in cases.items() if (key in stress) == (args.preset == "stress")}
 
 for index, key in cases.items():
     print(index, key, flush=True)

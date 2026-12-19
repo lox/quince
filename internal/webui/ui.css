@@ -1725,13 +1725,13 @@
 .site .enter { border: 1px solid #ffffff70; padding: 8px 16px; border-radius: 99px; }
 .site header [aria-current], .site .hero :is(em, .kicker) { color: var(--gold); }
 .site .hero .wrap, .site .example { display: grid; align-items: center; grid-template-columns: 55% 45%; padding: 64px 0 74px; }
-.site .kicker, .site .file, .site .finding small, .site dt, .site li small {
+.site .kicker, .site .file, .site .finding small, .site li small {
   font: 600 12px/1.5 var(--font-mono);
   text-transform: uppercase;
   letter-spacing: .09em;
   color: var(--green-700);
 }
-.site h1, .site h2, .site dd {
+.site h1, .site h2 {
   font: 500 clamp(46px, 6.1vw, 80px)/1.02 var(--font-display);
   letter-spacing: -.045em;
   margin: 18px 0 24px;
@@ -1777,8 +1777,10 @@
 .site .reading { counter-reset: step; }
 .site .reading section { counter-increment: step; }
 .site .reading h2::before { content: '0' counter(step) ' / '; color: var(--green-700); font: 16px var(--font-mono); vertical-align: middle; }
-.site dl { display: grid; grid-template-columns: repeat(4,1fr); margin: 0; border-top: 1px solid var(--divider); padding: 32px 0; }
-.site dd { font-size: 46px; margin: 8px 0 0; }
+.site table { width: 100%; border-collapse: collapse; margin-bottom: 24px; font-variant-numeric: tabular-nums; }
+.site th, .site td { text-align: right; padding: 12px 0; border-bottom: 1px solid var(--divider); }
+.site th:first-child { text-align: left; }
+.site thead { color: var(--green-700); }
 .site .research nav { gap: 4px; margin-top: 26px; }
 .site .research nav a { border-radius: 24px; padding: 8px 16px; background: var(--cream-deep); }
 .site .research [aria-current] { background: var(--green-900); color: var(--cream); }
@@ -1801,8 +1803,7 @@
   .site .hero h1 { font-size: clamp(32px, 10.2vw, 60px); }
   .site .orchard { max-width: 290px; justify-self: center; }
   .site .reading, .site .research { padding-top: 40px; }
-  .site dl { grid-template-columns: repeat(2, 1fr); gap: 24px; }
-  .site dd { font-size: 36px; }
+  .site table { font-size: clamp(11px, 3.3vw, 16px); }
   .site .research nav { font-size: 13px; flex-wrap: wrap; }
   .site .research nav a { padding: 8px 10px; }
   .site li { grid-template-columns: 1fr auto; gap: 6px 12px; }

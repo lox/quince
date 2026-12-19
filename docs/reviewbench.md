@@ -55,15 +55,20 @@ review. It never retries a truncated stream or accepts a different thread.
 ## Review presets
 
 Use [ReviewBench 4055596](https://github.com/review-bench/ReviewBench/tree/4055596a2bfa9e933a086e5311116f8b1c2b118a).
-`dev` selects its 25 test PRs and `full` selects all 219. `stress` looks up
-four fixed PR keys in the full manifest and rejects missing or duplicate
-matches before starting any review. List the original indices and keys offline:
+`dev` selects the original 25 development PRs. Use `full` (219 PRs) for
+comparisons with ReviewBench. For internal experiments, `standard` selects
+the 215 PRs outside `stress`. We froze the [four stress cases](stress.json)
+after they hit the 20-finding limit in the original Sol run. This split
+depends on that result, so it is not an independent test set. Both subsets
+retain full-manifest indices and reject missing or duplicate stress matches
+before starting any reviews. List the cases offline:
 
 ```sh
+python3 docs/reviewbench.py ../ReviewBench standard
 python3 docs/reviewbench.py ../ReviewBench stress
 ```
 
-At this revision the output should be:
+At this revision the stress output should be:
 
 ```text
 9 DisciplinedSoftware_Codebase-Conversion_1-4b46d68c
@@ -93,7 +98,9 @@ concurrent connections.
 `/benchmarks` reads compiled aggregates, never account history. To reproduce them,
 check out [the saved runs](https://github.com/lox/amp-mcp-gateway/tree/dce0da82d91123946e439c8536512b0d2f964599/docs/reviewbench)
 with Git LFS and run the following from Quince. The exporter runs the pinned
-scoreboard locally. It does not start reviews or call a judge.
+scoreboard locally. It derives standard and stress results from the same
+219 scored PRs, averaging precision and recall separately where defined
+before calculating F1. It does not start reviews or call a judge.
 
 ```sh
 python3 -I docs/benchmark_snapshot.py ../amp-mcp-gateway/docs/reviewbench/scoreboard.py
