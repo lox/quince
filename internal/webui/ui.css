@@ -570,8 +570,28 @@
   min-height: 44px;
   margin-bottom: 16px;
 }
-.login form:has([name="installation"]) {
-  margin-bottom: 16px;
+.github-accounts {
+  padding: 0;
+  margin: 0 0 16px;
+  border-top: 1px solid var(--control);
+}
+.github-accounts li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--control);
+  overflow-wrap: anywhere;
+  font-size: 16px;
+}
+.github-accounts span {
+  color: var(--green-700);
+  white-space: nowrap;
+  font-size: 14px;
+}
+.login form[action="/logout"] {
+  margin-top: 12px;
 }
 .login form[action="/logout"] button {
   background: transparent;

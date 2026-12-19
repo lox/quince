@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
-	"strconv"
 	"time"
 
 	"ampcode.com/lox/quince/internal/store"
@@ -29,7 +28,9 @@ func (c claim) matches(other claim) bool {
 	return c == other
 }
 
-func (c claim) reserved(ctx context.Context, db *store.Store) (bool, error) {
+var errClaimed = errors.New("installation unavailable")
+
+func (c claim) linked(ctx context.Context, db *store.Store) (bool, error) {
 	data, err := db.LoadToken(ctx, c.key())
 	if err != nil || data == nil {
 		return false, err
@@ -38,25 +39,38 @@ func (c claim) reserved(ctx context.Context, db *store.Store) (bool, error) {
 	if err := json.Unmarshal(data, &prior); err != nil {
 		return false, err
 	}
-	return c.matches(prior), nil
+	if !c.matches(prior) {
+		return false, errClaimed
+	}
+	return true, nil
 }
 
 // Only the installation is exclusive. A tenant can reserve many installations.
-func reserve(ctx context.Context, db *store.Store, c claim) error {
-	data, err := json.Marshal(c)
+func reserve(ctx context.Context, db *store.Store, owners ...claim) error {
+	newLinks := make(map[string][]byte)
+	for _, c := range owners {
+		linked, err := c.linked(ctx, db)
+		if err != nil {
+			return err
+		}
+		if linked {
+			continue
+		}
+		data, err := json.Marshal(c)
+		if err != nil {
+			return err
+		}
+		newLinks[c.key()] = data
+	}
+	if len(newLinks) == 0 {
+		return nil
+	}
+	created, err := db.ReserveAll(ctx, newLinks)
 	if err != nil {
 		return err
 	}
-	created, err := db.Reserve(ctx, data, c.key())
-	if err != nil || created {
-		return err
-	}
-	mine, err := c.reserved(ctx, db)
-	if err != nil {
-		return err
-	}
-	if !mine {
-		return errors.New("installation unavailable")
+	if !created {
+		return errClaimed
 	}
 	return nil
 }
@@ -82,7 +96,7 @@ type session struct {
 
 type handoff struct {
 	Session string
-	Claim   claim
+	Claims  map[int64]claim
 }
 
 // Handler serves a single broker with process-local sessions.
@@ -144,57 +158,41 @@ func (b Broker) Handler() http.Handler {
 		http.Redirect(w, r, "/", 303)
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		s, ok := sessions.get(cookieValue(r, cookie), false)
+		// GitHub's setup URL points here. Never trust an installation_id in the redirect.
+		key := cookieValue(r, cookie)
+		s, ok := sessions.get(key, false)
 		if !ok {
 			render(w, view{Step: "login"})
 			return
 		}
-		owners, lookupErr := b.owners(r.Context(), s, 0)
+		owners, lookupErr := b.owners(r.Context(), s, nil)
 		if lookupErr != nil && len(owners) == 0 {
 			render(w, view{Step: "unavailable", Status: 502})
 			return
 		}
-		reserved := make(map[int64]bool)
+		v := view{Step: "choose", Slug: b.Slug, Partial: lookupErr != nil, Destination: b.Invites[s.user].Origin}
+		shown := make(map[int64]claim)
 		for _, c := range owners {
-			mine, err := c.reserved(r.Context(), b.Store)
-			if err != nil {
-				http.Error(w, "Cannot read reservations", 500)
-				return
-			}
-			reserved[c.Installation] = mine
-		}
-		render(w, view{Step: "choose", Owners: owners, Reserved: reserved, Slug: b.Slug, Partial: lookupErr != nil})
-	})
-	mux.HandleFunc("POST /reserve", func(w http.ResponseWriter, r *http.Request) {
-		key := cookieValue(r, cookie)
-		s, ok := sessions.get(key, false)
-		id, err := strconv.ParseInt(r.PostFormValue("installation"), 10, 64)
-		if !ok || err != nil || id <= 0 {
-			deny(w)
-			return
-		}
-		owners, err := b.owners(r.Context(), s, id)
-		if err != nil {
-			render(w, view{Step: "unavailable", Status: 502})
-			return
-		}
-		for _, c := range owners {
-			if c.Installation != id {
+			_, err := c.linked(r.Context(), b.Store)
+			if errors.Is(err, errClaimed) {
+				v.Unavailable = true
 				continue
 			}
-			if err := reserve(r.Context(), b.Store, c); err != nil {
-				render(w, view{Step: "conflict", Status: 409})
+			if err != nil {
+				http.Error(w, "Cannot read connections", 500)
 				return
 			}
-			ticket := tickets.put(handoff{key, c})
-			if ticket == "" {
+			shown[c.Installation] = c
+			v.Owners = append(v.Owners, c)
+		}
+		if len(shown) > 0 {
+			v.Ticket = tickets.put(handoff{key, shown})
+			if v.Ticket == "" {
 				http.Error(w, "Try again later", 429)
 				return
 			}
-			render(w, view{Step: "reserved", Owner: c.Login, Ticket: ticket, Destination: c.Destination})
-			return
 		}
-		deny(w)
+		render(w, v)
 	})
 	// Only the tenant server redeems this single-use capability. Revalidate
 	// the GitHub grant after the browser handoff and before accepting a key.
@@ -216,7 +214,7 @@ func (b Broker) Handler() http.Handler {
 			deny(w)
 			return
 		}
-		owners, err := b.owners(r.Context(), s, t.Claim.Installation)
+		owners, err := b.owners(r.Context(), s, t.Claims)
 		if err != nil {
 			http.Error(w, "GitHub unavailable", 502)
 			return
@@ -229,30 +227,44 @@ func (b Broker) Handler() http.Handler {
 			deny(w)
 			return
 		}
-		for _, c := range owners {
-			if !c.matches(t.Claim) {
-				continue
-			}
-			var next string
-			if step == "start" {
-				next = confirmations.put(t)
-				if next == "" {
-					http.Error(w, "Try again later", 429)
-					return
-				}
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(grant{c, next})
+		if len(owners) != len(t.Claims) {
+			deny(w)
 			return
 		}
-		deny(w)
+		// Even a rename changes what the user saw on the confirmation page.
+		verified := make(map[int64]bool)
+		for _, c := range owners {
+			if verified[c.Installation] || c != t.Claims[c.Installation] {
+				deny(w)
+				return
+			}
+			verified[c.Installation] = true
+		}
+		if err := reserve(r.Context(), b.Store, owners...); err != nil {
+			if errors.Is(err, errClaimed) {
+				http.Error(w, "Connection changed", 409)
+			} else {
+				http.Error(w, "Cannot save connections", 500)
+			}
+			return
+		}
+		var next string
+		if step == "start" {
+			next = confirmations.put(t)
+			if next == "" {
+				http.Error(w, "Try again later", 429)
+				return
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(grant{s.user, invite.Origin, next})
 	})
 	return protect(mux, b.Origin)
 }
 
 var loginPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$`)
 
-func (b Broker) owners(ctx context.Context, s session, installation int64) ([]claim, error) {
+func (b Broker) owners(ctx context.Context, s session, wanted map[int64]claim) ([]claim, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var result []claim
@@ -274,7 +286,7 @@ func (b Broker) owners(ctx context.Context, s session, installation int64) ([]cl
 			return result, errors.New("cannot list installations")
 		}
 		for _, i := range list.Installations {
-			if installation != 0 && installation != i.ID {
+			if _, ok := wanted[i.ID]; wanted != nil && !ok {
 				continue
 			}
 			a := i.Account
@@ -293,7 +305,7 @@ func (b Broker) owners(ctx context.Context, s session, installation int64) ([]cl
 				}
 				// Leave time for other organisations when listing choices.
 				budget := 15 * time.Second
-				if installation == 0 {
+				if wanted == nil {
 					budget = 3 * time.Second
 				}
 				membership, stop := context.WithTimeout(ctx, budget)
@@ -310,7 +322,7 @@ func (b Broker) owners(ctx context.Context, s session, installation int64) ([]cl
 				continue
 			}
 			result = append(result, claim{b.AppID, i.ID, a.ID, s.user, a.Login, b.Invites[s.user].Origin})
-			if installation != 0 {
+			if len(result) == len(wanted) {
 				return result, nil
 			}
 		}

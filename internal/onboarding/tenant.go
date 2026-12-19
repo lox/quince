@@ -21,8 +21,9 @@ type Tenant struct {
 }
 
 type grant struct {
-	Claim claim
-	Next  string
+	User        int64
+	Destination string
+	Next        string
 }
 
 const credentialKey = "pending/amp/v1"
@@ -64,6 +65,10 @@ func (a Tenant) Handler() http.Handler {
 		req.Header.Set("Authorization", "Bearer "+a.RuntimeKey)
 		var g grant
 		status := responseJSON(a.Client, req, &g)
+		if status == 409 {
+			render(w, view{Step: "conflict", Status: 409, Destination: a.Registry})
+			return
+		}
 		if status == 502 {
 			if start {
 				render(w, view{Step: "unavailable", Status: 502, Destination: a.Registry})
@@ -72,11 +77,11 @@ func (a Tenant) Handler() http.Handler {
 			}
 			return
 		}
-		if status != 200 || g.Claim.Destination != a.Origin || g.Claim.User != a.UserID || needsToken != (g.Next != "") {
+		if status != 200 || g.Destination != a.Origin || g.User != a.UserID || needsToken != (g.Next != "") {
 			deny(w)
 			return
 		}
-		pending := view{Step: "pending", Owner: g.Claim.Login, Actor: a.ActorID, Destination: a.Registry}
+		pending := view{Step: "pending", Actor: a.ActorID, Destination: a.Registry}
 		if start {
 			if !needsToken {
 				render(w, pending)
@@ -110,7 +115,7 @@ func (a Tenant) Handler() http.Handler {
 			return
 		}
 		if !created {
-			render(w, view{Step: "conflict", Status: 409})
+			render(w, view{Step: "conflict", Status: 409, Destination: a.Registry})
 			return
 		}
 		render(w, pending)
