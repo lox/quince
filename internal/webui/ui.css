@@ -100,8 +100,14 @@
 .dashboard .help {
   font-size: 13px;
 }
-.visually-hidden,
-.dashboard legend.visually-hidden {
+@media (width > 860px) {
+  .review-stat > .help:first-child {
+    position: absolute;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+.visually-hidden {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -134,7 +140,8 @@
   font: 600 14px/1.2 var(--font-sans);
   text-decoration: none;
   cursor: pointer;
-  white-space: nowrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .dashboard button:hover,
 .dashboard .button:hover {
@@ -336,7 +343,7 @@
   align-items: center;
   gap: 12px;
   min-height: 60px;
-  padding: 8px max(20px, calc((100vw - 1200px) / 2));
+  padding: 8px max(20px, calc((100% - 1160px) / 2));
   background: var(--green-900);
   border-bottom: 3px solid var(--gold);
 }
@@ -722,6 +729,26 @@
 }
 
 /* Reviews: integrations */
+.dashboard .reviews {
+  overflow-wrap: anywhere;
+}
+.dashboard .reviews > .heading {
+  align-items: center;
+}
+.dashboard .reviews > .heading > :is(h1, .button) {
+  flex: none;
+}
+.dashboard .review-nav {
+  display: flex;
+  margin-left: auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  font-weight: 600;
+}
+.dashboard h2[id] {
+  scroll-margin-top: 32px;
+}
 .dashboard .integration-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
@@ -736,17 +763,13 @@
   margin: 0;
   border-top: 3px solid var(--green-700);
 }
-.dashboard .integration-grid > .empty {
-  border-top-color: var(--gold);
-  grid-column: 1 / -1;
-  align-items: center;
-}
 .dashboard .integration-head {
   display: flex;
+  max-width: 100%;
   align-items: center;
   gap: 10px;
 }
-.dashboard .integration-head h2 {
+.dashboard .integration-head h3 {
   margin: 0;
   font-family: var(--font-mono);
   font-size: 16px;
@@ -893,9 +916,6 @@
   color: var(--ink);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-}
-.dashboard .review-stat > .help:first-child {
-  display: none;
 }
 .dashboard .review-findings {
   display: flex;
@@ -1117,7 +1137,7 @@
 .dashboard .review-setup > details > summary:hover {
   background: var(--inset);
 }
-.dashboard .review-setup fieldset {
+.dashboard .review-setup details fieldset {
   min-width: 0;
   margin: 0;
   padding: 0 22px 18px 41px;
@@ -1475,6 +1495,13 @@
   }
 }
 @media (max-width: 860px) {
+  .dashboard .reviews > .heading {
+    flex-wrap: wrap;
+  }
+  .dashboard .review-nav {
+    order: 1;
+    width: 100%;
+  }
   .dashboard .review-columns {
     display: none;
   }
@@ -1530,8 +1557,24 @@
     flex-wrap: wrap;
     align-items: flex-start;
   }
-  .dashboard .card {
+  .dashboard .card:not(.review-setup) {
     padding: 16px;
+  }
+  .dashboard #review-history .heading {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .dashboard #review-history .heading .button {
+    flex: none;
+  }
+  .dashboard .review-filters label {
+    flex-basis: 40%;
+  }
+  .dashboard .review-filters label:first-child {
+    flex-basis: 100%;
+  }
+  .dashboard .review-filters :is(input, select) {
+    min-width: 0;
   }
   .dashboard .review-list {
     margin: 0 -16px;
@@ -1550,10 +1593,10 @@
     grid-column: 1 / -1;
     padding-right: 20px;
   }
-  .dashboard .review-outcome {
+  .dashboard .review-summary .review-outcome {
     grid-column: 1 / -1;
-    grid-auto-flow: column;
-    justify-content: start;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
   }
@@ -1598,7 +1641,7 @@
   .dashboard .review-setup > details > summary {
     padding: 14px 16px;
   }
-  .dashboard .review-setup fieldset {
+  .dashboard .review-setup details fieldset {
     padding: 0 16px 16px;
   }
   .dashboard .review-repositories {

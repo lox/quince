@@ -1,6 +1,20 @@
 {{define "reviews"}}
 <div class="reviews">
-<div class="heading"><div>{{if .ReviewEditing}}<a class="back-link" href="/integrations/reviews">← Reviews</a><h1>{{if .ReviewExisting}}Configure {{.ReviewApp.ID}}{{else}}Add review integration{{end}}</h1><p class="sub">Connect GitHub repositories to Amp reviews. This integration belongs to your account.</p>{{else}}<h1>Reviews</h1><p class="sub">Manage your review integrations and follow their pull request reviews.</p>{{end}}</div>{{if not .ReviewEditing}}<a class="button primary" href="/integrations/reviews?new=1">Add review integration</a>{{end}}</div>
+{{if .ReviewEditing}}
+<div class="heading"><div><a class="back-link" href="/integrations/reviews">← Reviews</a><h1>{{if .ReviewExisting}}Configure {{.ReviewApp.ID}}{{else}}Add review integration{{end}}</h1><p class="sub">Connect GitHub repositories to Amp reviews. This integration belongs to your account.</p></div></div>
+{{else}}
+<div class="heading">
+<h1>Reviews</h1>
+{{if or .ReviewUsage .ReviewApps}}
+<nav class="review-nav" aria-label="Reviews">
+{{with .ReviewUsage}}<a href="#review-usage-heading">Usage</a>{{end}}
+{{if .ReviewApps}}<a href="#integrations">Integrations</a>{{end}}
+{{range $id, $count := .ReviewPendingCounts}}{{if $count}}<a class="integration-pending" href="/integrations/reviews?app={{$id}}">{{$id}} · {{$count}} awaiting approval</a>{{end}}{{end}}
+</nav>
+{{end}}
+<a class="button primary" href="/integrations/reviews?new=1">Add integration</a>
+</div>
+{{end}}
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{if .ReviewEditing}}<p class="help">New or changed secrets are not echoed back. Re-enter those values before saving again; existing saved secrets are retained.</p>{{end}}{{end}}
 {{if .Saved}}<p class="success" role="status">Review configuration saved. Existing jobs retain their frozen PR context; changed authorization cancels queued work.</p>{{end}}
 {{if .ReviewDemo}}<p class="note">Demo only · Use fake credentials. No reviews run and no GitHub or Amp requests are made.</p>{{end}}
@@ -30,7 +44,7 @@
 {{if .ReviewExisting}}<p class="help">Set this URL as your GitHub App's webhook:</p><p class="endpoint"><code>{{.ReviewWebhook}}{{.ReviewApp.ID}}</code></p>{{else}}<p class="help">Save the integration to get its webhook URL.</p>{{end}}
 </fieldset>
  </details>
-<details {{if or .Error (not .ReviewExisting)}}open{{end}}><summary>Amp execution · {{len .ReviewCredentials}} saved credentials</summary>
+<details {{if or .Error (not .ReviewExisting)}}open{{end}}><summary>Amp execution · {{len .ReviewCredentials}} saved credential{{if ne (len .ReviewCredentials) 1}}s{{end}}</summary>
 <fieldset><legend>Amp execution</legend>
 <p class="help">Use an <a href="https://ampcode.com/workspace/service-accounts" target="_blank" rel="noreferrer">Amp service account</a> API key with access to the mapped projects and the <code>reviewbot-v1</code> plugin. Your browser login manages Reviews; it does not pay for or launch reviews.</p>
 <div data-review-credentials>{{range $name, $saved := .ReviewCredentials}}<div class="form-grid" data-review-credential><label>Credential name<input name="credential_name" value="{{$name}}" {{if $saved}}readonly{{end}} required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,99}"></label><label>API key<input name="credential_key" type="password" autocomplete="new-password" {{if $saved}}placeholder="Saved; leave blank to retain"{{else}}required placeholder="Re-enter new API key"{{end}}></label>{{if not $saved}}<button type="button" data-review-remove="credential">Remove new credential</button>{{end}}</div>{{end}}</div>
@@ -75,6 +89,7 @@
 <template id="review-credential-template"><div class="form-grid" data-review-credential><label>Credential name<input name="credential_name" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,99}" placeholder="reviews-service-account"></label><label>API key<input name="credential_key" type="password" autocomplete="new-password" required placeholder="Amp service account API key"></label><button type="button" data-review-remove="credential">Remove new credential</button></div></template>
 <script src="/assets/reviews.js" defer></script>
 {{else}}
+{{template "review-history" .}}
 {{with .ReviewUsage}}{{$usage := reviewUsage .}}
 <section class="card review-usage" aria-labelledby="review-usage-heading">
 <div class="heading"><div><h2 id="review-usage-heading">Last 30 days</h2><p class="sub">{{$usage.From}} – {{$usage.To}} · UTC · today so far</p></div></div>
@@ -114,8 +129,22 @@
 {{else}}<p class="empty">No reviews requested in this period. Usage will appear after reviews run.</p>{{end}}
 </section>
 {{end}}
-<div class="integration-grid">{{range .ReviewApps}}<section class="card integration-card"><div class="integration-head"><h2>{{.ID}}</h2><span class="badge {{if .Enabled}}succeeded{{end}}">{{if .Enabled}}Enabled{{else}}Paused{{end}}</span></div><p class="sub">GitHub App {{.AppID}} · {{len .Installations}} approved installations · fail on {{.FailOn}} or above</p>{{$id := .ID}}{{with index $.ReviewPendingCounts .ID}}<a class="integration-pending" href="/integrations/reviews?app={{$id}}">{{.}} awaiting approval</a>{{end}}<ul class="integration-installations">{{range .Installations}}<li><strong>{{.Owner}}</strong><span class="help">{{len .Repositories}} configured repositories · {{.ExecutionCredential}}</span></li>{{end}}</ul><a class="button" href="/integrations/reviews?app={{.ID}}">Configure {{.ID}} →</a></section>{{else}}<div class="card empty"><img src="/assets/quince-mark.svg" alt="" width="56" height="56"><p>No review integrations yet. Add one to connect GitHub repositories to Amp.</p></div>{{end}}</div>
-<section class="card" id="review-history"><div class="heading"><div><h2>Review history</h2><p class="sub">Latest 100 jobs plus unresolved work · frozen commits and context · refresh to see progress</p></div><a class="button" href="{{if .ReviewRefresh}}{{.ReviewRefresh}}{{else}}/integrations/reviews{{end}}">Refresh</a></div>
+{{if .ReviewApps}}
+<h2 id="integrations">Integrations</h2>
+<div class="integration-grid">{{range .ReviewApps}}
+<section class="card integration-card">
+<div class="integration-head"><h3>{{.ID}}</h3><span class="badge {{if .Enabled}}succeeded{{end}}">{{if .Enabled}}Enabled{{else}}Paused{{end}}</span></div>
+<p class="sub">GitHub App {{.AppID}} · Fail on {{.FailOn}} or above</p>
+<ul class="integration-installations">{{range .Installations}}<li><strong>{{.Owner}}</strong><span class="help">{{len .Repositories}} {{if eq (len .Repositories) 1}}repository{{else}}repositories{{end}} · {{.ExecutionCredential}}</span></li>{{end}}</ul>
+<a class="button" href="/integrations/reviews?app={{.ID}}">Configure {{.ID}} →</a>
+</section>{{end}}</div>
+{{end}}
+{{end}}
+</div>
+{{end}}
+
+{{define "review-history"}}
+<section class="card" id="review-history"><div class="heading"><div><h2>Review history</h2><p class="sub">Latest 100 reviews plus unresolved work</p></div><a class="button" href="{{if .ReviewRefresh}}{{.ReviewRefresh}}{{else}}/integrations/reviews{{end}}">Refresh</a></div>
 <form class="review-filters" method="get" action="/integrations/reviews" role="search">
 <label>Repository<select name="repo"><option value="">All repositories</option>{{range .ReviewFilterRepositories}}<option value="{{.}}" {{if eq . $.ReviewFilter.Repository}}selected{{end}}>{{.}}</option>{{end}}</select></label>
 <label>Pull request<input name="pr" inputmode="numeric" pattern="#?[0-9]+" placeholder="Exact number" value="{{if .ReviewFilter.Number}}{{.ReviewFilter.Number}}{{end}}"></label>
@@ -152,10 +181,8 @@
 </dl>
 <p class="help">Elapsed includes queue time, shown separately, and all attempts; updates on refresh. Credits sum recorded usage across attempts. Est. is provider list-price cost, not an additional charge.</p>
 </div>
-</details>{{else}}<div class="empty"><img src="/assets/quince-mark.svg" alt="" width="56" height="56"><p>{{if or .ReviewFilter.Repository .ReviewFilter.Number .ReviewFilter.Status}}No reviews match these filters.{{else}}No reviews yet. Reviews will appear here when an enabled integration receives a pull request.{{end}}</p></div>{{end}}</div>
+</details>{{else}}<div class="empty"><img src="/assets/quince-mark.svg" alt="" width="56" height="56"><p>{{if or .ReviewFilter.Repository .ReviewFilter.Number .ReviewFilter.Status}}No reviews match these filters.{{else if not .ReviewApps}}Add an integration to review GitHub pull requests with Amp.{{else}}No reviews yet. Reviews will appear here when an enabled integration receives a pull request.{{end}}</p></div>{{end}}</div>
 </section>
-{{end}}
-</div>
 {{end}}
 
 {{define "review-installation"}}
