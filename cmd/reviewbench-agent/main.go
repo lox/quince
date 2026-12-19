@@ -97,6 +97,12 @@ func run() (err error) {
 	if err := os.WriteFile(settingsFile, config, 0o600); err != nil {
 		return err
 	}
+	capture := env("RB_CAPTURE_CANDIDATES") == "1"
+	candidatePath := filepath.Join(filepath.Dir(env("RB_OUT")), "candidates.json")
+	if capture && filepath.Clean(env("RB_OUT")) == candidatePath {
+		return fmt.Errorf("RB_OUT conflicts with candidate capture at %s", candidatePath)
+	}
+	candidates := []finding{}
 	// review runs one reviewer with production's retries, archives its
 	// thread, and returns its validated result anchored to changed lines.
 	changed := changedLines(string(diff))
@@ -129,6 +135,9 @@ func run() (err error) {
 			return reviews.Result{}, 0, err
 		}
 		result, omitted := reviews.Anchor(result, changed)
+		if capture {
+			candidates = appendFindings(candidates, result, mode)
+		}
 		return result, omitted, nil
 	}
 	first, omitted, err := review(ctx, reviews.ReviewMode)
@@ -160,21 +169,37 @@ func run() (err error) {
 		}
 	}
 
-	findings := []finding{}
-	for _, f := range result.Findings {
-		findings = append(findings, finding{File: f.Path, StartLine: f.StartLine, EndLine: f.EndLine, Producer: agent,
-			Message: fmt.Sprintf("[%s] %s: %s Suggested fix: %s", f.Severity, f.Title, f.Message, f.Suggestion)})
+	write := func(path string, findings []finding) error {
+		b, err := json.MarshalIndent(map[string]any{
+			"pr":       map[string]any{"repo": "https://github.com/" + env("RB_NWO"), "pr_number": number, "base": env("RB_BASE"), "head": env("RB_HEAD")},
+			"agent":    agent,
+			"findings": findings,
+		}, "", "  ")
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(path, b, 0o644)
 	}
-	b, _ := json.MarshalIndent(map[string]any{
-		"pr":       map[string]any{"repo": "https://github.com/" + env("RB_NWO"), "pr_number": number, "base": env("RB_BASE"), "head": env("RB_HEAD")},
-		"agent":    agent,
-		"findings": findings,
-	}, "", "  ")
-	if err := os.WriteFile(env("RB_OUT"), b, 0o644); err != nil {
+	findings := appendFindings([]finding{}, result, agent)
+	if err := write(env("RB_OUT"), findings); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "agent: %d finding(s), %d omitted off changed lines\n", len(findings), omitted)
+	if capture {
+		// try-agent.sh skips copying published findings on a nonzero exit.
+		if err := write(candidatePath, candidates); err != nil {
+			fmt.Fprintf(os.Stderr, "agent: candidate capture failed: %v\n", err)
+		}
+	}
 	return nil
+}
+
+func appendFindings(findings []finding, result reviews.Result, producer string) []finding {
+	for _, f := range result.Findings {
+		findings = append(findings, finding{File: f.Path, StartLine: f.StartLine, EndLine: f.EndLine, Producer: producer,
+			Message: fmt.Sprintf("[%s] %s: %s Suggested fix: %s", f.Severity, f.Title, f.Message, f.Suggestion)})
+	}
+	return findings
 }
 
 // shutdownGrace is how long the CLI may keep running after its terminal result.
