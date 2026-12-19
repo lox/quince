@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Restore any missing tool links without installing or downloading tools.
+mise reshim
