@@ -7,6 +7,7 @@ steps:
     # Only trusted repository branches share this volume. Keep fork builds disabled.
     cache: /quince-cache
     env:
+      MISE_DATA_DIR: /quince-cache/mise
       GOCACHE: /quince-cache/go-build
       GOMODCACHE: /quince-cache/go-mod
       # Reuse compiled packages across checkout paths, but always run tests.
