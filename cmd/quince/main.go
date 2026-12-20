@@ -19,7 +19,6 @@ import (
 	"ampcode.com/lox/quince/internal/onboarding"
 	"ampcode.com/lox/quince/internal/reviews"
 	"ampcode.com/lox/quince/internal/store"
-	"golang.org/x/oauth2"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/semaphore"
 )
@@ -111,23 +110,10 @@ func serve(ctx context.Context, c accountConfig, listen string) error {
 		return err
 	}
 	defer registry.close()
-	cfg := browserauth.Config{BaseURL: c.Config.BaseURL, AmpUserID: c.Config.AmpUserID, ClientID: os.Getenv("AMP_LOGIN_CLIENT_ID"), ClientSecret: os.Getenv("AMP_OIDC_SECRET"), WorkspaceID: os.Getenv("AMP_WORKSPACE_ID"), APIBaseURL: os.Getenv("AMP_API_BASE_URL")}
-	if os.Getenv("FLY_APP_NAME") != "" {
-		cfg.TrustedClientIPHeader = "Fly-Client-IP"
-	}
-	identity, _ := json.Marshal([]string{"amp-login/v2", cfg.ClientID, cfg.WorkspaceID})
-	cfg.SessionKey, err = accountKey(os.Getenv("QUINCE_SESSION_KEY"), accountKeyVersion, "browser-session", identity)
-	if err != nil {
-		return err
-	}
-	cfg.Login = func(ctx context.Context, id string, _ *oauth2.Token) error { return registry.provision(ctx, id) }
-	auth, err := browserauth.New(ctx, cfg)
-	if err != nil {
-		return err
-	}
 	mux := http.NewServeMux()
-	auth.Register(mux)
-	if err := registerSetup(mux, auth, c.Config, primary.store); err != nil {
+	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	auth, err := registerBrowser(mux, c.Config, primary.store, client)
+	if err != nil {
 		return err
 	}
 	mux.HandleFunc("/mcp", registry.workload)
@@ -139,9 +125,8 @@ func serve(ctx context.Context, c accountConfig, listen string) error {
 	if err != nil {
 		return err
 	}
-	registry.start = func(a *accountRuntime) { group.Go(func() error { return a.gateway.Reviews.Run(ctx) }) }
 	for _, a := range registry.accounts() {
-		registry.start(a)
+		group.Go(func() error { return a.gateway.Reviews.Run(ctx) })
 	}
 	group.Go(func() error {
 		err := server.Serve(listener)
@@ -159,30 +144,34 @@ func serve(ctx context.Context, c accountConfig, listen string) error {
 	return group.Wait()
 }
 
-// Only the primary Amp owner can link the existing Reviewbot installations.
-func registerSetup(mux *http.ServeMux, auth *browserauth.Auth, cfg gateway.Config, db *store.Store) error {
+func registerBrowser(mux *http.ServeMux, cfg gateway.Config, db *store.Store, client *http.Client) (*browserauth.Auth, error) {
 	clientID := os.Getenv("QUINCE_GITHUB_CLIENT_ID")
-	if clientID == "" {
-		return nil
-	}
 	user, err := strconv.ParseInt(os.Getenv("QUINCE_GITHUB_USER_ID"), 10, 64)
 	actor := os.Getenv("QUINCE_AMP_SERVICE_ACCOUNT_ID")
 	secret := os.Getenv("QUINCE_GITHUB_CLIENT_SECRET")
-	if err != nil || user <= 0 || actor == "" || secret == "" || cfg.AmpUserID == "" {
-		return errors.New("owner setup requires a GitHub user ID, client secret, Amp owner and service account ID")
+	if err != nil || user <= 0 || actor == "" {
+		return nil, errors.New("owner setup requires a positive GitHub user ID and Amp service account ID")
 	}
 	b := onboarding.Broker{
 		Origin: cfg.BaseURL, AppID: 4690225, Slug: "quince-reviewbot",
-		ClientID: clientID, ClientSecret: secret, Store: db,
-		Client: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		Store: db, Client: client,
 	}
 	setup := b.OwnerHandler(user, actor)
-	mux.Handle("/setup/", auth.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if browserauth.Subject(r.Context()) != cfg.AmpUserID {
-			http.NotFound(w, r)
-			return
-		}
-		setup.ServeHTTP(w, r)
-	})))
-	return nil
+	// A change of provider or either side of the owner mapping ends old sessions.
+	identity, _ := json.Marshal([]string{"github-login/v1", cfg.BaseURL, clientID, strconv.FormatInt(user, 10), cfg.AmpUserID})
+	key, err := accountKey(os.Getenv("QUINCE_SESSION_KEY"), accountKeyVersion, "browser-session", identity)
+	if err != nil {
+		return nil, err
+	}
+	c := browserauth.Config{BaseURL: cfg.BaseURL, AmpUserID: cfg.AmpUserID, ClientID: clientID, ClientSecret: secret, SessionKey: key, Client: client, Setup: setup}
+	if os.Getenv("FLY_APP_NAME") != "" {
+		c.TrustedClientIPHeader = "Fly-Client-IP"
+	}
+	auth, err := browserauth.New(c)
+	if err != nil {
+		return nil, err
+	}
+	auth.Register(mux)
+	mux.Handle("/setup/", auth.Require(setup))
+	return auth, nil
 }

@@ -121,80 +121,121 @@ func chooserTicket(tickets *cache[handoff], session string, shown map[int64]clai
 
 // Handler serves a single broker with process-local sessions.
 func (b Broker) Handler() http.Handler {
-	return b.handler("", nil)
+	return b.handler("", nil, new(cache[session]))
 }
 
-// OwnerHandler runs inside the primary owner's authenticated dashboard only.
-// There is no remote handoff or externally reachable redemption endpoint.
-func (b Broker) OwnerHandler(user int64, actor string) http.Handler {
+// OwnerSetup shares the dashboard's GitHub login for ten minutes. Only an
+// opaque handle leaves the server, never the GitHub access token.
+type OwnerSetup struct {
+	http.Handler
+	broker   Broker
+	sessions cache[session]
+}
+
+func (b Broker) OwnerHandler(user int64, actor string) *OwnerSetup {
 	const prefix = "/setup"
 	b.Invites = map[int64]Invite{user: {Origin: b.Origin + prefix}}
 	a := Tenant{UserID: user, ActorID: actor, Registry: b.Origin + prefix + "/", Store: b.Store, Client: b.Client}
-	return http.StripPrefix(prefix, b.handler(prefix, &a))
+	s := &OwnerSetup{broker: b}
+	s.Handler = http.StripPrefix(prefix, b.handler(prefix, &a, &s.sessions))
+	return s
 }
 
-func (b Broker) handler(prefix string, local *Tenant) http.Handler {
+const cookie = "__Host-quince-join"
+
+func setCookie(w http.ResponseWriter, value string) {
+	http.SetCookie(w, &http.Cookie{Name: cookie, Value: value, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 600})
+}
+
+func (s *OwnerSetup) Logout(w http.ResponseWriter, r *http.Request) {
+	s.sessions.get(cookieValue(r, cookie), true)
+	http.SetCookie(w, &http.Cookie{Name: cookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1})
+}
+
+// Login checks the pinned numeric user before either session is issued.
+func (s *OwnerSetup) Login(w http.ResponseWriter, r *http.Request, token string) (string, int) {
+	s.sessions.get(cookieValue(r, cookie), true)
+	return s.broker.signIn(w, r.Context(), token, &s.sessions)
+}
+
+func (b Broker) signIn(w http.ResponseWriter, ctx context.Context, token string, sessions *cache[session]) (string, int) {
+	var user struct {
+		ID    int64
+		Login string
+	}
+	if readJSON(ctx, b.Client, "https://api.github.com/user", token, &user) != 200 || user.ID <= 0 {
+		return "", http.StatusBadGateway
+	}
+	if b.Invites[user.ID].Origin == "" {
+		return "", http.StatusForbidden
+	}
+	key := sessions.put(session{user.ID, token})
+	if key == "" {
+		return "", http.StatusTooManyRequests
+	}
+	// Drop the token even when no subsequent login triggers cache cleanup.
+	time.AfterFunc(10*time.Minute, func() { sessions.get(key, true) })
+	setCookie(w, key)
+	if !loginPattern.MatchString(user.Login) {
+		user.Login = ""
+	}
+	return user.Login, http.StatusOK
+}
+
+func (b Broker) handler(prefix string, local *Tenant, sessions *cache[session]) http.Handler {
 	mux := http.NewServeMux()
-	var states cache[string]
-	var sessions cache[session]
 	var tickets, confirmations cache[handoff]
-	oauth := oauth2.Config{ClientID: b.ClientID, ClientSecret: b.ClientSecret, Endpoint: github.Endpoint, RedirectURL: b.Origin + prefix + "/callback"}
-	oauth.Endpoint.AuthStyle = oauth2.AuthStyleInParams
-	const cookie = "__Host-quince-join"
-	setCookie := func(w http.ResponseWriter, value string) {
-		http.SetCookie(w, &http.Cookie{Name: cookie, Value: value, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 600})
+	if local == nil {
+		var states cache[string]
+		oauth := oauth2.Config{ClientID: b.ClientID, ClientSecret: b.ClientSecret, Endpoint: github.Endpoint, RedirectURL: b.Origin + prefix + "/callback"}
+		oauth.Endpoint.AuthStyle = oauth2.AuthStyleInParams
+		signOut := func(r *http.Request) {
+			key := cookieValue(r, cookie)
+			sessions.get(key, true)
+			chooserTicket(&tickets, key, nil)
+		}
+		mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
+			signOut(r)
+			verifier := oauth2.GenerateVerifier()
+			state := states.put(verifier)
+			if state == "" {
+				http.Error(w, "Try again later", 429)
+				return
+			}
+			setCookie(w, state)
+			http.Redirect(w, r, oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier)), 303)
+		})
+		mux.HandleFunc("GET /callback", func(w http.ResponseWriter, r *http.Request) {
+			state := r.URL.Query().Get("state")
+			if state == "" || cookieValue(r, cookie) != state {
+				deny(w)
+				return
+			}
+			verifier, ok := states.get(state, true)
+			if !ok || r.URL.Query().Get("code") == "" {
+				deny(w)
+				return
+			}
+			ctx := context.WithValue(r.Context(), oauth2.HTTPClient, b.Client)
+			token, err := oauth.Exchange(ctx, r.URL.Query().Get("code"), oauth2.VerifierOption(verifier))
+			if err != nil {
+				deny(w)
+				return
+			}
+			if _, status := b.signIn(w, ctx, token.AccessToken, sessions); status != http.StatusOK {
+				deny(w)
+				return
+			}
+			http.Redirect(w, r, prefix+"/", 303)
+		})
+		mux.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {
+			signOut(r)
+			setCookie(w, "")
+			http.Redirect(w, r, prefix+"/", 303)
+		})
+	} else {
+		mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/auth/github/login?setup=1", 303) })
 	}
-	signOut := func(r *http.Request) {
-		key := cookieValue(r, cookie)
-		sessions.get(key, true)
-		chooserTicket(&tickets, key, nil)
-	}
-	mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
-		signOut(r)
-		verifier := oauth2.GenerateVerifier()
-		state := states.put(verifier)
-		if state == "" {
-			http.Error(w, "Try again later", 429)
-			return
-		}
-		setCookie(w, state)
-		http.Redirect(w, r, oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier)), 303)
-	})
-	mux.HandleFunc("GET /callback", func(w http.ResponseWriter, r *http.Request) {
-		state := r.URL.Query().Get("state")
-		if state == "" || cookieValue(r, cookie) != state {
-			deny(w)
-			return
-		}
-		verifier, ok := states.get(state, true)
-		if !ok || r.URL.Query().Get("code") == "" {
-			deny(w)
-			return
-		}
-		ctx := context.WithValue(r.Context(), oauth2.HTTPClient, b.Client)
-		token, err := oauth.Exchange(ctx, r.URL.Query().Get("code"), oauth2.VerifierOption(verifier))
-		if err != nil {
-			deny(w)
-			return
-		}
-		var user struct{ ID int64 }
-		if readJSON(ctx, b.Client, "https://api.github.com/user", token.AccessToken, &user) != 200 || user.ID <= 0 || b.Invites[user.ID].Origin == "" {
-			deny(w)
-			return
-		}
-		key := sessions.put(session{user.ID, token.AccessToken})
-		if key == "" {
-			http.Error(w, "Try again later", 429)
-			return
-		}
-		setCookie(w, key)
-		http.Redirect(w, r, prefix+"/", 303)
-	})
-	mux.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {
-		signOut(r)
-		setCookie(w, "")
-		http.Redirect(w, r, prefix+"/", 303)
-	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		// GitHub's setup URL points here. Never trust an installation_id in the redirect.
 		key := cookieValue(r, cookie)
@@ -208,7 +249,7 @@ func (b Broker) handler(prefix string, local *Tenant) http.Handler {
 			render(w, view{Step: "unavailable", Status: 502, Destination: b.Origin + prefix})
 			return
 		}
-		v := view{Step: "choose", Slug: b.Slug, Partial: lookupErr != nil, Destination: b.Invites[s.user].Origin}
+		v := view{Step: "choose", Local: local != nil, Slug: b.Slug, Partial: lookupErr != nil, Destination: b.Invites[s.user].Origin}
 		shown := make(map[int64]claim)
 		for _, c := range owners {
 			_, err := c.linked(r.Context(), b.Store)
