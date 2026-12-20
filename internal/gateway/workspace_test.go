@@ -193,6 +193,88 @@ func TestProjectPreview(t *testing.T) {
 	}
 }
 
+func TestWorkspaceDefault(t *testing.T) {
+	g, st, _ := workspaceFixture(t, &reviews.GitHub{})
+	h, cookie := adminUI(t, g)
+	get := func(path string) string { return formRequest(h, cookie, "GET", path, nil).Body.String() }
+	post := func(path string, f url.Values, want int) {
+		t.Helper()
+		if w := formRequest(h, cookie, "POST", path, f); w.Code != want {
+			t.Fatalf("%s: got %d, want %d", path, w.Code, want)
+		}
+	}
+	const change = "/connections?default=family"
+	c, rev := g.Reviews.Snapshot()
+	if c.DefaultCredential != "old" || !strings.Contains(get(change), "lox/other") || strings.Contains(get(change), `name="billing"`) {
+		t.Fatal("missing match must block a default change")
+	}
+	// The old key cannot list projects, but a pin changes no execution binding.
+	pin := url.Values{"revision": {rev}, "account": {"old"}, "action": {"assign"}, "step": {"preview"}, "repository": {"lox/other"}}
+	post("/repositories", pin, 200)
+	pin.Set("step", "confirm")
+	pin.Set("billing", "on")
+	pin.Set("project:lox/other", "lox/foreign")
+	post("/repositories", pin, 400)
+	pin.Set("project:lox/other", "lox/other")
+	post("/repositories", pin, 303)
+	c, rev = g.Reviews.Snapshot()
+	pin.Set("revision", rev)
+	pin.Set("step", "preview")
+	pin.Add("repository", "lox/repo")
+	post("/repositories", pin, 200)
+	edit := formRequest(h, cookie, "POST", "/repositories", url.Values{"revision": {rev}, "repository": {"lox/new"}})
+	if edit.Code != 200 || !strings.Contains(edit.Body.String(), `value="assign"`) || strings.Contains(edit.Body.String(), `value="enable" selected`) {
+		t.Fatal("editing a single new repository should preserve review status")
+	}
+	app := c.Integrations["shared"]
+	rows := app.Installations[0].Repositories
+	rows[0].Enabled = false
+	rows[0].FailOn = "medium"
+	if err := g.Reviews.SaveWorkspace(t.Context(), app, nil, rev); err != nil {
+		t.Fatal(err)
+	}
+	_, rev = g.Reviews.Snapshot()
+	body := get(change)
+	if !strings.Contains(body, "1 on · 1 off") || strings.Contains(body, "lox/other") {
+		t.Fatal("default preview changed an override or missed a disabled repository")
+	}
+	f := url.Values{"revision": {rev}, "project:lox/repo": {"family/personal"}, "project:sporevm/cli": {"family/cli"}}
+	post(change, f, 400)
+	f.Set("billing", "on")
+	f.Set("project:lox/repo", "family/cli")
+	post(change, f, 400)
+	f.Set("project:lox/repo", "family/personal")
+	post(change, f, 303)
+	post(change, f, 400)
+	raw, err := st.LoadToken(t.Context(), store.KeyReviewsConfig)
+	if err != nil || json.Unmarshal(raw, &c) != nil || c.DefaultCredential != "family" {
+		t.Fatal("did not persist default")
+	}
+	inst := c.Integrations["shared"].Installations
+	r := inst[0].Repositories[0]
+	if r.Enabled || !r.UseDefault || r.FailOn != "medium" || r.Project != "family/personal" || r.Account(inst[0]) != "family" || inst[0].Repositories[1].Account(inst[0]) != "old" || !inst[1].Repositories[0].Enabled || inst[1].Repositories[0].Project != "family/cli" {
+		t.Fatal("wrong migrated bindings")
+	}
+	_, rev = g.Reviews.Snapshot()
+	post("/connections?remove=old", url.Values{"revision": {rev}, "remove": {"old"}}, 400)
+	post("/connections?remove=family", url.Values{"revision": {rev}, "remove": {"family"}}, 400)
+	if !strings.Contains(get("/repositories"), "Default · family") {
+		t.Fatal("inherited account is not visible")
+	}
+	// Pinning the current default and returning to inheritance must be
+	// distinguishable even though both use the same key and project today.
+	for _, account := range []string{"family", ""} {
+		_, rev = g.Reviews.Snapshot()
+		post("/repositories", url.Values{"revision": {rev}, "account": {account}, "action": {"assign"}, "step": {"confirm"},
+			"repository": {"lox/repo", "sporevm/cli"}, "billing": {"on"}, "project:lox/repo": {"family/personal"}, "project:sporevm/cli": {"family/cli"}}, 303)
+		inst = g.Reviews.Configuration().Integrations["shared"].Installations
+		off, on := inst[0].Repositories[0], inst[1].Repositories[0]
+		if off.UseDefault != (account == "") || on.UseDefault != off.UseDefault || off.Enabled || !on.Enabled || off.FailOn != "medium" {
+			t.Fatal("bulk assignment lost review status, inheritance or rules")
+		}
+	}
+}
+
 func TestWorkspaceConfirmation(t *testing.T) {
 	g, st, in := workspaceFixture(t, &reviews.GitHub{})
 	h, cookie := adminUI(t, g)

@@ -244,9 +244,13 @@ func (j Job) Timing(now time.Time) Timing {
 func (j Job) headKey() string { return hash([]any{j.RepositoryID, j.Number, j.HeadSHA}) }
 func (j Job) pullKey() string { return hash([]any{j.RepositoryID, j.Number}) }
 
+func (j Job) needsThreadCleanup() bool {
+	return slices.ContainsFunc(j.Threads, func(t Thread) bool { return !t.Archived || t.Usage == nil && t.UsageError == "" })
+}
+
 func (j Job) record() store.ReviewRecord {
 	b, _ := json.Marshal(j)
-	pending := j.Status != store.ReviewQueued && j.Status != store.ReviewRunning && slices.ContainsFunc(j.Threads, func(t Thread) bool { return !t.Archived || t.Usage == nil && t.UsageError == "" })
+	pending := j.Status != store.ReviewQueued && j.Status != store.ReviewRunning && j.needsThreadCleanup()
 	pending = pending || j.Accepted != nil && j.Accepted.Pending
 	return store.ReviewRecord{ID: j.ID, Scope: j.App, Delivery: j.Delivery, Head: j.headKey(), Pull: j.pullKey(), Status: j.Status, Created: j.Created, Revision: j.Revision, Payload: b, Cleanup: pending, MaintenanceAt: j.CleanupAt}
 }

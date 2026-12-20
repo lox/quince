@@ -51,7 +51,14 @@ that access. Ensure the execution account loads the pinned review-mode plugin.
 Store the key once under a name such as `reviews-bot`. Repositories on the same
 or different installations can share one credential, or use separate service
 accounts for different trust/billing boundaries. New keys must start with `sgamp_sa_`.
-Use **Connections → Replace key** to rotate a key after cleanup. Scoped tokens cannot run the CLI.
+The first connection becomes this owner's default. In **Repositories**, use
+**Keep current review status** to pin an account or return to the default without
+turning reviews on. New repositories follow the default but start off.
+**Connections → Make default** previews all inherited assignments across GitHub
+accounts, including disabled ones. Resolve missing matches and choose among
+ambiguous projects before confirming the billing change. Pinned accounts and
+review rules stay unchanged. Use **Rotate key** only for the same Amp account
+after cleanup. Scoped tokens cannot run the CLI.
 The service does not prove the key's owner or introspect its scopes before launch.
 Keep **Members Can Drive Threads** off unless workspace members should be able to
 use the account's connected access. When enabled, new service-account orb threads
@@ -59,9 +66,13 @@ are workspace-shared and multiplayer; do not assume the service's visibility
 setting overrides Amp workspace policy.
 
 All configuration and credentials have one source of truth: the encrypted
-`reviews/config/v1` record in the owner's database. Version 2 rows inherit their
-installation's account until saved. Saving repository settings writes version 3 with
-explicit repository assignments. Earlier binaries reject this version
+`reviews/config/v1` record in the owner's database. For versions 2 and 3, Quince
+uses a single shared installation account as the default, falling back to the
+sole assigned account or sole saved key when no previous bindings exist.
+It preserves other assignments as pins and leaves ambiguous defaults unset.
+Saving repository settings writes version 4 with the resolved account and whether
+each repository follows the default. Changing GitHub App credentials at startup
+also writes version 4. Earlier binaries reject this version
 to avoid charging the wrong account. Snapshot before upgrading and roll forward
 after edits rather than starting an older worker on the updated database. App keys
 live in the encrypted App record; execution keys live in the account's named credential map,
@@ -78,7 +89,9 @@ Pausing/removing already verified configuration needs no GitHub request.
 Removing an installation or repository retains history and cleanup access to its
 original named execution key. Drain cleanup before rotating that key: old jobs
 never borrow a replacement to archive threads or read usage. Saved execution
-credentials are retained even when no installation currently selects them.
+credentials stay until you choose **Connections → Remove**. Only remove a
+non-default account after moving its pins and draining queued, running, unknown
+and cleanup work. Revoke the old key in Amp only if nothing else uses it.
 
 ## Configure a review integration
 

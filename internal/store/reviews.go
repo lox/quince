@@ -159,7 +159,16 @@ func (s *Store) Review(ctx context.Context, id string) (ReviewRecord, error) {
 // VisitReviews reads a creation-time window from one snapshot without retaining
 // all decrypted payloads in memory. The visitor must not write to the store.
 func (s *Store) VisitReviews(ctx context.Context, since, until int64, visit func(ReviewRecord) error) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+reviewColumns+` FROM reviews WHERE created>=? AND created<?`, since, until)
+	return s.visitReviews(ctx, visit, `created>=? AND created<?`, since, until)
+}
+
+// VisitOutstandingReviews includes every job that might still need its original key.
+func (s *Store) VisitOutstandingReviews(ctx context.Context, visit func(ReviewRecord) error) error {
+	return s.visitReviews(ctx, visit, `cleanup=1 OR status IN ('queued','running','unknown')`)
+}
+
+func (s *Store) visitReviews(ctx context.Context, visit func(ReviewRecord) error, where string, args ...any) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+reviewColumns+` FROM reviews WHERE `+where, args...)
 	if err != nil {
 		return err
 	}
