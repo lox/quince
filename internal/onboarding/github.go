@@ -93,6 +93,7 @@ type Broker struct {
 type session struct {
 	user  int64
 	token string
+	state string
 }
 
 type handoff struct {
@@ -147,8 +148,14 @@ func setCookie(w http.ResponseWriter, value string) {
 	http.SetCookie(w, &http.Cookie{Name: cookie, Value: value, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 600})
 }
 
-func (s *OwnerSetup) Logout(w http.ResponseWriter, r *http.Request) {
+func (s *OwnerSetup) Logout(w http.ResponseWriter, r *http.Request, state string) {
 	s.sessions.get(cookieValue(r, cookie), true)
+	// The browser may still be waiting for the replacement setup cookie.
+	if state != "" {
+		s.sessions.mu.Lock()
+		maps.DeleteFunc(s.sessions.entries, func(_ string, e entry[session]) bool { return e.value.state == state })
+		s.sessions.mu.Unlock()
+	}
 	http.SetCookie(w, &http.Cookie{Name: cookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1})
 }
 
@@ -176,10 +183,11 @@ func (b Broker) verify(ctx context.Context, token string) (verifiedLogin, int) {
 	if !loginPattern.MatchString(user.Login) {
 		user.Login = ""
 	}
-	return verifiedLogin{user.Login, session{user.ID, token}}, http.StatusOK
+	return verifiedLogin{user.Login, session{user: user.ID, token: token}}, http.StatusOK
 }
 
-func (s *OwnerSetup) Login(w http.ResponseWriter, r *http.Request, user verifiedLogin) bool {
+func (s *OwnerSetup) Login(w http.ResponseWriter, r *http.Request, user verifiedLogin, state string) bool {
+	user.session.state = state
 	if !user.start(w, &s.sessions) {
 		return false
 	}

@@ -422,6 +422,7 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
+	_, signedIn := a.session(r)
 	cv, ok := a.readSignedCookie(r, stateCookie)
 	if !ok || cv.State == "" || len(r.URL.Query()["state"]) != 1 || r.URL.Query().Get("state") != cv.State {
 		http.Error(w, "invalid authentication state", http.StatusBadRequest)
@@ -472,12 +473,16 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "sign-in expired or cancelled", http.StatusBadRequest)
 		return
 	}
-	if !a.setup.Login(w, r, login) {
+	if !a.setup.Login(w, r, login, cv.State) {
 		a.mu.Unlock()
 		failed(http.StatusTooManyRequests)
 		return
 	}
-	a.setSignedCookie(w, sessionCookie, cookieValue{Subject: a.owner, Profile: &Profile{Name: login.Name}, Expires: a.now().Add(sessionTTL).Unix()}, sessionTTL)
+	// A setup refresh must never restore a dashboard cookie that another
+	// tab cleared while this response was in transit.
+	if !signedIn {
+		a.setSignedCookie(w, sessionCookie, cookieValue{Subject: a.owner, Profile: &Profile{Name: login.Name}, Expires: a.now().Add(sessionTTL).Unix()}, sessionTTL)
+	}
 	a.mu.Unlock()
 	target := "/" + pending.dashboardQuery
 	if pending.dashboardQuery == "?setup=1" {
@@ -492,12 +497,13 @@ func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.setup != nil {
-		if cv, ok := a.readSignedCookie(r, stateCookie); ok {
+		cv, ok := a.readSignedCookie(r, stateCookie)
+		if ok {
 			a.mu.Lock()
 			delete(a.states, cv.State)
 			a.mu.Unlock()
 		}
-		a.setup.Logout(w, r)
+		a.setup.Logout(w, r, cv.State)
 		a.clearCookie(w, stateCookie)
 	}
 	a.clearCookie(w, sessionCookie)
