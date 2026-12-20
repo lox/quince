@@ -216,6 +216,9 @@ func (s *Service) recoverAnswer(ctx context.Context, gh *githubSession, key stri
 		return true, nil
 	}
 	text, err := s.executor(key).Answer(ctx, key, j.Threads[first].ID)
+	if errors.Is(err, errReviewSource) {
+		return true, s.recoverClose(ctx, gh, j, store.ReviewFailed, err.Error())
+	}
 	if err != nil {
 		return true, nil
 	}

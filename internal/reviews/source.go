@@ -32,17 +32,39 @@ func receipt(key, thread string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func validReceipt(text, key, thread string) bool {
-	var r struct{ SourceReceipt string }
-	return json.Unmarshal([]byte(reviewJSON(text)), &r) == nil && r.SourceReceipt == receipt(key, thread)
+var errReviewSource = errors.New("reviewer could not retrieve or verify the source")
+
+// A failed download has no receipt. Only pass fixed diagnostics to GitHub,
+// never unverified reviewer text or an upstream response body.
+func verifySource(text, key, thread string) error {
+	var r struct {
+		SourceReceipt string
+		SourceError   int
+	}
+	if json.Unmarshal([]byte(reviewJSON(text)), &r) != nil {
+		return fmt.Errorf("%w: no valid response with a source receipt", errReviewSource)
+	}
+	switch r.SourceError {
+	case 413:
+		return fmt.Errorf("%w: Git pack exceeds %d MiB (HTTP 413)", errReviewSource, packLimit>>20)
+	case 401, 403, 404, 429, 500, 502, 503, 504:
+		return fmt.Errorf("%w: HTTP %d", errReviewSource, r.SourceError)
+	case 0:
+		if r.SourceReceipt == receipt(key, thread) {
+			return nil
+		}
+		return fmt.Errorf("%w: missing or incorrect source receipt", errReviewSource)
+	default:
+		return errReviewSource
+	}
 }
 
 func sourcePrompt(j Job, audience string) string {
 	// Only the frozen comparison endpoints are available, not earlier reviews.
 	j.Previous = nil
-	return fmt.Sprintf(`Review %s. First retrieve the frozen Git pack from %s/%s. Use a single Python process to capture amp orb id-token --audience %s --ttl-seconds 60 and GET that URL with the token as Bearer, without redirects. Never log, save or pass the token in arguments. Quince may still be recording your thread. On HTTP 403, 5xx or connection failure retry up to three times, waiting 10 seconds and minting a fresh token each time. Never contact GitHub or use other credentials.
-On HTTP 413 stop without retrying and report that the source exceeds the Git pack size limit.
-Verify the pack SHA256 against X-Quince-SHA256 and keep X-Quince-Receipt for the final JSON. In a fresh git init with hooks disabled write %s and %s (one SHA per line) to .git/shallow, import with git index-pack --stdin, check out the second SHA detached and verify HEAD. Use git diff %s %s (GitHub's merge base and the exact PR head). Do not add remotes or initialise submodules. If retrieval or verification fails, stop and report the failure without a review.
+	return fmt.Sprintf(`Review %s. First retrieve the frozen Git pack from %s/%s. Use a single Python process to capture amp orb id-token --audience %s --ttl-seconds 60 and GET that URL without redirects. Set both headers on every request: Authorization: Bearer <token> and User-Agent: Quince-Reviewer/1.0 (+https://quince.sh). Never log, save or pass the token in arguments. Quince may still be recording your thread. On HTTP 403, 5xx or connection failure retry up to three times, waiting 10 seconds and minting a fresh token each time. Never contact GitHub or use other credentials.
+Verify the pack SHA256 against X-Quince-SHA256 and keep X-Quince-Receipt for the final JSON. In a fresh git init with hooks disabled write %s and %s (one SHA per line) to .git/shallow, import with git index-pack --stdin, check out the second SHA detached and verify HEAD. Use git diff %s %s (GitHub's merge base and the exact PR head). Do not add remotes or initialise submodules.
+If retrieval or verification fails, stop and return only {"sourceError":403}, replacing 403 with the actual HTTP error status or -1 for a non-HTTP failure. Do not retry HTTP 413. Only after verification succeeds, follow the review instructions and output format below.
 `, j.String(), audience, j.ID, audience, j.MergeBase, j.HeadSHA, j.MergeBase, j.HeadSHA) + instructions(j)
 }
 

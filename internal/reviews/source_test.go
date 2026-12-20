@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -82,11 +83,14 @@ func TestReviewPack(t *testing.T) {
 	if got := git(orb, nil, "remote"); got != "" {
 		t.Fatal(got)
 	}
-	t.Run("two restarts before download", func(t *testing.T) { testScopedRestart(t, repo, base, head, false) })
-	t.Run("terminal error after restart", func(t *testing.T) { testScopedRestart(t, repo, base, head, true) })
+	t.Run("two restarts before download", func(t *testing.T) { testScopedRestart(t, repo, base, head, false, 0) })
+	t.Run("terminal error after restart", func(t *testing.T) { testScopedRestart(t, repo, base, head, true, 0) })
+	for _, status := range []int{403, 413} {
+		t.Run(fmt.Sprintf("HTTP %d after restart", status), func(t *testing.T) { testScopedRestart(t, repo, base, head, false, status) })
+	}
 }
 
-func testScopedRestart(t *testing.T, repo, base, head string, terminal bool) {
+func testScopedRestart(t *testing.T, repo, base, head string, terminal bool, sourceStatus int) {
 	ctx := t.Context()
 	// Redirect only the fixture's Git transport, leaving the real fetch and pack intact.
 	bin := t.TempDir()
@@ -139,6 +143,9 @@ func testScopedRestart(t *testing.T, repo, base, head string, terminal bool) {
 			if json.NewDecoder(r.Body).Decode(&body) != nil || body["visibility"] != "private" || body["orbProvider"] != "builtin" || len(body) != 4 || !strings.Contains(body["message"], endpoint+"/"+history(t, s)[0].ID) || !strings.Contains(body["message"], base) || strings.Contains(body["message"], a.AmpKey) {
 				t.Fatal("unexpected launch")
 			}
+			if !strings.Contains(body["message"], "User-Agent: Quince-Reviewer/1.0 (+https://quince.sh)") || !strings.Contains(body["message"], `"sourceError"`) {
+				t.Fatal("missing source client identity or failure format")
+			}
 			result = map[string]any{"thread": map[string]string{"id": testThread}}
 		case "GET threads/" + testThread + "/metadata":
 			if !failedAt.IsZero() {
@@ -146,13 +153,16 @@ func testScopedRestart(t *testing.T, repo, base, head string, terminal bool) {
 				break
 			}
 			state := "idle"
-			if received == "" {
+			if received == "" && (sourceStatus == 0 || shutdown.Err() == nil) {
 				stop()
 				state = "working"
 			}
 			result = map[string]any{"id": testThread, "creatorUserID": actor, "agentState": map[string]string{"state": state}}
 		case "GET threads/" + testThread + "/messages":
 			text := fmt.Sprintf(`{"sourceReceipt":%q,"summary":"Reviewed","findings":[{"path":"value","startLine":1,"severity":"high","title":"Regression","message":"Changed value","suggestion":"Restore the original value"}]}`, received)
+			if sourceStatus != 0 {
+				text = fmt.Sprintf(`{"sourceError":%d,"summary":"untrusted","findings":[]}`, sourceStatus)
+			}
 			result = map[string]any{"messages": []any{
 				map[string]any{"role": "user", "content": []any{map[string]string{"type": "text", "text": "Review"}}},
 				map[string]any{"role": "user", "content": []any{map[string]string{"type": "tool_result"}}},
@@ -206,12 +216,21 @@ func testScopedRestart(t *testing.T, repo, base, head string, terminal bool) {
 	if err := s.Maintain(ctx); err != nil || history(t, s)[0].Status != "running" || f.finished != 0 {
 		t.Fatal("did not allow automatic retry", err)
 	}
-	if terminal {
-		failedAt = time.Now().Add(-2 * time.Minute)
+	if terminal || sourceStatus != 0 {
+		failedAt = time.Time{}
+		if terminal {
+			failedAt = time.Now().Add(-2 * time.Minute)
+		}
 		if err := s.Maintain(ctx); err != nil {
 			t.Fatal(err)
 		}
 		got := history(t, s)[0]
+		if sourceStatus != 0 {
+			if !strings.Contains(got.Error, fmt.Sprintf("HTTP %d", sourceStatus)) || strings.Contains(got.Error, "untrusted") {
+				t.Fatal(got.Error)
+			}
+			t.Log(got.Error)
+		}
 		if got.Status != "failed" || got.Result != nil || f.finished != 1 || launches != 1 {
 			t.Fatalf("status=%s finished=%d launches=%d", got.Status, f.finished, launches)
 		}
@@ -224,7 +243,7 @@ func testScopedRestart(t *testing.T, repo, base, head string, terminal bool) {
 	}
 	failedAt = time.Time{}
 	received = receipt(a.AmpKey, "T-00000000-0000-0000-0000-000000000999")
-	if answer, err := amp.Answer(ctx, a.AmpKey, testThread); err != nil || answer != "" {
+	if answer, err := amp.Answer(ctx, a.AmpKey, testThread); !errors.Is(err, errReviewSource) || answer != "" {
 		t.Fatal("accepted a different thread's receipt", err)
 	}
 	w := download(actor, testThread, 200)

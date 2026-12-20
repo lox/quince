@@ -19,6 +19,8 @@ Save the `amp_pat_` token under a new name. Quince verifies the service account 
 
 Quince needs Git on the server (included in Docker) and a reachable HTTPS `/review-source/{job}` route that forwards Authorization without logging it. A short-lived Amp OIDC token for `<origin>/review-source` identifies the private thread and service account. Quince checks the saved running job, deadline, assignment and current PR, then uses a repository-scoped read token on the server to pack only the merge base and head. The orb receives a Git pack, never Quince’s GitHub token. Packs over 128 MiB fail. Reviews cover the full comparison without running repository tests. Quince rejects results without the thread’s source receipt.
 
+If a reviewer reports HTTP 403, check whether the request reached Quince before changing account permissions. An unauthenticated GET to `/review-source/canary` with `User-Agent: Quince-Reviewer/1.0 (+https://quince.sh)` should return 401. A proxy can reject the request before Quince checks the orb identity. The user agent identifies the client and grants no access.
+
 If Amp accepted a launch but Quince lost its ID, check the service account and stop the thread before reconciling. Quince never guesses the thread from its title or retries launch automatically.
 
 ## Ownership and execution authority

@@ -236,8 +236,8 @@ func (a httpAmp) answer(ctx context.Context, key string, m threadMetadata) (stri
 					text.WriteString(block.Text)
 				}
 			}
-			if !validReceipt(text.String(), key, m.ID) {
-				return "", nil
+			if err := verifySource(text.String(), key, m.ID); err != nil {
+				return "", err
 			}
 			return text.String(), nil
 		}
