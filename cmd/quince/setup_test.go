@@ -148,7 +148,7 @@ func TestGitHubOwnerLogin(t *testing.T) {
 		path := "/setup/callback?state=" + url.QueryEscape(u.Query().Get("state"))
 		if scenario == "cancel" {
 			w := do("GET", path+"&error=access_denied", browser...)
-			if w.Code != 401 || len(w.Result().Cookies()) != 1 || w.Result().Cookies()[0].Name != "__Host-quince-state" {
+			if w.Code != 401 || len(w.Result().Cookies()) != 0 {
 				t.Error("failed refresh changed an existing session")
 			}
 			continue
@@ -168,6 +168,13 @@ func TestGitHubOwnerLogin(t *testing.T) {
 					t.Error("interrupted refresh invalidated the dashboard")
 				}
 				browser = cookies // Logout without the pending state cookie.
+			} else {
+				// A retry must retain the only handle to the delayed grant.
+				retry := do("GET", "/auth/github/login", browser...).Result()
+				if retry.StatusCode != 303 {
+					t.Fatal("sign-in retry failed")
+				}
+				browser = retry.Cookies()
 			}
 			if do("POST", "/logout", browser...).Code != 303 {
 				t.Fatal("refresh or logout failed")

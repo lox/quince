@@ -373,6 +373,10 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 	expires := now.Add(stateTTL)
 	// Refreshes share a revocation ID, but each cookie keeps its own expiry.
 	grant := current.Grant
+	if !a.grants[grant].After(now) && signed {
+		// A previous callback may have issued a session that is still in transit.
+		grant = previous.Grant
+	}
 	if !a.grants[grant].After(now) {
 		grant = state
 	}
@@ -458,7 +462,6 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 	pending.inFlight = true
 	a.states[cv.State] = pending
 	a.mu.Unlock()
-	a.clearCookie(w, stateCookie)
 	failed := func(status int) {
 		a.mu.Lock()
 		delete(a.states, cv.State)
