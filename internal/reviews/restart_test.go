@@ -13,7 +13,7 @@ import (
 
 func TestTwoDeploysDuringReview(t *testing.T) {
 	t.Parallel()
-	for _, outcome := range []string{"complete", "cancel", "timeout"} {
+	for _, outcome := range []string{"complete", "cancel", "timeout", "unreachable", "late"} {
 		t.Run(outcome, func(t *testing.T) { twoDeploys(t, outcome) })
 	}
 }
@@ -87,6 +87,30 @@ func twoDeploys(t *testing.T, outcome string) {
 		}
 	}
 	defer db.Close()
+	if outcome == "unreachable" {
+		f.onToken = func() bool { return true }
+		if err := s.Cancel(ctx, first.ID, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Maintain(ctx); err != nil {
+			t.Fatal(err)
+		}
+		j, err := s.Blocker(ctx)
+		if err != nil || j == nil || j.ID != first.ID || !j.Stopped || !slots.TryAcquire(3) {
+			t.Fatalf("unconfirmed stop must block the account and release capacity: %v", err)
+		}
+		return
+	}
+	if outcome == "complete" {
+		j, err := s.Review(ctx, first.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Unix(0, first.Attempted).Add(2 * time.Minute)
+		if len(j.Pauses) == 0 || j.Timing(now).Running != 2*time.Minute {
+			t.Fatal("a resumed attempt must keep accumulating run time")
+		}
+	}
 	want := store.ReviewSucceeded
 	switch outcome {
 	case "cancel":
@@ -94,12 +118,17 @@ func twoDeploys(t *testing.T, outcome string) {
 			t.Fatal(err)
 		}
 		want = store.ReviewCancelled
-	case "timeout":
+	case "timeout", "late":
 		j, err := s.Review(ctx, first.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		j.Started = time.Now().Add(-time.Hour).UnixNano()
+		if outcome == "late" {
+			deadline := time.Now().Add(time.Second)
+			j.Started = deadline.Add(-time.Duration(j.TimeoutMinutes) * time.Minute).UnixNano()
+			s.amp = delayedAnswer{amp, deadline}
+		}
 		j.Attempted = j.Started
 		if err := s.update(ctx, &j); err != nil {
 			t.Fatal(err)
@@ -116,4 +145,14 @@ func twoDeploys(t *testing.T, outcome string) {
 	if err != nil || j.Status != want || j.CheckID != first.CheckID || f.created != 2 || f.concludes != 2 || len(amp.modes) != 2 || !slots.TryAcquire(3) {
 		t.Fatalf("status=%s checks=%d conclusions=%d launches=%d err=%v", j.Status, f.created, f.concludes, len(amp.modes), err)
 	}
+}
+
+type delayedAnswer struct {
+	*fakeAmp
+	deadline time.Time
+}
+
+func (a delayedAnswer) Answer(ctx context.Context, key, id string) (string, error) {
+	time.Sleep(time.Until(a.deadline) + time.Millisecond)
+	return a.fakeAmp.Answer(ctx, key, id)
 }

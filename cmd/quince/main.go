@@ -134,7 +134,7 @@ func serve(ctx context.Context, c accountConfig, listen string) error {
 	mux.HandleFunc("POST /webhooks/reviews/{owner}/{app}", registry.reviewWebhook)
 	mux.Handle("GET /health", health(ctx, registry.accounts, "/proc/meminfo"))
 	auth.RegisterSite(mux, http.HandlerFunc(registry.browser))
-	server := http.Server{Handler: securityHeaders(accountRouter(host, mux)), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second}
+	server := http.Server{Handler: securityHeaders(accountRouter(ctx, host, mux)), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second}
 	listener, err := net.Listen("tcp", listen)
 	if err != nil {
 		return err
@@ -151,6 +151,9 @@ func serve(ctx context.Context, c accountConfig, listen string) error {
 	})
 	group.Go(func() error {
 		<-ctx.Done()
+		// /healthz now returns 503. Keep accepting requests while the edge
+		// probes (250 ms interval, 500 ms timeout) withdraw this upstream.
+		time.Sleep(time.Second)
 		shutdown, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		return server.Shutdown(shutdown)

@@ -73,12 +73,24 @@ func (s *Service) pollRemote(ctx context.Context) error {
 		s.mu.Lock()
 		a, ok := s.authorized(j)
 		s.mu.Unlock()
-		if j.Status == store.ReviewRunning && ok && hash(a.AmpKey) == j.ExecutionBinding {
-			if err := s.recover(ctx, a, a.AmpKey, &j); err != nil {
+		deadline := time.Unix(0, max(j.Started, j.Attempted)).Add(jobTimeout(j))
+		if j.Status == store.ReviewRunning && !j.Stopped && time.Now().Before(deadline) && ok && hash(a.AmpKey) == j.ExecutionBinding {
+			attempt, cancel := context.WithDeadline(ctx, deadline)
+			err := s.recover(attempt, a, a.AmpKey, &j)
+			cancel()
+			if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 				return err
 			}
-			if j.Status == store.ReviewRunning && j.Phase == "reviewing" {
+			if err == nil && j.Status == store.ReviewRunning && j.Phase == "reviewing" && time.Now().Before(deadline) {
 				continue
+			}
+			// A deadline can interrupt a checkpoint. Only the durable phase
+			// tells us whether publication may already have reached GitHub.
+			if err != nil {
+				j, err = s.get(ctx, id)
+				if err != nil {
+					return err
+				}
 			}
 		}
 		// Order an unknown outcome and slot release against the next claim.
@@ -300,9 +312,6 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 		// published, or when an answer is still pending past the attempt's
 		// job timeout.
 		expired := time.Since(time.Unix(0, max(j.Started, j.Attempted))) > time.Duration(j.TimeoutMinutes)*time.Minute
-		if expired && answer && j.Status == store.ReviewRunning {
-			j.Stopped, answer = true, false
-		}
 		running, archived := false, false
 		for i := range j.Threads {
 			t := &j.Threads[i]
