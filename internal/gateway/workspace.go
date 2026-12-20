@@ -28,6 +28,7 @@ type workspace struct {
 	App                                          reviews.Integration
 	Accounts                                     []string
 	Projectless                                  map[string]bool
+	NeedsPrivate                                 []string
 	Pending                                      []reviews.Pending
 	Rows                                         map[string]reviews.Repository
 	Usage                                        map[string]int
@@ -341,6 +342,9 @@ func (v *workspace) addChange(before, after reviews.Repository, matches []string
 		v.SelectedOff++
 	}
 	if v.Action != "" && v.Action != "disable" {
+		if v.Projectless[v.Payer()] && cmp.Or(after.Visibility, v.App.Visibility) != "private" {
+			v.NeedsPrivate = append(v.NeedsPrivate, after.Name)
+		}
 		switch len(matches) {
 		case 0:
 			v.Missing++

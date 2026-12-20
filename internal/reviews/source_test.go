@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sync/semaphore"
 )
@@ -81,10 +82,11 @@ func TestReviewPack(t *testing.T) {
 	if got := git(orb, nil, "remote"); got != "" {
 		t.Fatal(got)
 	}
-	t.Run("two restarts before download", func(t *testing.T) { testScopedRestart(t, repo, base, head) })
+	t.Run("two restarts before download", func(t *testing.T) { testScopedRestart(t, repo, base, head, false) })
+	t.Run("terminal error after restart", func(t *testing.T) { testScopedRestart(t, repo, base, head, true) })
 }
 
-func testScopedRestart(t *testing.T, repo, base, head string) {
+func testScopedRestart(t *testing.T, repo, base, head string, terminal bool) {
 	ctx := t.Context()
 	// Redirect only the fixture's Git transport, leaving the real fetch and pack intact.
 	bin := t.TempDir()
@@ -118,6 +120,7 @@ func testScopedRestart(t *testing.T, repo, base, head string) {
 	defer stop()
 	var launches, archives int
 	var received string
+	var failedAt time.Time
 	const actor = "user_sa_fixture"
 	const endpoint = "https://quince.example/review-source"
 	amp := httpAmp{sourceURL: endpoint, transport: reviewTransport(func(r *http.Request) (*http.Response, error) {
@@ -138,6 +141,10 @@ func testScopedRestart(t *testing.T, repo, base, head string) {
 			}
 			result = map[string]any{"thread": map[string]string{"id": testThread}}
 		case "GET threads/" + testThread + "/metadata":
+			if !failedAt.IsZero() {
+				result = map[string]any{"id": testThread, "agentState": map[string]any{"state": "error", "updatedAt": failedAt}}
+				break
+			}
 			state := "idle"
 			if received == "" {
 				stop()
@@ -195,6 +202,27 @@ func testScopedRestart(t *testing.T, repo, base, head string) {
 	}
 	download(actor, "T-00000000-0000-0000-0000-000000000999", 403)
 	download("user_sa_other", testThread, 403)
+	failedAt = time.Now()
+	if err := s.Maintain(ctx); err != nil || history(t, s)[0].Status != "running" || f.finished != 0 {
+		t.Fatal("did not allow automatic retry", err)
+	}
+	if terminal {
+		failedAt = time.Now().Add(-2 * time.Minute)
+		if err := s.Maintain(ctx); err != nil {
+			t.Fatal(err)
+		}
+		got := history(t, s)[0]
+		if got.Status != "failed" || got.Result != nil || f.finished != 1 || launches != 1 {
+			t.Fatalf("status=%s finished=%d launches=%d", got.Status, f.finished, launches)
+		}
+		download(actor, testThread, 403)
+		if err := s.Maintain(ctx); err != nil || archives != 1 {
+			t.Fatal("missing archive", err, archives)
+		}
+		t.Logf("status=%s finished=%d launches=%d archives=%d", got.Status, f.finished, launches, archives)
+		return
+	}
+	failedAt = time.Time{}
 	received = receipt(a.AmpKey, "T-00000000-0000-0000-0000-000000000999")
 	if answer, err := amp.Answer(ctx, a.AmpKey, testThread); err != nil || answer != "" {
 		t.Fatal("accepted a different thread's receipt", err)

@@ -134,7 +134,10 @@ func (a httpAmp) Execute(ctx context.Context, key, mode string, j Job, onThread 
 	for {
 		m, err := a.metadata(ctx, key, id)
 		// Keep the grant active through transient read failures. Never retry creation.
-		if err == nil && m.AgentState.State == "idle" {
+		if err == nil && m.stopped() {
+			if m.AgentState.State == "error" {
+				return "", errors.New("Amp stopped on an error without completing the review")
+			}
 			return a.answer(ctx, key, m)
 		}
 		if sleep(ctx, 10*time.Second) != nil {
@@ -145,9 +148,19 @@ func (a httpAmp) Execute(ctx context.Context, key, mode string, j Job, onThread 
 
 type threadMetadata struct {
 	ID, ProjectID, CreatorUserID string
-	AgentState                   struct{ State string }
-	Stats                        *struct{ UserMessageCount int }
-	Repositories                 []struct{ URL string }
+	Archived                     bool
+	AgentState                   struct {
+		State     string
+		UpdatedAt time.Time
+	}
+	Stats        *struct{ UserMessageCount int }
+	Repositories []struct{ URL string }
+}
+
+// Amp can retry a failed turn. Allow one minute from the reported error,
+// including across restarts. Cleanup archives the thread after failure.
+func (m threadMetadata) stopped() bool {
+	return m.AgentState.State == "idle" || m.AgentState.State == "error" && (m.Archived || time.Since(m.AgentState.UpdatedAt) >= time.Minute)
 }
 
 func (a httpAmp) metadata(ctx context.Context, key, id string) (threadMetadata, error) {
@@ -166,13 +179,16 @@ func (a httpAmp) metadata(ctx context.Context, key, id string) (threadMetadata, 
 
 func (a httpAmp) Stopped(ctx context.Context, key, id string) (bool, error) {
 	m, err := a.metadata(ctx, key, id)
-	return err == nil && m.AgentState.State == "idle", err
+	return err == nil && m.stopped(), err
 }
 
 func (a httpAmp) Answer(ctx context.Context, key, id string) (string, error) {
 	m, err := a.metadata(ctx, key, id)
-	if err != nil || m.AgentState.State != "idle" {
+	if err != nil || !m.stopped() {
 		return "", errAmbiguous
+	}
+	if m.AgentState.State == "error" {
+		return "", nil
 	}
 	return a.answer(ctx, key, m)
 }

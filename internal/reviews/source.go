@@ -39,7 +39,7 @@ func validReceipt(text, key, thread string) bool {
 func sourcePrompt(j Job, audience string) string {
 	// Only the frozen comparison endpoints are available, not earlier reviews.
 	j.Previous = nil
-	return fmt.Sprintf(`Review %s. First retrieve the frozen Git pack from %s/%s. Use a single Python process to capture amp orb id-token --audience %s --ttl-seconds 60 and GET that URL with the token as Bearer, without redirects. Never log, save or pass the token in arguments. On connection failure or HTTP 5xx retry twice with fresh tokens after 10 seconds. Never contact GitHub or use other credentials.
+	return fmt.Sprintf(`Review %s. First retrieve the frozen Git pack from %s/%s. Use a single Python process to capture amp orb id-token --audience %s --ttl-seconds 60 and GET that URL with the token as Bearer, without redirects. Never log, save or pass the token in arguments. Quince may still be recording your thread. On HTTP 403, 5xx or connection failure retry up to three times, waiting 10 seconds and minting a fresh token each time. Never contact GitHub or use other credentials.
 Verify the pack SHA256 against X-Quince-SHA256 and keep X-Quince-Receipt for the final JSON. In a fresh git init with hooks disabled write %s and %s (one SHA per line) to .git/shallow, import with git index-pack --stdin, check out the second SHA detached and verify HEAD. Use git diff %s %s (GitHub's merge base and the exact PR head). Do not add remotes or initialise submodules. If retrieval or verification fails, stop and report the failure without a review.
 `, j.String(), audience, j.ID, audience, j.MergeBase, j.HeadSHA, j.MergeBase, j.HeadSHA) + instructions(j)
 }
@@ -71,6 +71,8 @@ var packing = make(chan struct{}, 2)
 func (s *Service) ServeSource(w http.ResponseWriter, r *http.Request, user, thread string) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
+	deadline, _ := ctx.Deadline()
+	_ = http.NewResponseController(w).SetWriteDeadline(deadline)
 	j, a, ok := s.sourceJob(ctx, r.PathValue("job"), thread)
 	if !ok {
 		w.WriteHeader(403)
@@ -133,23 +135,26 @@ func reviewPack(ctx context.Context, remote, token, base, head string) ([]byte, 
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	git := func(args ...string) *exec.Cmd {
-		cmd := exec.CommandContext(ctx, "git", args...)
+	command := func(name string, args ...string) *exec.Cmd {
+		cmd := exec.CommandContext(ctx, name, args...)
 		cmd.Dir = dir
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"}
 		cmd.WaitDelay = 5 * time.Second
 		return cmd
 	}
-	if err := git("init", "--bare", "-q").Run(); err != nil {
+	if err := command("git", "init", "--bare", "-q").Run(); err != nil {
 		return nil, err
 	}
-	fetch := git("-c", "http.followRedirects=false", "fetch", "--no-tags", "--no-recurse-submodules", "--depth=1", remote, base, head)
+	// Force a single incoming pack rather than loose objects. Limit its file
+	// size before Git writes it, independently of the repacked response cap.
+	fetch := command("/bin/sh", "-c", `ulimit -f 262144 && exec git "$@"`, "fetch",
+		"-c", "fetch.unpackLimit=1", "-c", "http.followRedirects=false", "fetch", "--no-tags", "--no-recurse-submodules", "--depth=1", remote, base, head)
 	auth := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
 	fetch.Env = append(fetch.Env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic "+auth)
 	if err := fetch.Run(); err != nil {
 		return nil, err
 	}
-	pack := git("pack-objects", "--stdout", "--revs", "--threads=1", "--window-memory=32m")
+	pack := command("git", "pack-objects", "--stdout", "--revs", "--threads=1", "--window-memory=32m")
 	pack.Stdin = strings.NewReader(base + "\n" + head + "\n")
 	out := boundedBuffer{limit: 128 << 20}
 	// Expose only Write: bytes.Buffer.ReadFrom would bypass the size limit.

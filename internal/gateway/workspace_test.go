@@ -186,6 +186,11 @@ func TestProjectlessConfirmation(t *testing.T) {
 		}
 		return w.Body.String()
 	}
+	form.Set("visibility", "workspace")
+	if body := post(200); !strings.Contains(body, "<li>sporevm/cli</li>") || strings.Contains(body, `name="billing"`) {
+		t.Fatal("offered billing for incompatible visibility")
+	}
+	form.Set("visibility", "private")
 	if body := post(200); !strings.Contains(body, "No Amp project is required") || !strings.Contains(body, `name="project:sporevm/cli" value="Projectless"`) {
 		t.Fatal("missing projectless confirmation")
 	}
