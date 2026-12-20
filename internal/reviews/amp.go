@@ -75,6 +75,9 @@ func (c CLI) command(ctx context.Context, key string, args ...string) (*exec.Cmd
 	if key == "" {
 		return nil, nil, errors.New("Amp execution key is required")
 	}
+	if strings.HasPrefix(key, "amp_pat_") {
+		return nil, nil, errors.New("scoped tokens cannot run the Amp CLI")
+	}
 	binary := c.Binary
 	if binary == "" {
 		var err error

@@ -186,6 +186,38 @@ func (s *Service) InstallationRepositories(ctx context.Context, id string) ([]st
 	return slices.Compact(names), nil
 }
 
+// ValidServiceKey checks the format only. The CLI checks project access before launch.
+func ValidServiceKey(key string) bool {
+	suffix, ok := strings.CutPrefix(key, "sgamp_sa_")
+	return ok && suffix != "" && len(key) <= 4096 && !strings.ContainsAny(key, " \t\r\n\x00")
+}
+
+// AddServiceKey saves an unused credential. Only an explicit integration edit
+// may select it or rotate a key that existing reviews depend on.
+func (s *Service) AddServiceKey(ctx context.Context, name, key string) error {
+	if !namePattern.MatchString(name) || strings.HasPrefix(name, "sgamp_") || strings.HasPrefix(name, "amp_pat_") {
+		return errors.New("choose a short name like quince, separate from your key")
+	}
+	if !ValidServiceKey(key) {
+		return errors.New("use a service account full-access key starting with sgamp_sa_")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.config.Credentials[name]; exists {
+		return errors.New("that credential name is already in use; choose another name or manage existing keys in Reviews")
+	}
+	if len(s.config.Credentials) >= 20 {
+		return errors.New("at most twenty execution credentials per account")
+	}
+	next := s.config
+	next.Credentials = maps.Clone(next.Credentials)
+	next.Credentials[name] = key
+	if err := s.saveConfiguration(ctx, next); err != nil {
+		return errors.New("could not save the key; try again")
+	}
+	return nil
+}
+
 // SaveIntegration verifies GitHub identities before committing configuration.
 // Blank credentials retain saved values; credentials are shared by explicit name.
 func (s *Service) SaveIntegration(ctx context.Context, in Integration, credentials map[string]string) error {
@@ -379,6 +411,17 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 			revoked = append(revoked, r.cancel)
 		}
 	}
+	if err := s.saveConfiguration(ctx, next); err != nil {
+		return err
+	}
+	for _, cancel := range revoked {
+		cancel()
+	}
+	return nil
+}
+
+// Caller holds s.mu.
+func (s *Service) saveConfiguration(ctx context.Context, next Configuration) error {
 	b, err := json.Marshal(next)
 	if err != nil {
 		return err
@@ -387,9 +430,6 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 		return err
 	}
 	s.config = next
-	for _, cancel := range revoked {
-		cancel()
-	}
 	return nil
 }
 

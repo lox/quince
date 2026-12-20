@@ -24,7 +24,6 @@ func TestGitHubOwnerLogin(t *testing.T) {
 	t.Setenv("QUINCE_GITHUB_CLIENT_ID", "client")
 	t.Setenv("QUINCE_GITHUB_CLIENT_SECRET", "fixture")
 	t.Setenv("QUINCE_GITHUB_USER_ID", "12")
-	t.Setenv("QUINCE_AMP_SERVICE_ACCOUNT_ID", "user_bot")
 	cfg := gateway.Config{BaseURL: origin, AmpUserID: "existing-owner"}
 	var challenge string
 	var duringLookup func()
@@ -60,7 +59,7 @@ func TestGitHubOwnerLogin(t *testing.T) {
 	})}
 	app := func() http.Handler {
 		mux := http.NewServeMux()
-		auth, err := registerBrowser(mux, cfg, nil, client)
+		auth, err := registerBrowser(mux, cfg, nil, nil, client)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"time"
 
+	"ampcode.com/lox/quince/internal/reviews"
 	"ampcode.com/lox/quince/internal/store"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/github"
@@ -133,12 +134,11 @@ type OwnerSetup struct {
 	sessions cache[session]
 }
 
-func (b Broker) OwnerHandler(user int64, actor string) *OwnerSetup {
+func (b Broker) OwnerHandler(user int64, service *reviews.Service) *OwnerSetup {
 	const prefix = "/setup"
 	b.Invites = map[int64]Invite{user: {Origin: b.Origin + prefix}}
-	a := Tenant{UserID: user, ActorID: actor, Registry: b.Origin + prefix + "/", Store: b.Store, Client: b.Client}
 	s := &OwnerSetup{broker: b}
-	s.Handler = http.StripPrefix(prefix, b.handler(prefix, &a, &s.sessions))
+	s.Handler = http.StripPrefix(prefix, b.handler(prefix, service, &s.sessions))
 	return s
 }
 
@@ -206,10 +206,11 @@ func (user verifiedLogin) start(w http.ResponseWriter, sessions *cache[session])
 	return true
 }
 
-func (b Broker) handler(prefix string, local *Tenant, sessions *cache[session]) http.Handler {
+func (b Broker) handler(prefix string, service *reviews.Service, sessions *cache[session]) http.Handler {
+	local := prefix != ""
 	mux := http.NewServeMux()
 	var tickets, confirmations cache[handoff]
-	if local == nil {
+	if !local {
 		var states cache[string]
 		oauth := oauth2.Config{ClientID: b.ClientID, ClientSecret: b.ClientSecret, Endpoint: github.Endpoint, RedirectURL: b.Origin + prefix + "/callback"}
 		oauth.Endpoint.AuthStyle = oauth2.AuthStyleInParams
@@ -274,7 +275,7 @@ func (b Broker) handler(prefix string, local *Tenant, sessions *cache[session]) 
 			render(w, view{Step: "unavailable", Status: 502, Destination: b.Origin + prefix})
 			return
 		}
-		v := view{Step: "choose", Local: local != nil, Slug: b.Slug, Partial: lookupErr != nil, Destination: b.Invites[s.user].Origin}
+		v := view{Step: "choose", Local: local, Slug: b.Slug, Partial: lookupErr != nil, Destination: b.Invites[s.user].Origin}
 		shown := make(map[int64]claim)
 		for _, c := range owners {
 			_, err := c.linked(r.Context(), b.Store)
@@ -296,10 +297,10 @@ func (b Broker) handler(prefix string, local *Tenant, sessions *cache[session]) 
 		}
 		render(w, v)
 	})
-	// Revalidate both before linking and before accepting the scoped token.
+	// Revalidate both before linking and before accepting a credential.
 	redeem := func(w http.ResponseWriter, r *http.Request) {
 		step := r.PostFormValue("step")
-		if local != nil {
+		if local {
 			step = ""
 			if r.URL.Path == "/connect" {
 				step = "start"
@@ -321,7 +322,7 @@ func (b Broker) handler(prefix string, local *Tenant, sessions *cache[session]) 
 			deny(w)
 			return
 		}
-		if local != nil {
+		if local {
 			if r.Header.Get("Origin") != b.Origin || cookieValue(r, cookie) != t.Session {
 				deny(w)
 				return
@@ -332,7 +333,7 @@ func (b Broker) handler(prefix string, local *Tenant, sessions *cache[session]) 
 		}
 		owners, err := b.owners(r.Context(), s, t.Claims)
 		if err != nil {
-			if local != nil {
+			if local {
 				if step == "start" {
 					render(w, view{Step: "unavailable", Status: 502, Destination: b.Origin + prefix})
 				} else {
@@ -372,20 +373,14 @@ func (b Broker) handler(prefix string, local *Tenant, sessions *cache[session]) 
 			}
 			return
 		}
-		if local != nil {
-			if step != "start" {
-				local.saveToken(w, r)
+		if local && step != "start" {
+			name := r.PostFormValue("name")
+			if err := service.AddServiceKey(r.Context(), name, r.PostFormValue("token")); err != nil {
+				render(w, view{Step: "connect", Local: true, Status: 400, Ticket: confirmations.put(t), Error: err.Error()})
 				return
 			}
-			saved, err := local.Store.LoadToken(r.Context(), local.credentialKey())
-			if err != nil {
-				http.Error(w, "Cannot read connection", 500)
-				return
-			}
-			if saved != nil {
-				render(w, local.pending())
-				return
-			}
+			render(w, view{Step: "saved", Credential: name})
+			return
 		}
 		var next string
 		if step == "start" {
@@ -395,14 +390,14 @@ func (b Broker) handler(prefix string, local *Tenant, sessions *cache[session]) 
 				return
 			}
 		}
-		if local != nil {
+		if local {
 			render(w, view{Step: "connect", Ticket: next, Local: true})
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(grant{s.user, invite.Origin, next})
 	}
-	if local == nil {
+	if !local {
 		mux.HandleFunc("POST /redeem", redeem)
 	} else {
 		mux.HandleFunc("POST /connect", redeem)

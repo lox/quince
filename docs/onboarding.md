@@ -1,12 +1,12 @@
 # Owner setup on quince.sh
 
-The existing Quince process can run setup for its primary Amp owner. This is a single-owner deployment, not a boundary for other customers. It uses the existing encrypted volume and keeps pending connections separate from live review settings. No webhook, worker, repository setting or payer changes during setup.
+The existing Quince process runs setup for its primary owner only. Setup adds a named key to the encrypted review configuration. It cannot replace a key, change a payer, enable a repository or start a review. Do not collect other customers’ keys on this deployment.
 
 1. Check for active reviews and take a restorable volume snapshot. No database conversion or second service is needed.
 2. On the existing `quince-reviewbot` App, add `https://quince.sh/setup/callback` as an OAuth callback. Set the Setup URL to `https://quince.sh/setup/`, enable **Redirect on update**, and leave automatic OAuth on installation off. Keep the existing webhook URL and signing secret. Verify **Members: read** and approve permission changes for each organisation before testing.
-3. Set `QUINCE_GITHUB_USER_ID` to the numeric GitHub user ID of the administrator, not an organisation or installation ID. This grants full dashboard control of the existing `AMP_OWNER_ID` account. Set `QUINCE_AMP_SERVICE_ACCOUNT_ID` to the independently verified service account ID. Supply `QUINCE_GITHUB_CLIENT_ID` and `QUINCE_GITHUB_CLIENT_SECRET` from the App’s OAuth settings. All four settings are required at startup.
-4. Deploy the normal Quince image. Open `/setup/` or choose **GitHub and Amp setup** in the dashboard menu. Sign in with GitHub. Confirm the expected installations and use the dedicated scoped token described below. Expect **Pending verification**. Compare existing review settings and history before and after. Never paste the token into a PR, log or chat.
-5. The switch signs out existing browser sessions. Keep the previous Amp login configuration until the rollback window closes. To roll back, restore the previous image with the same volume and rotate `QUINCE_SESSION_KEY` so old sessions cannot resume. Revoke the token in Amp if abandoning the connection.
+3. Set `QUINCE_GITHUB_USER_ID` to the numeric GitHub user ID of the administrator, not an organisation or installation ID. This grants full dashboard control of the existing `AMP_OWNER_ID` account. Supply `QUINCE_GITHUB_CLIENT_ID` and `QUINCE_GITHUB_CLIENT_SECRET` from the App’s OAuth settings. Owner setup no longer reads `QUINCE_AMP_SERVICE_ACCOUNT_ID`.
+4. Deploy Quince. Open `/setup/`, sign in with GitHub and confirm the installations. Give the dedicated Amp service account’s full-access key a new name and save it. Expect **Key saved**. Setup checks only the format. Never paste the key into a PR, log or chat.
+5. Verify the service account, workspace billing and project access in Amp. In Reviews, choose **Configure → GitHub installations**, select the credential and check enabled repositories before saving. This step changes who pays. Revoke unused keys and any abandoned pilot tokens in Amp.
 
 # Shared App staging pilot
 

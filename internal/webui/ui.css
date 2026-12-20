@@ -620,15 +620,17 @@
   white-space: nowrap;
   font-size: 14px;
 }
-.login form[action$="logout"] {
-  margin-top: 12px;
+.login .setup-secondary {
+  margin-top: 16px;
 }
-.login form[action$="logout"] button {
+.login .setup-secondary button,
+.login .button.setup-secondary {
   background: transparent;
   color: var(--heading);
   border-color: var(--control);
 }
-.login form[action$="logout"] button:hover {
+.login .setup-secondary button:hover,
+.login .button.setup-secondary:hover {
   background: var(--inset);
 }
 .login button,

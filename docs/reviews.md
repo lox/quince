@@ -33,7 +33,7 @@ URL; the account segment routes to an isolated service account, never grants acc
 Browser login is **not an execution credential**. The dashboard session lasts up to 12 hours. Setup can reuse the GitHub access token in server memory for ten minutes to verify installations. Signing out or restarting Quince ends both grants.
 Use an [Amp service account](https://ampcode.com/docs/collaborate/workspaces#service-accounts)
 API key, authorised to launch orbs in the mapped projects. A workspace admin creates
-it under **Workspace Settings → Service Accounts → Generate an API Key**. This
+it under **Workspace Settings → Service Accounts → Generate a Full-Access Key**. This
 requires Enterprise, or Team with a payment method. Threads belong to the service
 account and usage is billed to its workspace. Connect its GitHub access separately
 so the orb can clone the mapped repositories; service App credentials never supply
@@ -41,7 +41,8 @@ that access. Ensure the execution account loads the pinned review-mode plugin.
 
 Store the key once under a name such as `reviews-bot`; each installation explicitly
 selects it. Both installations can share one credential, or use separate service
-accounts for different trust/billing boundaries. Personal Amp API keys also work.
+accounts for different trust/billing boundaries. New keys must start with `sgamp_sa_`.
+Leave a saved key blank to retain it. Scoped tokens cannot run the CLI.
 The service does not prove the key's owner or introspect its scopes before launch.
 Keep **Members Can Drive Threads** off unless workspace members should be able to
 use the account's connected access. When enabled, new service-account orb threads
