@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -148,6 +149,64 @@ func TestWorkspaceDiscovery(t *testing.T) {
 	full := formRequest(h, cookie, "GET", path, nil).Body.String()
 	if !strings.Contains(full, "lox/new") || !strings.Contains(full, "sporevm/cli") || !strings.Contains(full, "Some repositories may be missing") {
 		t.Fatal("non-JavaScript discovery did not preserve existing repositories and warning")
+	}
+}
+
+type scopedActor struct{}
+
+func (scopedActor) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method != "GET" || r.URL.String() != "https://ampcode.com/api/v2/actor" || r.Header.Get("Authorization") != "Bearer amp_pat_fixture" {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"actor":{"id":"user_sa_fixture","type":"user","scopes":["amp.api:threads:write","amp.api:threads.meta:write","amp.api:threads.meta:read","amp.api:threads.contents:read"]}}`))}, nil
+}
+
+func projectlessFixture(t *testing.T) *Gateway {
+	g, _, _ := workspaceFixture(t, &reviews.GitHub{})
+	original := http.DefaultTransport
+	http.DefaultTransport = scopedActor{}
+	t.Cleanup(func() { http.DefaultTransport = original })
+	g.Reviews.SetSourceURL("https://quince.example/review-source")
+	if err := g.Reviews.AddServiceKey(t.Context(), "review-bot", "amp_pat_fixture"); err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func TestProjectlessConfirmation(t *testing.T) {
+	g := projectlessFixture(t)
+	h, cookie := adminUI(t, g)
+	_, rev := g.Reviews.Snapshot()
+	form := url.Values{"step": {"preview"}, "revision": {rev}, "account": {"review-bot"}, "repository": {"sporevm/cli"}, "action": {"assign"}}
+	post := func(want int) string {
+		t.Helper()
+		w := formRequest(h, cookie, "POST", "/repositories", form)
+		if w.Code != want || strings.Contains(w.Body.String(), "amp_pat_fixture") {
+			t.Fatalf("unexpected confirmation response %d", w.Code)
+		}
+		return w.Body.String()
+	}
+	if body := post(200); !strings.Contains(body, "No Amp project is required") || !strings.Contains(body, `name="project:sporevm/cli" value="Projectless"`) {
+		t.Fatal("missing projectless confirmation")
+	}
+	form.Set("step", "confirm")
+	form.Set("project:sporevm/cli", reviews.Projectless)
+	post(400)
+	form.Set("billing", "on")
+	form.Set("project:sporevm/cli", "lox/cli")
+	post(400)
+	form.Set("project:sporevm/cli", reviews.Projectless)
+	form.Set("visibility", "workspace")
+	post(400)
+	if _, after := g.Reviews.Snapshot(); after != rev {
+		t.Fatal("preview or failed confirmation changed policy")
+	}
+	form.Set("visibility", "private")
+	post(303)
+	cfg := g.Reviews.Configuration()
+	rows := cfg.Integrations["shared"].Installations
+	if r := rows[1].Repositories[0]; !r.Enabled || r.ExecutionCredential != "review-bot" || r.Project != reviews.Projectless || rows[0].Repositories[0].Project != "lox/repo" || cfg.DefaultCredential != "old" {
+		t.Fatal("wrong assignment")
 	}
 }
 

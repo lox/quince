@@ -131,6 +131,7 @@ func serve(ctx context.Context, c accountConfig, listen string) error {
 		return err
 	}
 	mux.HandleFunc("/mcp", registry.workload)
+	verifier.RegisterSource(mux, service)
 	mux.HandleFunc("POST /webhooks/reviews/{owner}/{app}", registry.reviewWebhook)
 	mux.Handle("GET /health", health(ctx, registry.accounts, "/proc/meminfo"))
 	auth.RegisterSite(mux, http.HandlerFunc(registry.browser))

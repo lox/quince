@@ -38,7 +38,7 @@
 {{else if and (eq .Tab "connections") .Account}}
 <a href="/connections">← Connections</a>
 <h1>Rotate key for {{.Account}}</h1>
-<p class="sub">Use a new full-access key from the same Amp service account. To change accounts, reassign repositories instead.</p>
+<p class="sub">Use a new {{if index .Projectless .Account}}scoped token{{else}}full-access key{{end}} from the same Amp service account. To change accounts, reassign repositories instead.</p>
 <form method="post" action="/connections?replace={{.Account}}" autocomplete="off">
 <input type="hidden" name="revision" value="{{.Revision}}">
 <details class="ws-list">
@@ -46,7 +46,7 @@
 {{range .Rows}}{{if and .Enabled (eq .ExecutionCredential $.Account)}}<div class="ws-line"><strong>{{.Name}}</strong><span>{{.Project}}</span></div>{{end}}{{end}}
 </details>
 <p class="note">Wait for reviews and thread cleanup to finish. Replacing the key stops affected work and can leave old threads unarchived.</p>
-<label>New full-access key<input name="key" type="password" autocomplete="new-password" placeholder="sgamp_sa_…" required></label>
+<label>New {{if index .Projectless .Account}}scoped token{{else}}full-access key{{end}}<input name="key" type="password" autocomplete="new-password" required></label>
 <div class="ws-line"><label><input type="checkbox" name="billing" required>I confirm this account will pay for future reviews.</label></div>
 <div class="ws-line"><a class="button" href="/connections">Cancel</a><button class="primary">Rotate key</button></div></form>
 {{else if and (eq .Tab "connections") .Owner}}
@@ -60,7 +60,7 @@
 <div class="ws-line"><h2>GitHub accounts</h2><a href="/setup/">Connect GitHub</a></div>
 <div class="ws-list">{{range .App.Installations}}<div class="ws-line"><div><strong>{{.Owner}}</strong><small>{{len .Repositories}} configured</small></div><div class="actions"><a href="/connections?disconnect={{.Owner}}">Disconnect</a><a class="button" href="/repositories?owner={{.Owner}}">Repositories</a></div></div>{{else}}<p>No accounts approved yet.</p>{{end}}</div>
 <div class="ws-line"><h2>Amp service accounts</h2><a href="/setup/">Connect account</a></div>
-<div class="ws-list">{{range .Accounts}}<div class="ws-line"><div><strong>{{.}}</strong> {{if eq . $.Default}}<span class="badge succeeded">Default</span>{{end}}<small>{{index $.Usage .}} enabled · {{index $.Overrides .}} pinned</small></div>
+<div class="ws-list">{{range .Accounts}}<div class="ws-line"><div><strong>{{.}}</strong> {{if eq . $.Default}}<span class="badge succeeded">Default</span>{{end}}<small>{{if index $.Projectless .}}Projectless · {{end}}{{index $.Usage .}} enabled · {{index $.Overrides .}} pinned</small></div>
 <div class="actions"><a href="/connections?replace={{.}}">Rotate key</a>{{if ne . $.Default}}<a href="/connections?remove={{.}}">Remove</a><a class="button" href="/connections?default={{.}}">Make default</a>{{end}}</div></div>{{else}}<p>No keys saved yet.</p>{{end}}</div>
 {{if .Accounts}}<p class="help">Repositories use the default unless you <a href="/repositories">pin a specific account</a>. Changing the default never turns reviews on.</p>{{end}}
 {{else if eq .Tab "settings"}}
@@ -106,7 +106,7 @@
 <h1>{{if $one}}{{$first.Name}}{{else}}Edit {{len .Changes}} repositories{{end}}</h1>
 <p class="sub">{{.SelectedOn}} on · {{.SelectedOff}} off{{if $one}}{{with $first.Project}} · {{.}}{{end}}{{end}}</p>
 <label>Reviews<select name="action"><option value="assign">Keep current review status</option><option value="enable">Enable reviews</option><option value="disable">Disable reviews</option></select></label>
-<label>Amp service account<select name="account"><option value="">{{if .Default}}Default · {{.Default}}{{else}}Choose an account{{end}}</option>{{range .Accounts}}<option value="{{.}}" {{if eq . $.Account}}selected{{end}}>Pin to {{.}}</option>{{end}}</select></label>
+<label>Amp service account<select name="account"><option value="">{{if .Default}}Default · {{.Default}}{{if index .Projectless .Default}} · Projectless{{end}}{{else}}Choose an account{{end}}</option>{{range .Accounts}}<option value="{{.}}" {{if eq . $.Account}}selected{{end}}>Pin to {{.}}{{if index $.Projectless .}} · Projectless{{end}}</option>{{end}}</select></label>
 <p class="help">Pinned repositories keep their account when the default changes. Disabling reviews keeps the current assignment. <a href="/setup/">Connect account</a></p>
 {{if $one}}<details><summary>Review rules</summary>{{template "rules" $first}}</details>{{end}}
 <div class="ws-line"><a class="button" href="/repositories">Cancel</a><button class="primary" name="step" value="preview">Review changes</button></div>
@@ -114,7 +114,7 @@
 {{else}}
 <h1>{{if .Missing}}Review project matches{{else}}Confirm changes{{end}}</h1><p class="sub">{{len .Changes}} selected · All other repositories stay unchanged.</p>
 <input type="hidden" name="action" value="{{.Action}}"><input type="hidden" name="account" value="{{.Account}}">
-{{if ne .Action "disable"}}<h2>{{if .Account}}Pin to {{else}}Default · {{end}}{{.Payer}} · {{.Matched}} matched · {{.Ambiguous}} to choose · {{.Missing}} missing</h2>{{end}}
+{{if ne .Action "disable"}}<h2>{{if .Account}}Pin to {{else}}Default · {{end}}{{.Payer}}{{if not (index .Projectless .Payer)}} · {{.Matched}} matched · {{.Ambiguous}} to choose · {{.Missing}} missing{{end}}</h2>{{end}}
 {{if eq .Action "assign"}}<p>Keep review status · {{.SelectedOn}} on · {{.SelectedOff}} off</p>{{end}}
 {{if .Missing}}
 <p>No matching project for {{.Missing}} {{if eq .Missing 1}}repository{{else}}repositories{{end}}. Quince found {{.Indexed}} distinct primary GitHub {{if eq .Indexed 1}}URL{{else}}URLs{{end}} across active projects visible to <strong>{{.Payer}}</strong>. Check project access and URLs in Amp, or go back to choose another account.</p>
@@ -135,13 +135,18 @@
 {{end}}{{end}}
 
 {{define "matches"}}
+{{if index .Projectless .Payer}}
+<p>Private, projectless reviews use the account’s default model. Quince supplies the source from GitHub. No Amp project is required.</p>
+<details class="ws-list" {{if le .Matched 5}}open{{end}}><summary>Projectless reviews ({{.Matched}})</summary>
+{{range .Changes}}<div class="ws-line"><strong>{{.After.Name}}</strong><span>{{or .Before.ExecutionCredential "Unassigned"}} → {{$.Payer}}</span></div><input type="hidden" name="project:{{.After.Name}}" value="Projectless">{{end}}</details>
+{{else}}
 {{if .Ambiguous}}{{range .Changes}}{{if gt (len .Matches) 1}}
 {{if $.Missing}}<p>{{.After.Name}} · Choose on the next step: {{range $i, $project := .Matches}}{{if $i}}, {{end}}{{$project}}{{end}}</p>
 {{else}}<label>{{.After.Name}} · Multiple matches<select required name="project:{{.After.Name}}"><option value="">Choose a project</option>{{range .Matches}}<option>{{.}}</option>{{end}}</select></label>{{end}}
 {{end}}{{end}}{{end}}
 {{if .Matched}}<details class="ws-list" {{if le .Matched 5}}open{{end}}><summary>Matched projects ({{.Matched}})</summary>
 {{range .Changes}}{{if eq (len .Matches) 1}}<div class="ws-line"><div><strong>{{.After.Name}}</strong><small>{{if .Before.Enabled}}On{{else}}Off{{end}} · {{or .Before.ExecutionCredential "Unassigned"}} {{.Before.Project}}</small></div><span>Matched · {{index .Matches 0}}</span></div>{{if not $.Missing}}<input type="hidden" name="project:{{.After.Name}}" value="{{index .Matches 0}}">{{end}}{{end}}{{end}}</details>{{end}}
-{{end}}
+{{end}}{{end}}
 
 {{define "rules"}}
 {{$optional := repositoryRules .}}

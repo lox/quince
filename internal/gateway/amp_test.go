@@ -71,6 +71,38 @@ func TestAmpIdentity(t *testing.T) {
 			}
 		})
 	}
+	t.Run("source", func(t *testing.T) {
+		aud := g.cfg.BaseURL + "/review-source"
+		v := AmpVerifier{source: oidc.NewVerifier(ampIssuer, oidc.NewRemoteKeySet(t.Context(), keys.URL), &oidc.Config{ClientID: aud, SupportedSigningAlgs: []string{"RS256"}})}
+		handler := v.sourceHandler(func(w http.ResponseWriter, r *http.Request, user, id string) {
+			if user != "user_sa_fixture" || id != thread {
+				t.Fatal("wrong source identity")
+			}
+			w.WriteHeader(204)
+		})
+		for _, tc := range []struct {
+			claim string
+			value any
+			want  int
+		}{
+			{"aud", aud, 204}, {"aud", g.cfg.BaseURL, 401}, {"token_use", "mcp", 401},
+			{"exp", time.Now().Add(5 * time.Minute).Unix(), 401}, {"workspace_id", "", 403},
+			{"project_id", "project", 403}, {"thread_visibility", "workspace", 403},
+			{"thread_multiplayer", true, 403}, {"thread_non_owner_can_influence", nil, 403},
+		} {
+			r := httptest.NewRequest("GET", "/review-source/job", nil)
+			r.Header.Set("Authorization", "Bearer "+mint(func(c map[string]any) {
+				delete(c, "project_id")
+				c["aud"], c["token_use"], c["user_id"] = aud, "exchanged", "user_sa_fixture"
+				c[tc.claim] = tc.value
+			}))
+			w := httptest.NewRecorder()
+			handler(w, r)
+			if w.Code != tc.want {
+				t.Errorf("%s: got %d, want %d", tc.claim, w.Code, tc.want)
+			}
+		}
+	})
 	server := httptest.NewServer(h)
 	defer server.Close()
 	token := mint(func(map[string]any) {})

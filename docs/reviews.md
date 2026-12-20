@@ -9,7 +9,17 @@ If you ran reviews with `amp_pat_` tokens, **drain them on the old release befor
 1. Stop webhook intake and manual reruns. Leave the old worker running with its original credentials. Resolve unknown outcomes there and verify in Amp that all pilot threads have stopped and been archived.
 2. Run `SELECT count(*) FROM reviews WHERE status IN ('queued','running','unknown') OR cleanup = 1;` on each account database. When all counts reach zero, stop all old workers and prevent automatic restarts.
 3. **Repeat the query on every database after shutdown.** The old worker checks open PRs every five minutes and can start a review between the first count and shutdown. If any count is nonzero, restart the old release with its original credentials and repeat the drain. Do not upgrade until every stopped database reports zero and Amp confirms no pilot threads remain active.
-4. Snapshot the drained volume, then upgrade. Quince disables repositories bound to scoped tokens. In **Repositories**, select a full-access service account credential, replace project UUIDs with `namespace/project`, then explicitly enable the desired repositories. Resume intake and revoke the retired tokens.
+4. Snapshot the drained volume, then upgrade. Quince disables old scoped project UUID assignments. In **Repositories**, explicitly assign a new projectless account or map projects with a full-access key, then enable the desired repositories. Resume intake and revoke the retired tokens.
+
+## Projectless reviews
+
+Use a dedicated Amp service account without full access. Leave **Members Can Drive Threads** off and disconnect GitHub, other integrations and secrets. Choose **Create Access Token** and grant exactly `amp.api:threads:write`, `amp.api:threads.meta:read`, `amp.api:threads.meta:write` and `amp.api:threads.contents:read`. These permissions apply to threads accessible to this account, not just one review.
+
+Save the `amp_pat_` token under a new name. Quince verifies the service account and scopes with Amp. In **Repositories**, select private visibility, review the projectless assignments and confirm billing. No project mapping, plugin or GitHub connection in Amp is required. Both reviewers use the account’s default model in standard orbs. **This is not a sandbox.** The token cannot report usage in Quince. Check charges in Amp.
+
+Quince needs Git on the server (included in Docker) and a reachable HTTPS `/review-source/{job}` route that forwards Authorization without logging it. A short-lived Amp OIDC token for `<origin>/review-source` identifies the private thread and service account. Quince checks the saved running job, deadline, assignment and current PR, then uses a repository-scoped read token on the server to pack only the merge base and head. The orb receives a Git pack, never Quince’s GitHub token. Packs over 128 MiB fail. Reviews cover the full comparison without running repository tests. Quince rejects results without the thread’s source receipt.
+
+If Amp accepted a launch but Quince lost its ID, check the service account and stop the thread before reconciling. Quince never guesses the thread from its title or retries launch automatically.
 
 ## Ownership and execution authority
 
@@ -22,7 +32,7 @@ routing, but have no browser access on this single-owner deployment.
 Use **one public GitHub App**, with separate explicitly approved installations for
 `lox` and `sporevm`. Private Apps still work, but can only be installed on their
 owning account. The deployment owns the App ID, private key, webhook secret
-and webhook URL. Each repository selects a named Amp account and project.
+and webhook URL. Each repository selects a named Amp account and, for full-access keys, a project.
 Enabling a row is the repository approval: there is no
 second allowlist, owner-wide approval or automatic enrolment.
 
@@ -40,7 +50,7 @@ repository is recreated with a new ID. All installations of an App use its one w
 URL; the account segment routes to an isolated service account, never grants access.
 
 Browser login is **not an execution credential**. The dashboard session lasts up to 12 hours. Setup can reuse the GitHub access token in server memory for ten minutes to verify installations. Signing out or restarting Quince ends both grants.
-Use an [Amp service account](https://ampcode.com/docs/collaborate/workspaces#service-accounts)
+For mapped projects, use an [Amp service account](https://ampcode.com/docs/collaborate/workspaces#service-accounts)
 API key, authorised to launch orbs in the mapped projects. A workspace admin creates
 it under **Workspace Settings → Service Accounts → Generate a Full-Access Key**. This
 requires Enterprise, or Team with a payment method. Threads belong to the service
@@ -50,7 +60,7 @@ that access. Ensure the execution account loads the pinned review-mode plugin.
 
 Store the key once under a name such as `reviews-bot`. Repositories on the same
 or different installations can share one credential, or use separate service
-accounts for different trust/billing boundaries. New keys must start with `sgamp_sa_`.
+accounts for different trust/billing boundaries. Full-access keys start with `sgamp_sa_`.
 The first connection becomes this owner's default. In **Repositories**, use
 **Keep current review status** to pin an account or return to the default without
 turning reviews on. New repositories follow the default but start off.
@@ -59,7 +69,7 @@ accounts, including disabled ones. Resolve missing matches and choose among
 ambiguous projects before confirming the billing change. Pinned accounts and
 review rules stay unchanged. Use **Rotate key** only for the same Amp account
 after cleanup. Scoped tokens cannot run the CLI.
-The service does not prove the key's owner or introspect its scopes before launch.
+The service does not prove a full-access key's owner or introspect its scopes before launch.
 Keep **Members Can Drive Threads** off unless workspace members should be able to
 use the account's connected access. When enabled, new service-account orb threads
 are workspace-shared and multiplayer; do not assume the service's visibility
@@ -108,7 +118,7 @@ and cleanup work. Revoke the old key in Amp only if nothing else uses it.
    repositories stay unselected. Without JavaScript, use **Load from GitHub**.
    The footer shows server render time, excluding background requests.
    Select one or more repositories, choose a service
-   account and **Review changes**. Quince runs `amp projects list --json` with that
+   account and **Review changes**. For [projectless reviews](#projectless-reviews), confirm the repositories and costs and skip to step 5. For mapped projects, Quince runs `amp projects list --json` with that
    key and matches primary HTTPS or SSH GitHub URLs across Amp namespaces.
    Archived projects, secondary remotes and name-only matches do not qualify.
    For missing matches, check project access and retry, change accounts, or
@@ -135,7 +145,7 @@ and cleanup work. Revoke the old key in Amp only if nothing else uses it.
    for reviews on enabled repositories. A signed webhook ping verifies delivery
    even while paused and never authorises spending.
 
-Enabling also scans **all approved, mapped repositories**, not only repositories
+Enabling also scans **all approved, enabled repositories**, not only repositories
 already seen in webhooks. Review project setup runs before the prompt: keep setup,
 plugins and project secrets trusted and minimal. The prompt's instruction to treat
 PR content as data is not a sandbox against malicious repository code. GitHub App

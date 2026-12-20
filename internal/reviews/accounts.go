@@ -18,7 +18,7 @@ func (s *Service) SetDefault(ctx context.Context, name string, projects map[stri
 	if revision != rev || len(c.Integrations) != 1 || name == c.DefaultCredential {
 		return errors.New("check the default account and reload before trying again")
 	}
-	matches, err := s.ProjectMatches(ctx, name)
+	matches, err := s.ProjectMatches(ctx, name, slices.Collect(maps.Keys(projects)))
 	if err != nil {
 		return err
 	}

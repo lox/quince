@@ -160,19 +160,20 @@ var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
 {{else}}<a class="button primary" href="https://github.com/apps/{{.Slug}}/installations/new">Install Quince on GitHub</a>{{end}}
 <form class="setup-secondary" method="post" action="{{if .Local}}/logout{{else}}logout{{end}}"><button>Sign out{{if not .Local}} of setup{{end}}</button></form>
 {{else if and .Local (eq .Step "connect")}}<h1>Connect Amp</h1>
-<p>A full-access key lets Quince act as the service account and spend its workspace’s credits. Saving it won’t start reviews.</p>
+<p>Quince runs reviews as your service account and uses its workspace’s credits. Saving a key won’t start reviews.</p>
 <ol class="amp-steps">
 <li>Open <a href="https://ampcode.com/workspace/service-accounts" target="_blank" rel="noreferrer">Amp Service Accounts ↗</a> and create a dedicated account for Quince.</li>
-<li>Choose <strong>Generate a Full-Access Key</strong> and copy it. Only connect resources Quince needs.</li>
+<li>For private reviews without Amp projects, choose <strong>Create Access Token</strong>. Grant only thread creation, metadata read and write, and contents read. Leave GitHub disconnected.</li>
 </ol>
+<p>Projectless reviews use the account’s default model in a standard orb. The agent can use the account’s integrations. For mapped Amp projects, use a full-access key instead.</p>
 {{if eq .Status 502}}<p role="alert">GitHub couldn’t confirm ownership. Enter your key again to retry.</p>{{else if .Error}}<p role="alert">We didn’t save your key: {{.Error}}.</p>{{end}}
 <form method="post" action="/setup/token" autocomplete="off">
 <input type="hidden" name="ticket" value="{{.Ticket}}">
 <label for="name">Credential name</label><input id="name" name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,99}" placeholder="quince" spellcheck="false">
-<label for="token">Service account full-access key</label><input type="password" name="token" id="token" required autocomplete="new-password" aria-describedby="token-help"><p id="token-help">Starts with <code>sgamp_sa_</code>. Quince stores it encrypted.</p>
+<label for="token">Service account token or key</label><input type="password" name="token" id="token" required autocomplete="new-password" aria-describedby="token-help"><p id="token-help">Starts with <code>amp_pat_</code> or <code>sgamp_sa_</code>. Quince stores it encrypted.</p>
 <button>Save key</button></form>
 <a class="button setup-secondary" href="/repositories">Use a saved account</a>
-{{else if eq .Step "saved"}}<h1>Key saved</h1><p>Quince saved <strong>{{.Credential}}</strong> without changing any active reviews. Choose repositories and confirm their Amp projects before spending credits.</p><a class="button primary" href="/repositories?account={{.Credential}}">Choose repositories</a>
+{{else if eq .Step "saved"}}<h1>Key saved</h1><p>Quince saved <strong>{{.Credential}}</strong> without changing any active reviews. Choose repositories and confirm the billing account before spending credits.</p><a class="button primary" href="/repositories?account={{.Credential}}">Choose repositories</a>
 {{else if eq .Step "connect"}}<h1>Connect Amp</h1>
 {{if eq .Status 502}}<p role="alert">GitHub couldn’t confirm ownership. We didn’t save your token. Enter it again to retry.</p>{{end}}
 <p>Only an Amp workspace admin can create this token. Setup won’t start reviews or spend credits.</p>

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"ampcode.com/lox/quince/internal/reviews"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/net/idna"
 )
@@ -67,6 +68,7 @@ func (g *Gateway) agent(ctx context.Context) (ampIdentity, error) {
 type AmpVerifier struct {
 	audience string
 	verifier *oidc.IDTokenVerifier
+	source   *oidc.IDTokenVerifier
 }
 
 // NewAmpVerifier discovers Amp once for a deployment. Account identity checks
@@ -82,7 +84,37 @@ func NewAmpVerifier(ctx context.Context, baseURL string) (*AmpVerifier, error) {
 		return nil, err
 	}
 	verifier := provider.Verifier(&oidc.Config{ClientID: audience, SupportedSigningAlgs: []string{"RS256"}})
-	return &AmpVerifier{audience: audience, verifier: verifier}, nil
+	source := provider.Verifier(&oidc.Config{ClientID: audience + "/review-source", SupportedSigningAlgs: []string{"RS256"}})
+	return &AmpVerifier{audience: audience, verifier: verifier, source: source}, nil
+}
+
+// RegisterSource keeps exchanged orb tokens separate from MCP credentials.
+func (v *AmpVerifier) RegisterSource(mux *http.ServeMux, s *reviews.Service) {
+	s.SetSourceURL(v.audience + "/review-source")
+	mux.HandleFunc("GET /review-source/{job}", v.sourceHandler(s.ServeSource))
+}
+
+func (v *AmpVerifier) sourceHandler(serve func(http.ResponseWriter, *http.Request, string, string)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if r.Method != "GET" || !ok || len(raw) > 16384 {
+			w.WriteHeader(401)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		token, err := v.source.Verify(ctx, raw)
+		var c ampIdentity
+		if err != nil || token.Subject == "" || len(token.Audience) != 1 || token.IssuedAt.After(time.Now().Add(5*time.Second)) || token.Expiry.Sub(token.IssuedAt) > 90*time.Second || token.Claims(&c) != nil || c.TokenUse != "exchanged" {
+			w.WriteHeader(401)
+			return
+		}
+		if !strings.HasPrefix(c.UserID, "user_sa_") || c.WorkspaceID == "" || c.ProjectID != "" || !ampThreadID.MatchString(c.ThreadID) || c.ThreadVisibility != "private" || c.ThreadMultiplayer == nil || *c.ThreadMultiplayer || c.ThreadNonOwnerCanInfluence == nil || *c.ThreadNonOwnerCanInfluence {
+			w.WriteHeader(403)
+			return
+		}
+		serve(w, r, c.UserID, c.ThreadID)
+	}
 }
 
 // CanonicalOrigin returns the HTTPS origin used for Amp audiences and account routing.
