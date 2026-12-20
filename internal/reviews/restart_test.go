@@ -11,6 +11,21 @@ import (
 	"golang.org/x/sync/semaphore"
 )
 
+func TestExpiredPublicationIsDefinitelyUnsent(t *testing.T) {
+	t.Parallel()
+	f, gh := newGitHub(t)
+	session, err := gh.session(t.Context(), fixtureApp(t, "lox"), "lox/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	err = session.finish(ctx, Job{CheckID: 101}, "success", "Done")
+	if !errors.Is(err, errPatchExpired) || f.concludes != 0 {
+		t.Fatalf("expired publication: %v, %d conclusions", err, f.concludes)
+	}
+}
+
 func TestTwoDeploysDuringReview(t *testing.T) {
 	t.Parallel()
 	for _, outcome := range []string{"complete", "cancel", "timeout", "unreachable", "late"} {
@@ -116,6 +131,13 @@ func twoDeploys(t *testing.T, outcome string) {
 	case "cancel":
 		if err := s.Cancel(ctx, first.ID, false); err != nil {
 			t.Fatal(err)
+		}
+		if err := s.Maintain(ctx); err != nil {
+			t.Fatal(err)
+		}
+		j, err := s.Review(ctx, first.ID)
+		if err != nil || j.Status != store.ReviewRunning || !j.Stopped || !j.Threads[0].Archived || slots.TryAcquire(3) {
+			t.Fatal("an acknowledged archive must retain its slot without blocking the account")
 		}
 		want = store.ReviewCancelled
 	case "timeout", "late":

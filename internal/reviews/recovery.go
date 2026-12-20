@@ -54,6 +54,8 @@ func (s *Service) resumeReviews(ctx context.Context) error {
 	return nil
 }
 
+var errAwaitingStop = errors.New("waiting for Amp to confirm archive")
+
 // Poll the original threads, preserving their attempt deadline and check.
 // A lost binding or ambiguous GitHub write goes back to ordinary recovery.
 func (s *Service) pollRemote(ctx context.Context) error {
@@ -74,23 +76,40 @@ func (s *Service) pollRemote(ctx context.Context) error {
 		a, ok := s.authorized(j)
 		s.mu.Unlock()
 		deadline := time.Unix(0, max(j.Started, j.Attempted)).Add(jobTimeout(j))
-		if j.Status == store.ReviewRunning && !j.Stopped && time.Now().Before(deadline) && ok && hash(a.AmpKey) == j.ExecutionBinding {
+		bound := ok && hash(a.AmpKey) == j.ExecutionBinding
+		if bound && j.Status == store.ReviewRunning && !j.Stopped && time.Now().Before(deadline) {
 			attempt, cancel := context.WithDeadline(ctx, deadline)
 			err := s.recover(attempt, a, a.AmpKey, &j)
 			cancel()
-			if err != nil && !errors.Is(err, context.DeadlineExceeded) {
-				return err
-			}
-			if err == nil && j.Status == store.ReviewRunning && j.Phase == "reviewing" && time.Now().Before(deadline) {
-				continue
-			}
-			// A deadline can interrupt a checkpoint. Only the durable phase
-			// tells us whether publication may already have reached GitHub.
-			if err != nil {
+			switch {
+			case errors.Is(err, errPatchExpired):
+				// No GitHub write was attempted after the publishing checkpoint.
+				j.Phase, j.Result, j.Conclusion = "reviewing", nil, ""
+			case errors.Is(err, context.DeadlineExceeded):
+				// A deadline can interrupt a checkpoint. Trust only the durable phase.
 				j, err = s.get(ctx, id)
 				if err != nil {
 					return err
 				}
+			case err != nil:
+				return err
+			case j.Status == store.ReviewRunning && j.Phase == "reviewing" && time.Now().Before(deadline):
+				continue
+			}
+		}
+		// Cleanup outlives the attempt. Keep the reservation while Amp
+		// confirms a successful archive, but not on an unverified stop.
+		if bound && j.Status == store.ReviewRunning && j.Phase == "reviewing" {
+			if !j.Stopped {
+				j.Stopped = true
+				if err := s.update(ctx, &j); err != nil {
+					return err
+				}
+			}
+			if err := s.recover(ctx, a, a.AmpKey, &j); errors.Is(err, errAwaitingStop) {
+				continue
+			} else if err != nil {
+				return err
 			}
 		}
 		// Order an unknown outcome and slot release against the next claim.
@@ -312,7 +331,7 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 		// published, or when an answer is still pending past the attempt's
 		// job timeout.
 		expired := time.Since(time.Unix(0, max(j.Started, j.Attempted))) > time.Duration(j.TimeoutMinutes)*time.Minute
-		running, archived := false, false
+		running, archived, confirmed := false, false, true
 		for i := range j.Threads {
 			t := &j.Threads[i]
 			stopped, err := s.amp.Stopped(ctx, key, t.ID)
@@ -320,6 +339,7 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 				t.Archived, archived = true, true
 			}
 			running = running || err != nil || !stopped
+			confirmed = confirmed && err == nil && (stopped || t.Archived)
 		}
 		if archived {
 			if err := s.update(ctx, j); err != nil {
@@ -327,6 +347,9 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 			}
 		}
 		if running { // Confirm on a later pass that the threads stopped.
+			if j.Status == store.ReviewRunning && j.Stopped && confirmed {
+				return errAwaitingStop
+			}
 			return nil
 		}
 		if answer {

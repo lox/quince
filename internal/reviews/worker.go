@@ -215,6 +215,9 @@ func (s *Service) publish(ctx context.Context, gh *githubSession, j *Job) (strin
 		return "", "", err
 	}
 	if err := gh.finish(ctx, *j, j.Conclusion, j.Result.Summary); err != nil {
+		if errors.Is(err, errPatchExpired) && j.Status == store.ReviewRunning {
+			return "", "", err
+		}
 		if errors.Is(err, errGitHubRejected) {
 			return store.ReviewFailed, err.Error(), nil
 		}

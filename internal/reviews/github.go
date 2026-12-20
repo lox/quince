@@ -29,6 +29,7 @@ type GitHub struct {
 }
 
 var errGitHubRejected = errors.New("GitHub rejected request")
+var errPatchExpired = errors.New("deadline expired before GitHub PATCH dispatch")
 
 type githubSession struct {
 	api         *GitHub
@@ -99,6 +100,9 @@ func (g *GitHub) request(ctx context.Context, token, method, path string, input,
 		req.Header.Set("Accept", "application/vnd.github+json")
 		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 		req.Header.Set("Content-Type", "application/json")
+		if method == "PATCH" && ctx.Err() == context.DeadlineExceeded {
+			return errPatchExpired
+		}
 		res, err := client.Do(req)
 		if err != nil {
 			if method == "GET" && attempt < 2 && sleep(ctx, time.Duration(attempt+1)*time.Second) == nil {
