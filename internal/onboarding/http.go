@@ -124,6 +124,7 @@ func deny(w http.ResponseWriter) { render(w, view{Status: 403, Step: "denied"}) 
 
 type view struct {
 	Step, Slug, Ticket, Destination, Actor string
+	Error, Credential                      string
 	Status                                 int
 	Owners                                 []claim
 	Unavailable                            bool
@@ -149,7 +150,7 @@ var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
 <body><div class="login-shell"><header class="login-brand"><img src="/assets/quince-logo-dark.svg" alt="Quince" width="970" height="280"><p>Connect GitHub and Amp for pull request reviews.</p><span class="login-domain">Setup · No new reviews</span></header><main>
 {{if eq .Step "login"}}<h1>Connect GitHub</h1><p>Sign in with the GitHub account configured for Quince. Setup won’t start reviews or spend Amp credits.</p><a class="button primary" href="login">Continue with GitHub</a>
 {{else if eq .Step "choose"}}<h1>Connect GitHub</h1>
-{{if .Owners}}<p>Continue to link these accounts to one Amp service account. This won’t change your review settings.</p>
+{{if .Owners}}<p>{{if .Local}}Confirm these accounts to continue. You’ll choose which repositories to review later.{{else}}Continue to link these accounts to one Amp service account. This won’t change your review settings.{{end}}</p>
 <ul class="github-accounts">{{range .Owners}}<li><strong>{{.Login}}</strong><span>✓ Installed on GitHub</span></li>{{end}}</ul>
 {{else}}<p>Choose your personal account or an organisation you own, then select the repositories Quince can access. GitHub will bring you back here.</p>{{end}}
 {{if .Partial}}<p role="alert">GitHub couldn’t verify every installation. <a href="./">Try again</a></p>{{end}}
@@ -157,7 +158,21 @@ var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
 {{if .Owners}}<p><a href="https://github.com/apps/{{.Slug}}/installations/new">Install on another organisation</a></p>
 <form method="post" action="{{.Destination}}/connect"><input type="hidden" name="ticket" value="{{.Ticket}}"><button>Continue to Amp</button></form>
 {{else}}<a class="button primary" href="https://github.com/apps/{{.Slug}}/installations/new">Install Quince on GitHub</a>{{end}}
-{{if .Local}}<form method="post" action="/logout"><button>Sign out</button></form>{{else}}<form method="post" action="logout"><button>Sign out of setup</button></form>{{end}}
+<form class="setup-secondary" method="post" action="{{if .Local}}/logout{{else}}logout{{end}}"><button>Sign out{{if not .Local}} of setup{{end}}</button></form>
+{{else if and .Local (eq .Step "connect")}}<h1>Connect Amp</h1>
+<p>A full-access key lets Quince act as the service account and spend its workspace’s credits. Saving it won’t start reviews.</p>
+<ol class="amp-steps">
+<li>Open <a href="https://ampcode.com/workspace/service-accounts" target="_blank" rel="noreferrer">Amp Service Accounts ↗</a> and create a dedicated account for Quince.</li>
+<li>Choose <strong>Generate a Full-Access Key</strong> and copy it. Only connect resources Quince needs.</li>
+</ol>
+{{if eq .Status 502}}<p role="alert">GitHub couldn’t confirm ownership. Enter your key again to retry.</p>{{else if .Error}}<p role="alert">We didn’t save your key: {{.Error}}.</p>{{end}}
+<form method="post" action="/setup/token" autocomplete="off">
+<input type="hidden" name="ticket" value="{{.Ticket}}">
+<label for="name">Credential name</label><input id="name" name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,99}" placeholder="quince" spellcheck="false">
+<label for="token">Service account full-access key</label><input type="password" name="token" id="token" required autocomplete="new-password" aria-describedby="token-help"><p id="token-help">Starts with <code>sgamp_sa_</code>. Quince stores it encrypted.</p>
+<button>Save key</button></form>
+<a class="button setup-secondary" href="/#integrations">Back to Reviews</a>
+{{else if eq .Step "saved"}}<h1>Key saved</h1><p>Quince saved <strong>{{.Credential}}</strong> without changing any active reviews. It checks project access before starting a review.</p><p>In Reviews, choose <strong>Configure</strong> or <strong>Add integration</strong>. Under <strong>GitHub installations</strong>, select this credential and check which repositories are enabled before saving.</p><a class="button primary" href="/#integrations">Open Reviews</a>
 {{else if eq .Step "connect"}}<h1>Connect Amp</h1>
 {{if eq .Status 502}}<p role="alert">GitHub couldn’t confirm ownership. We didn’t save your token. Enter it again to retry.</p>{{end}}
 <p>Only an Amp workspace admin can create this token. Setup won’t start reviews or spend credits.</p>
@@ -167,7 +182,7 @@ var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
 <li>Select only the three permissions below. They let Quince start and read review threads.
 <ul>{{range .Scopes}}<li><code>{{.}}</code></li>{{end}}</ul></li>
 </ol>
-<form method="post" action="{{if .Local}}/setup/token{{else}}/connect{{end}}" autocomplete="off"><input type="hidden" name="ticket" value="{{.Ticket}}"><label for="token">Service account token</label><input type="password" name="token" id="token" required autocomplete="off" aria-describedby="token-help"><p id="token-help">Don’t use a personal token or a full-access key.</p><button>Check and save token</button></form>
+<form method="post" action="/connect" autocomplete="off"><input type="hidden" name="ticket" value="{{.Ticket}}"><label for="token">Service account token</label><input type="password" name="token" id="token" required autocomplete="off" aria-describedby="token-help"><p id="token-help">Don’t use a personal token or a full-access key.</p><button>Check and save token</button></form>
 {{else if eq .Step "pending"}}<h1>Pending verification</h1><p>Your GitHub accounts are linked. Ask your workspace admin to confirm the Amp account ({{.Actor}}), billing workspace, project ID and source repository. This connection won’t run reviews.</p><a href="{{.Destination}}">Manage GitHub accounts</a>
 {{else if eq .Step "conflict"}}<h1>Connection changed</h1><p>Another setup finished first. Check your GitHub accounts before continuing.</p><a href="{{.Destination}}">Check GitHub accounts</a>
 {{else if eq .Step "invalid"}}<h1>Couldn’t verify Amp</h1><p>We didn’t save your token. Check that it belongs to the service account set up for Quince and has exactly the three permissions listed during setup.</p><a href="{{.Destination}}">Restart setup</a>

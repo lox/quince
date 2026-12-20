@@ -2,7 +2,6 @@ package onboarding
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -28,13 +27,6 @@ type grant struct {
 }
 
 const credentialKey = "pending/amp/v1"
-
-func (a Tenant) credentialKey() string {
-	if a.Origin != "" {
-		return credentialKey
-	}
-	return fmt.Sprintf("setup/amp/v1/%d/%s", a.UserID, a.ActorID)
-}
 
 func (a Tenant) pending() view {
 	return view{Step: "pending", Actor: a.ActorID, Destination: a.Registry}
@@ -126,7 +118,7 @@ func (a Tenant) saveToken(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Cannot prepare connection", 500)
 		return
 	}
-	created, err := a.Store.Reserve(r.Context(), data, a.credentialKey())
+	created, err := a.Store.Reserve(r.Context(), data, credentialKey)
 	if err != nil {
 		http.Error(w, "Cannot save connection", 500)
 		return

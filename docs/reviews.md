@@ -2,6 +2,15 @@
 
 Quince runs one Go process with a separate encrypted SQLite ledger per Amp user. The owner approves repositories in the browser. Agents can only [read review state](#inspect-reviews-from-an-agent).
 
+## Before upgrading from the scoped HTTP pilot
+
+If you ran reviews with `amp_pat_` tokens, **drain them on the old release before upgrading**. The CLI cannot recover or archive those threads. An unresolved review can block the entire account queue.
+
+1. Stop webhook intake and manual reruns. Leave the old worker running with its original credentials. Resolve unknown outcomes there and verify in Amp that all pilot threads have stopped and been archived.
+2. Run `SELECT count(*) FROM reviews WHERE status IN ('queued','running','unknown') OR cleanup = 1;` on each account database. When all counts reach zero, stop all old workers and prevent automatic restarts.
+3. **Repeat the query on every database after shutdown.** The old worker checks open PRs every five minutes and can start a review between the first count and shutdown. If any count is nonzero, restart the old release with its original credentials and repeat the drain. Do not upgrade until every stopped database reports zero and Amp confirms no pilot threads remain active.
+4. Snapshot the drained volume, then upgrade. Quince disables repositories bound to scoped tokens. In **Configure**, select a full-access service account credential, replace project UUIDs with `namespace/project`, then explicitly enable the desired repositories. Resume intake and revoke the retired tokens.
+
 ## Ownership and execution authority
 
 Only the [configured GitHub user](onboarding.md) can access the dashboard,
@@ -33,7 +42,7 @@ URL; the account segment routes to an isolated service account, never grants acc
 Browser login is **not an execution credential**. The dashboard session lasts up to 12 hours. Setup can reuse the GitHub access token in server memory for ten minutes to verify installations. Signing out or restarting Quince ends both grants.
 Use an [Amp service account](https://ampcode.com/docs/collaborate/workspaces#service-accounts)
 API key, authorised to launch orbs in the mapped projects. A workspace admin creates
-it under **Workspace Settings → Service Accounts → Generate an API Key**. This
+it under **Workspace Settings → Service Accounts → Generate a Full-Access Key**. This
 requires Enterprise, or Team with a payment method. Threads belong to the service
 account and usage is billed to its workspace. Connect its GitHub access separately
 so the orb can clone the mapped repositories; service App credentials never supply
@@ -41,8 +50,9 @@ that access. Ensure the execution account loads the pinned review-mode plugin.
 
 Store the key once under a name such as `reviews-bot`; each installation explicitly
 selects it. Both installations can share one credential, or use separate service
-accounts for different trust/billing boundaries. Personal Amp API keys also work.
-The CLI does not prove the key's owner or introspect its scopes before launch.
+accounts for different trust/billing boundaries. New keys must start with `sgamp_sa_`.
+Leave a saved key blank to retain it. Scoped tokens cannot run the CLI.
+The service does not prove the key's owner or introspect its scopes before launch.
 Keep **Members Can Drive Threads** off unless workspace members should be able to
 use the account's connected access. When enabled, new service-account orb threads
 are workspace-shared and multiplayer; do not assume the service's visibility
@@ -65,33 +75,6 @@ Removing an installation or repository retains history and cleanup access to its
 original named execution key. Drain cleanup before rotating that key: old jobs
 never borrow a replacement to archive threads or read usage. Saved execution
 credentials are retained even when no installation currently selects them.
-
-## Scoped HTTP pilot
-
-For a controlled trial, add a **new** named execution credential in Reviews.
-Use a dedicated service account's **Create Access Token** (`amp_pat_`) with exactly
-`amp.api:threads:write`, `amp.api:threads.meta:read`, `amp.api:threads.contents:read`
-and `amp.api:threads.meta:write` (needed to archive). Use the **project UUID**
-instead of `namespace/project` for every mapped repository. Verify the source
-repository and paying workspace before enabling a row. The three-scope token in
-the separate pending onboarding pilot cannot run reviews. Do not copy it across.
-
-Quince checks the actor's scopes before launch. [Amp's API](https://ampcode.com/api/v2/openapi.json)
-cannot prove service account status or look up projects with this token. The
-first POST sends PR context and can incur charges **before** Quince can compare
-the returned thread's project and repository with the approved mapping. Use a
-single-repository project, keep Members Can Drive Threads off and test on a
-non-sensitive PR first. Confirm the built-in `isolated` sandbox can fetch both
-commits and load the review modes. Quince never retries without the sandbox or
-switches to CLI. Workspaces requiring a custom API domain are unsupported.
-
-Scoped reviews launch the second reviewer only after the first result warrants
-it. They send one prompt per thread, with no JSON repair turns. A lost launch ID
-pauses the account for manual reconciliation: check the service account's threads
-and stop outstanding work before acknowledging. Archival uses Amp's experimental
-PATCH endpoint. Check costs in Amp: scoped tokens cannot read thread usage, so
-Quince records usage as unavailable. The CLI-specific behavior below continues
-to apply to full-access keys.
 
 ## Configure a review integration
 

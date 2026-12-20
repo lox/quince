@@ -30,8 +30,8 @@ type Executor interface {
 	// and any other state mean the thread may still be spending credits.
 	Stopped(context.Context, string, string) (bool, error)
 	// Answer returns a stopped thread's final answer, or "" if it has none.
-	Answer(ctx context.Context, key, id string, j Job) (string, error)
-	// Project performs read-only checks before dispatch. Amp enforces access at launch.
+	Answer(ctx context.Context, key, id string) (string, error)
+	// Project confirms the execution key can launch threads in the project.
 	Project(ctx context.Context, key, project string) error
 	// Launched lists threads with any of titles updated since. covered reports
 	// whether the listing reaches back to since, so no match proves none exists.
@@ -74,6 +74,9 @@ var (
 func (c CLI) command(ctx context.Context, key string, args ...string) (*exec.Cmd, func(), error) {
 	if key == "" {
 		return nil, nil, errors.New("Amp execution key is required")
+	}
+	if strings.HasPrefix(key, "amp_pat_") {
+		return nil, nil, errors.New("scoped tokens cannot run the Amp CLI")
 	}
 	binary := c.Binary
 	if binary == "" {
@@ -447,7 +450,7 @@ func (c CLI) Stopped(ctx context.Context, key, id string) (bool, error) {
 	return parseStopped(export)
 }
 
-func (c CLI) Answer(ctx context.Context, key, id string, _ Job) (string, error) {
+func (c CLI) Answer(ctx context.Context, key, id string) (string, error) {
 	export, err := c.export(ctx, key, id)
 	if err != nil {
 		return "", err
@@ -474,34 +477,28 @@ func (c CLI) export(ctx context.Context, key, id string) ([]byte, error) {
 	return output.Bytes(), nil
 }
 
-type threadMessages struct {
-	NextCursor string
-	Messages   []struct {
-		Role  string
-		State struct {
-			Type       string
-			StopReason string `json:"stopReason"`
-		}
-		Content []struct{ Type, Text string }
-	}
-}
-
+// parseAnswer returns the text of the thread's last message when it is a
+// completed assistant turn, and "" when the thread ended any other way.
 func parseAnswer(export []byte) (string, error) {
-	var thread threadMessages
+	var thread struct {
+		Messages []struct {
+			Role  string
+			State struct {
+				Type       string
+				StopReason string `json:"stopReason"`
+			}
+			Content []struct{ Type, Text string }
+		}
+	}
 	if err := json.Unmarshal(export, &thread); err != nil {
 		return "", errors.New("Amp thread export unreadable")
 	}
-	return thread.finalAnswer(), nil
-}
-
-// Only a completed final assistant turn can supply a review.
-func (thread threadMessages) finalAnswer() string {
 	if len(thread.Messages) == 0 {
-		return ""
+		return "", nil
 	}
 	m := thread.Messages[len(thread.Messages)-1]
 	if m.Role != "assistant" || m.State.Type != "complete" || m.State.StopReason != "end_turn" {
-		return ""
+		return "", nil
 	}
 	var text strings.Builder
 	for _, block := range m.Content {
@@ -509,7 +506,7 @@ func (thread threadMessages) finalAnswer() string {
 			text.WriteString(block.Text)
 		}
 	}
-	return text.String()
+	return text.String(), nil
 }
 
 // Amp reports a thread "working" from the moment its message is posted,

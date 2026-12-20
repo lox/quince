@@ -106,6 +106,16 @@ func TestReviewsBrowserAuthorizationAndSecretRetention(t *testing.T) {
 	values.Set("webhook_secret", "")
 	values.Set("credential_key", "")
 	values.Set("fail_on", "critical")
+	// An old name can resemble a key. Reject it as a new name without
+	// preventing edits when the browser resubmits an existing read-only name.
+	values.Add("credential_name", "sgamp_production")
+	values.Add("credential_key", "")
+	if w := formRequest(h, cookie, "POST", "/integrations/reviews", values); w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "sgamp_production") {
+		t.Fatal("accepted or echoed a key-like new name")
+	}
+	if err := g.Reviews.SaveDraft(t.Context(), config.Integrations["lox"], map[string]string{"sgamp_production": "fixture"}); err != nil {
+		t.Fatal(err)
+	}
 	if w := formRequest(h, cookie, "POST", "/integrations/reviews", values); w.Code != http.StatusSeeOther {
 		t.Fatal("blank secret fields did not retain credentials")
 	}

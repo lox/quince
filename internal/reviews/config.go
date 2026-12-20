@@ -186,6 +186,38 @@ func (s *Service) InstallationRepositories(ctx context.Context, id string) ([]st
 	return slices.Compact(names), nil
 }
 
+// ValidServiceKey checks the format only. The CLI checks project access before launch.
+func ValidServiceKey(key string) bool {
+	suffix, ok := strings.CutPrefix(key, "sgamp_sa_")
+	return ok && suffix != "" && len(key) <= 4096 && !strings.ContainsAny(key, " \t\r\n\x00")
+}
+
+// AddServiceKey saves an unused credential. Only an explicit integration edit
+// may select it or rotate a key that existing reviews depend on.
+func (s *Service) AddServiceKey(ctx context.Context, name, key string) error {
+	if !namePattern.MatchString(name) || strings.HasPrefix(name, "sgamp_") || strings.HasPrefix(name, "amp_pat_") {
+		return errors.New("choose a short name like quince, separate from your key")
+	}
+	if !ValidServiceKey(key) {
+		return errors.New("use a service account full-access key starting with sgamp_sa_")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.config.Credentials[name]; exists {
+		return errors.New("that credential name is already in use; choose another name or manage existing keys in Reviews")
+	}
+	if len(s.config.Credentials) >= 20 {
+		return errors.New("at most twenty execution credentials per account")
+	}
+	next := s.config
+	next.Credentials = maps.Clone(next.Credentials)
+	next.Credentials[name] = key
+	if err := s.saveConfiguration(ctx, next); err != nil {
+		return errors.New("could not save the key; try again")
+	}
+	return nil
+}
+
 // SaveIntegration verifies GitHub identities before committing configuration.
 // Blank credentials retain saved values; credentials are shared by explicit name.
 func (s *Service) SaveIntegration(ctx context.Context, in Integration, credentials map[string]string) error {
@@ -298,13 +330,19 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 		// Never trust an owner ID supplied by the browser. Retain only the stored
 		// identity, then verify it with GitHub before approving a new installation.
 		i.OwnerID = 0
+		var saved Installation
 		for _, previous := range old.Installations {
 			if previous.ID == i.ID {
 				if previous.Owner != i.Owner {
 					return errors.New("an approved installation cannot be reassigned to another owner")
 				}
 				i.OwnerID = previous.OwnerID
+				saved = previous
 			}
+		}
+		scoped := strings.HasPrefix(next.Credentials[i.ExecutionCredential], "amp_pat_")
+		if scoped && (saved.ExecutionCredential != i.ExecutionCredential || previous.Credentials[i.ExecutionCredential] != next.Credentials[i.ExecutionCredential]) {
+			return errors.New("select a full-access service account key for new or changed bindings")
 		}
 		a := App{AppID: in.AppID, PrivateKey: in.PrivateKey, InstallationID: i.ID, Owner: i.Owner, GitHubOwnerID: i.OwnerID}
 		if verify && (i.OwnerID == 0 || in.PrivateKey != old.PrivateKey) {
@@ -319,26 +357,24 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 		for k := range i.Repositories {
 			r := &i.Repositories[k]
 			r.Name, r.Project = strings.ToLower(strings.TrimSpace(r.Name)), strings.TrimSpace(r.Project)
-			if scopedToken(next.Credentials[i.ExecutionCredential]) {
-				if !projectIDPattern.MatchString(r.Project) {
-					return errors.New("scoped Amp tokens require an exact project UUID for each repository")
-				}
-			} else if !validRepository(r.Project) {
-				return errors.New("configure an exact Amp namespace/project mapping")
-			}
 			if !validRepository(r.Name) || !strings.HasPrefix(r.Name, i.Owner+"/") || seenRepositories[r.Name] || !validSettings(r.Settings, true) {
 				return errors.New("configure distinct owner/repo names and valid overrides")
 			}
 			seenRepositories[r.Name] = true
 			r.ID = 0
-			for _, previous := range old.Installations {
-				if previous.ID == i.ID {
-					for _, repository := range previous.Repositories {
-						if repository.Name == r.Name {
-							r.ID = repository.ID
-						}
-					}
+			unchanged := false
+			for _, repository := range saved.Repositories {
+				if repository.Name == r.Name {
+					r.ID = repository.ID
+					unchanged = repository.Project == r.Project
 				}
+			}
+			if scoped {
+				if r.Enabled || !unchanged {
+					return fmt.Errorf("%s uses a retired scoped token: select a full-access service account key and replace project UUIDs with namespace/project mappings", i.Owner)
+				}
+			} else if !validRepository(r.Project) {
+				return errors.New("configure an exact Amp namespace/project mapping")
 			}
 			if verify && (r.ID == 0 || in.PrivateKey != old.PrivateKey) {
 				a.Projects = map[string]string{r.Name: r.Project}
@@ -386,6 +422,17 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 			revoked = append(revoked, r.cancel)
 		}
 	}
+	if err := s.saveConfiguration(ctx, next); err != nil {
+		return err
+	}
+	for _, cancel := range revoked {
+		cancel()
+	}
+	return nil
+}
+
+// Caller holds s.mu.
+func (s *Service) saveConfiguration(ctx context.Context, next Configuration) error {
 	b, err := json.Marshal(next)
 	if err != nil {
 		return err
@@ -394,9 +441,6 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 		return err
 	}
 	s.config = next
-	for _, cancel := range revoked {
-		cancel()
-	}
 	return nil
 }
 
@@ -420,6 +464,17 @@ func readConfiguration(raw []byte) (Configuration, error) {
 		}
 		if c.Integrations == nil || c.Credentials == nil {
 			return c, errors.New("invalid review configuration")
+		}
+		// Pilot UUIDs and scoped tokens cannot run on the CLI. Require explicit
+		// approval after remapping, without pausing unrelated installations.
+		for _, in := range c.Integrations {
+			for _, i := range in.Installations {
+				if strings.HasPrefix(c.Credentials[i.ExecutionCredential], "amp_pat_") {
+					for n := range i.Repositories {
+						i.Repositories[n].Enabled = false
+					}
+				}
+			}
 		}
 		return c, nil
 	}

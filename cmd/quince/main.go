@@ -112,7 +112,7 @@ func serve(ctx context.Context, c accountConfig, listen string) error {
 	defer registry.close()
 	mux := http.NewServeMux()
 	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	auth, err := registerBrowser(mux, c.Config, primary.store, client)
+	auth, err := registerBrowser(mux, c.Config, primary.store, primary.gateway.Reviews, client)
 	if err != nil {
 		return err
 	}
@@ -144,19 +144,18 @@ func serve(ctx context.Context, c accountConfig, listen string) error {
 	return group.Wait()
 }
 
-func registerBrowser(mux *http.ServeMux, cfg gateway.Config, db *store.Store, client *http.Client) (*browserauth.Auth, error) {
+func registerBrowser(mux *http.ServeMux, cfg gateway.Config, db *store.Store, service *reviews.Service, client *http.Client) (*browserauth.Auth, error) {
 	clientID := os.Getenv("QUINCE_GITHUB_CLIENT_ID")
 	user, err := strconv.ParseInt(os.Getenv("QUINCE_GITHUB_USER_ID"), 10, 64)
-	actor := os.Getenv("QUINCE_AMP_SERVICE_ACCOUNT_ID")
 	secret := os.Getenv("QUINCE_GITHUB_CLIENT_SECRET")
-	if err != nil || user <= 0 || actor == "" {
-		return nil, errors.New("owner setup requires a positive GitHub user ID and Amp service account ID")
+	if err != nil || user <= 0 {
+		return nil, errors.New("owner setup requires a positive GitHub user ID")
 	}
 	b := onboarding.Broker{
 		Origin: cfg.BaseURL, AppID: 4690225, Slug: "quince-reviewbot",
 		Store: db, Client: client,
 	}
-	setup := b.OwnerHandler(user, actor)
+	setup := b.OwnerHandler(user, service)
 	// A change of provider or either side of the owner mapping ends old sessions.
 	identity, _ := json.Marshal([]string{"github-login/v1", cfg.BaseURL, clientID, strconv.FormatInt(user, 10), cfg.AmpUserID})
 	key, err := accountKey(os.Getenv("QUINCE_SESSION_KEY"), accountKeyVersion, "browser-session", identity)

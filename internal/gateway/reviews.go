@@ -613,7 +613,12 @@ func (g *Gateway) saveReviews(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	credentials := map[string]string{}
+	saved := g.Reviews.Configuration().Credentials
 	for n, id := range f["credential_name"] {
+		if _, exists := saved[id]; !exists && (strings.HasPrefix(id, "sgamp_") || strings.HasPrefix(id, "amp_pat_")) {
+			http.Error(w, "Use a credential name separate from your key", 400)
+			return
+		}
 		if _, duplicate := credentials[id]; duplicate {
 			http.Error(w, "Duplicate credential name", 400)
 			return
@@ -666,6 +671,12 @@ func (g *Gateway) saveReviews(w http.ResponseWriter, r *http.Request) {
 		a.Enabled = false
 		err = g.Reviews.SaveDraft(r.Context(), a, credentials)
 	} else {
+		for _, key := range credentials {
+			if key != "" && !reviews.ValidServiceKey(key) {
+				g.renderReviews(w, r, "Use a dedicated Amp service account full-access key starting with sgamp_sa_.", &a, rows)
+				return
+			}
+		}
 		err = g.Reviews.SaveIntegration(r.Context(), a, credentials)
 	}
 	if err != nil {

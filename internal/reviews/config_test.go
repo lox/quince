@@ -29,6 +29,57 @@ func sharedIntegration(t *testing.T) (Integration, App) {
 	return in, a
 }
 
+func TestPilotCutover(t *testing.T) {
+	_, st, _, _ := fixtureService(t, "admin", &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
+	in, _ := sharedIntegration(t)
+	in.Installations[0].ExecutionCredential = "pilot"
+	in.Installations[0].Repositories[0].Project = "12345678-1234-1234-1234-123456789abc"
+	for n, i := range in.Installations {
+		in.Installations[n].OwnerID = i.ID + 100
+		i.Repositories[0].ID = i.ID + 33
+		i.Repositories[0].Enabled = true
+	}
+	c := emptyConfiguration()
+	c.Integrations[in.ID] = in
+	c.Credentials["pilot"], c.Credentials["bot"] = "amp_pat_fixture", "sgamp_sa_fixture"
+	raw, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveToken(t.Context(), store.KeyReviewsConfig, raw); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(t.Context(), "admin", st, &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n, i := range in.Installations {
+		r := i.Repositories[0]
+		_, admitted := s.config.admits(Job{App: in.ID, InstallationID: i.ID, Repository: r.Name, RepositoryID: r.ID})
+		if admitted != (n == 1) {
+			t.Errorf("unexpected admission for %s: %t", r.Name, admitted)
+		}
+	}
+	in = s.Configuration().Integrations[in.ID]
+	in.Installations[1].Repositories[0].Enabled = false
+	if err := s.SaveIntegration(t.Context(), in, nil); err != nil {
+		t.Fatalf("paused pilot blocked another installation: %v", err)
+	}
+	pilot := &in.Installations[0].Repositories[0]
+	pilot.Enabled = true
+	if err := s.SaveIntegration(t.Context(), in, nil); err == nil {
+		t.Fatal("reactivated scoped UUID mapping")
+	}
+	pilot.Project = "work/personal"
+	if err := s.SaveIntegration(t.Context(), in, map[string]string{"pilot": ""}); err == nil || !strings.Contains(err.Error(), "full-access") {
+		t.Errorf("retained pilot key: %v", err)
+	}
+	in.Installations[0].ExecutionCredential = "bot"
+	if err := s.SaveIntegration(t.Context(), in, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSharedAppInstallationAuthorizationAndLifecycle(t *testing.T) {
 	f, gh := newGitHub(t)
 	f.sharedApp = true

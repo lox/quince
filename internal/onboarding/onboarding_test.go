@@ -12,7 +12,9 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"ampcode.com/lox/quince/internal/reviews"
 	"ampcode.com/lox/quince/internal/store"
+	"golang.org/x/sync/semaphore"
 )
 
 const (
@@ -240,12 +242,20 @@ func TestStagingOnboarding(t *testing.T) {
 	}
 	t.Run("owner setup on the review host", func(t *testing.T) {
 		db := database(t)
-		if err := db.SaveToken(t.Context(), store.KeyReviewsConfig, []byte("live settings")); err != nil {
+		if err := db.SaveToken(t.Context(), store.KeyReviewsConfig, []byte(`{"Version":2,"Integrations":{},"Credentials":{"live":"existing"}}`)); err != nil {
 			t.Fatal(err)
+		}
+		load := func() *reviews.Service {
+			s, err := reviews.New(t.Context(), "owner", db, reviews.CLI{Binary: "/nonexistent"}, &reviews.GitHub{}, semaphore.NewWeighted(1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return s
 		}
 		owner := b
 		owner.Store = db
-		setup := owner.OwnerHandler(12, "user_bot")
+		service := load()
+		setup := owner.OwnerHandler(12, service)
 		do := func(path string, form url.Values, c *http.Cookie) *httptest.ResponseRecorder {
 			return request(setup, registry+"/setup/"+path, form, c)
 		}
@@ -272,18 +282,36 @@ func TestStagingOnboarding(t *testing.T) {
 		if !strings.Contains(prompt.Body.String(), `action="/setup/token"`) {
 			t.Fatal("token form left setup")
 		}
-		form := url.Values{"ticket": {ticket(prompt)}, "token": {"amp_pat_fixture"}}
-		if w := do("token", form, c); !strings.Contains(w.Body.String(), "Pending verification") || do("token", form, c).Code != 403 {
+		form := url.Values{"ticket": {ticket(prompt)}, "name": {"quince"}, "token": {"amp_pat_fixture"}}
+		w := do("token", form, c)
+		if w.Code != 400 || strings.Contains(w.Body.String(), "amp_pat_fixture") {
+			t.Fatal("accepted scoped token or echoed secret")
+		}
+		form.Set("ticket", ticket(w))
+		form.Set("token", "sgamp_sa_fixture")
+		form.Set("name", "sgamp_sa_fixture")
+		w = do("token", form, c)
+		if w.Code != 400 || strings.Contains(w.Body.String(), "sgamp_sa_fixture") {
+			t.Fatal("accepted or echoed a key pasted as the name")
+		}
+		form.Set("ticket", ticket(w))
+		form.Set("name", "quince")
+		if w := do("token", form, c); !strings.Contains(w.Body.String(), "Key saved") || strings.Contains(w.Body.String(), "sgamp_sa_fixture") || do("token", form, c).Code != 403 {
 			t.Fatal("expected one successful confirmation")
 		}
-		setup = owner.OwnerHandler(12, "user_bot")
+		if v, ok := service.Configuration().Credentials["quince"]; !ok || v != "" {
+			t.Fatal("missing or exposed credential")
+		}
+		setup = owner.OwnerHandler(12, load())
 		c = signIn()
 		start.Set("ticket", ticket(do("", nil, c)))
-		if !strings.Contains(do("connect", start, c).Body.String(), "Pending verification") || ampCalls != 1 {
-			t.Fatal("lost pending credential on restart")
+		form.Set("ticket", ticket(do("connect", start, c)))
+		form.Set("name", "live")
+		if do("token", form, c).Code != 400 || ampCalls != 0 {
+			t.Fatal("setup replaced an existing key or sent a full-access key to the HTTP API")
 		}
-		if v, err := db.LoadToken(t.Context(), store.KeyReviewsConfig); err != nil || string(v) != "live settings" {
-			t.Fatal("changed review configuration")
+		if v, err := db.LoadToken(t.Context(), store.KeyReviewsConfig); err != nil || string(v) != `{"Version":2,"Integrations":{},"Credentials":{"live":"existing","quince":"sgamp_sa_fixture"}}` {
+			t.Fatal("setup did not add only the new credential")
 		}
 	})
 	before := begin()
