@@ -23,15 +23,15 @@ type Gateway struct {
 	Reviews *reviews.Service
 }
 
-//go:embed assets/reviews.js
+//go:embed assets/reviews.js assets/workspace.js
 var assets embed.FS
 
 var page = template.Must(template.New("page").Funcs(reviewTemplateFuncs).Funcs(template.FuncMap{
 	"iso": func(epoch int64) string { return time.Unix(epoch, 0).UTC().Format(time.RFC3339) },
 }).Parse(`<!doctype html>
 <html lang="en" class="dashboard"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reviews · Quince</title>` + webui.Head + `</head>
-<body><a class="skip" href="#main">Skip to content</a><header class="topbar"><a class="brand" href="/"><img src="/assets/quince-logo-dark.svg" alt="Quince" width="970" height="280"></a>{{template "user-menu" .}}</header>
-<main id="main">{{template "reviews" .}}</main></body></html>` + webui.UserMenu + reviewsHTML))
+<body><a class="skip" href="#main">Skip to content</a><header class="topbar"><a class="brand" href="/"><img src="/assets/quince-logo-dark.svg" alt="Quince" width="970" height="280"></a>{{if not .ReviewDemo}}{{template "tabs" .}}{{end}}{{template "user-menu" .}}</header>
+<main id="main">{{with .Workspace}}{{template "workspace" .}}{{else}}{{template "reviews" .}}{{end}}</main></body></html>` + webui.UserMenu + reviewsHTML + workspaceHTML))
 
 func (g *Gateway) render(w http.ResponseWriter, r *http.Request, data map[string]any) {
 	data["User"] = browserauth.User(r.Context())
@@ -49,6 +49,11 @@ func parseForm(w http.ResponseWriter, r *http.Request, limit int64) error {
 func (g *Gateway) UI() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /assets/reviews.js", http.FileServerFS(assets))
+	mux.Handle("GET /assets/workspace.js", http.FileServerFS(assets))
+	for _, path := range []string{"/repositories", "/connections", "/settings"} {
+		mux.HandleFunc("GET "+path, g.workspacePage)
+		mux.HandleFunc("POST "+path, g.workspacePage)
+	}
 	g.registerReviews(mux)
 	return http.NewCrossOriginProtection().Handler(mux)
 }

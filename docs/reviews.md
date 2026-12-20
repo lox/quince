@@ -22,8 +22,8 @@ routing, but have no browser access on this single-owner deployment.
 Use **one public GitHub App**, with separate explicitly approved installations for
 `lox` and `sporevm`. Private Apps still work, but can only be installed on their
 owning account. Each integration stores one App ID, private key, webhook secret
-and webhook URL. Its installations select a named execution credential and contain
-repository/project rows. Enabling a row is the repository approval: there is no
+and webhook URL. Each repository selects a named Amp account and project.
+Enabling a row is the repository approval: there is no
 second allowlist, owner-wide approval or automatic enrolment.
 
 A webhook signature authenticates the App, not permission to spend credits.
@@ -34,8 +34,8 @@ owner again and uses a token restricted to that repository. Repository recreatio
 or transfer does not inherit approval. Unknown installations and repositories are
 rejected without creating jobs. A pull request event from a configured
 installation's repository with no row is still rejected, but the repository is
-listed under **Awaiting approval** on the configure page; **Enable** saves an
-enabled row through the same verified save, and **Ignore** hides it until the
+listed under **Awaiting approval** on the configure page; **Choose account** opens
+the repository confirmation flow, and **Ignore** hides it until the
 repository is recreated with a new ID. All installations of an App use its one webhook
 URL; the account segment routes to an isolated service account, never grants access.
 
@@ -48,8 +48,8 @@ account and usage is billed to its workspace. Connect its GitHub access separate
 so the orb can clone the mapped repositories; service App credentials never supply
 that access. Ensure the execution account loads the pinned review-mode plugin.
 
-Store the key once under a name such as `reviews-bot`; each installation explicitly
-selects it. Both installations can share one credential, or use separate service
+Store the key once under a name such as `reviews-bot`. Repositories on the same
+or different installations can share one credential, or use separate service
 accounts for different trust/billing boundaries. New keys must start with `sgamp_sa_`.
 Leave a saved key blank to retain it. Scoped tokens cannot run the CLI.
 The service does not prove the key's owner or introspect its scopes before launch.
@@ -59,7 +59,11 @@ are workspace-shared and multiplayer; do not assume the service's visibility
 setting overrides Amp workspace policy.
 
 All configuration and credentials have one source of truth: the encrypted
-`reviews/config/v1` record in the owner's database (payload version 2). App keys
+`reviews/config/v1` record in the owner's database. Version 2 rows inherit their
+installation's account until saved. Saving an integration writes version 3 with
+explicit assignments for that integration. Earlier binaries reject this version
+to avoid charging the wrong account. Snapshot before upgrading and roll forward
+after edits rather than starting an older worker on the updated database. App keys
 live on integrations; execution keys live in the account's named credential map,
 never duplicated per installation. Job snapshots contain settings, identity and
 execution-credential bindings and PR context, never keys. No reviews environment
@@ -81,22 +85,23 @@ credentials are retained even when no installation currently selects them.
 1. Install the GitHub App on selected repositories. Required repository permissions: **Checks: read/write**,
    **Contents: read**, **Pull requests: read** (plus GitHub's mandatory metadata
    read). Subscribe to **Pull request** and **Check run** events.
-2. In **Reviews**, choose **Add review integration**. The overview
+2. In **Connections**, choose **Add integration**. The overview
    shows existing integrations and review history; **Configure** opens an existing
    integration. Store the App ID, PEM private key and webhook secret once. Add a
    named Amp execution credential and save. Open **Configure → GitHub installations**.
    When you open Configure, Quince checks the App's first 1,000 installations
    for new active owners. It skips suspended installations.
-   Choose an owner, click **Add selected**, select a credential and save to verify
+   Choose an owner, click **Add selected** and save to verify
    the installation. **Add manually** also accepts an owner and installation ID.
    Neither discovery nor saving an installation enables any repositories.
-3. Add `owner/repo` rows to the single **Repositories** list, typed or picked
-   with **Add from GitHub…**, which lists the repositories that saved, verified
-   installations can see (using a metadata-only installation token). Listing
-   approves nothing. The Amp `namespace/project` defaults to the same name. Each row belongs to the
-   installation whose owner matches its prefix, and a row with no matching
-   installation is rejected on save. Explicitly enable the desired rows; new rows
-   start disabled. The mapped project must contain that repository, grant the execution
+3. **Repositories** lists saved rows and repositories visible through verified
+   installations using metadata-only tokens. Select one or more, choose a service
+   account and **Review changes**. Quince runs `amp projects list --json` with that
+   key and matches primary HTTPS GitHub URLs, excluding archived projects. Choose
+   between multiple matches. Missing matches block the entire batch. Confirm the
+   account and costs to save. The advanced editor still accepts manual mappings;
+   its installation default only fills blank assignments on save.
+   The mapped project must contain that repository, grant the execution
    account access and allow fetching the exact PR commits, including fork heads.
    Each review confirms the project exists for the execution key before launching;
    if it does not, the review fails with that message instead of pausing the account.

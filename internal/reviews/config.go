@@ -1,6 +1,7 @@
 package reviews
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -44,10 +45,16 @@ type Installation struct {
 }
 
 type Repository struct {
-	ID            int64
-	Name, Project string
-	Enabled       bool
+	ID                  int64
+	Name, Project       string
+	ExecutionCredential string `json:",omitempty"`
+	Enabled             bool
 	Settings
+}
+
+// Account resolves pre-workspace rows until their next configuration save.
+func (r Repository) Account(i Installation) string {
+	return cmp.Or(r.ExecutionCredential, i.ExecutionCredential)
 }
 
 func emptyConfiguration() Configuration {
@@ -79,8 +86,8 @@ func (c Configuration) resolve(id string, installation int64, repo string) (App,
 				settings.TimeoutMinutes = r.TimeoutMinutes
 			}
 			return App{ID: in.ID, AppID: in.AppID, InstallationID: i.ID, Owner: i.Owner, GitHubOwnerID: i.OwnerID,
-				RepositoryID: r.ID, ExecutionCredential: i.ExecutionCredential, PrivateKey: in.PrivateKey, WebhookSecret: in.WebhookSecret,
-				AmpKey: c.Credentials[i.ExecutionCredential], Projects: map[string]string{r.Name: r.Project},
+				RepositoryID: r.ID, ExecutionCredential: r.Account(i), PrivateKey: in.PrivateKey, WebhookSecret: in.WebhookSecret,
+				AmpKey: c.Credentials[r.Account(i)], Projects: map[string]string{r.Name: r.Project},
 				Enabled: in.Enabled && r.Enabled && i.OwnerID > 0 && r.ID > 0,
 				FailOn:  settings.FailOn, Visibility: settings.Visibility, TimeoutMinutes: settings.TimeoutMinutes}, true
 		}
@@ -130,6 +137,13 @@ func (c Configuration) apps() []App {
 
 // Configuration returns a detached, presentation-safe copy. Keys are never read back.
 func (s *Service) Configuration() Configuration {
+	c, _ := s.Snapshot()
+	return c
+}
+
+// Snapshot binds confirmation to the configuration the owner actually saw,
+// including key rotations that do not change the displayed account names.
+func (s *Service) Snapshot() (Configuration, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, _ := json.Marshal(s.config)
@@ -142,7 +156,17 @@ func (s *Service) Configuration() Configuration {
 	for id := range c.Credentials {
 		c.Credentials[id] = ""
 	}
-	return c
+	return c, s.revision()
+}
+
+// Caller holds mu. A replacement repository must invalidate a pending
+// confirmation even when the owner/repo name hasn't changed.
+func (s *Service) revision() string {
+	ids := make(map[string]int64)
+	for _, p := range s.pending.Entries {
+		ids[p.Integration+"/"+p.Repository] = p.RepositoryID
+	}
+	return hash([]any{s.config, ids})
 }
 
 type DiscoveredInstallation struct {
@@ -232,6 +256,26 @@ func (s *Service) SaveDraft(ctx context.Context, in Integration, credentials map
 	return s.saveIntegration(ctx, in, credentials, false, nil)
 }
 
+// ProjectMatches never returns a key to the browser.
+func (s *Service) ProjectMatches(ctx context.Context, account string) (map[string][]string, error) {
+	s.mu.Lock()
+	key := s.config.Credentials[account]
+	s.mu.Unlock()
+	if key == "" {
+		return nil, errors.New("choose a saved Amp account")
+	}
+	return s.amp.Projects(ctx, key)
+}
+
+// SaveWorkspace also pins the identities of pending repositories in bulk edits.
+func (s *Service) SaveWorkspace(ctx context.Context, in Integration, credentials map[string]string, revision string) error {
+	guard := &saveGuard{base: revision, pending: map[string]int64{}}
+	for _, p := range s.Pending(in.ID) {
+		guard.pending[p.Repository] = p.RepositoryID
+	}
+	return s.saveIntegration(ctx, in, credentials, true, guard)
+}
+
 func validSettings(v Settings, optional bool) bool {
 	return (optional && v.FailOn == "" || severityRank(v.FailOn) >= 0) &&
 		(optional && v.Visibility == "" || v.Visibility == "private" || v.Visibility == "workspace") &&
@@ -241,9 +285,8 @@ func validSettings(v Settings, optional bool) bool {
 // saveGuard binds a save to the configuration it was derived from and,
 // when verifying, to the repository ID a pending approval was recorded with.
 type saveGuard struct {
-	base         string
-	repository   string
-	repositoryID int64
+	base    string
+	pending map[string]int64
 }
 
 func (s *Service) saveIntegration(ctx context.Context, in Integration, credentials map[string]string, verify bool, guard *saveGuard) error {
@@ -260,7 +303,7 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 	in = detached
 	s.mu.Lock()
 	previous := s.config // Published configurations are immutable.
-	base := hash(previous)
+	base := s.revision()
 	s.mu.Unlock()
 	if guard != nil && guard.base != base {
 		return errors.New("review configuration changed; reload and try again")
@@ -295,7 +338,9 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 	if !validSettings(in.Settings, false) {
 		return errors.New("choose a severity, private/workspace visibility, and a 5–120 minute timeout")
 	}
-	next := Configuration{Version: 2, Integrations: maps.Clone(previous.Integrations), Credentials: maps.Clone(previous.Credentials)}
+	// Older workers must refuse this file rather than charge an installation's
+	// fallback account for a repository whose assignment they cannot read.
+	next := Configuration{Version: 3, Integrations: maps.Clone(previous.Integrations), Credentials: maps.Clone(previous.Credentials)}
 	for id, key := range credentials {
 		if !namePattern.MatchString(id) || len(key) > 4096 {
 			return errors.New("invalid execution credential name or key")
@@ -321,7 +366,7 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 			return errors.New("supply distinct installation IDs and GitHub owners")
 		}
 		seenInstallations[i.ID] = true
-		if next.Credentials[i.ExecutionCredential] == "" {
+		if i.ExecutionCredential != "" && next.Credentials[i.ExecutionCredential] == "" {
 			return errors.New("select a saved execution credential for each installation")
 		}
 		if len(i.Repositories) > 100 {
@@ -329,6 +374,7 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 		}
 		// Never trust an owner ID supplied by the browser. Retain only the stored
 		// identity, then verify it with GitHub before approving a new installation.
+		expectedOwner := i.OwnerID
 		i.OwnerID = 0
 		var saved Installation
 		for _, previous := range old.Installations {
@@ -346,6 +392,9 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 		}
 		a := App{AppID: in.AppID, PrivateKey: in.PrivateKey, InstallationID: i.ID, Owner: i.Owner, GitHubOwnerID: i.OwnerID}
 		if verify && (i.OwnerID == 0 || in.PrivateKey != old.PrivateKey) {
+			if i.OwnerID == 0 {
+				a.GitHubOwnerID = expectedOwner
+			}
 			ownerID, err := s.github.verifyInstallation(ctx, a)
 			if err != nil {
 				return fmt.Errorf("verify installation %d: %w", i.ID, err)
@@ -362,14 +411,19 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 			}
 			seenRepositories[r.Name] = true
 			r.ID = 0
+			r.ExecutionCredential = r.Account(*i)
+			key := next.Credentials[r.ExecutionCredential]
+			if key == "" {
+				return fmt.Errorf("choose a saved Amp account for %s", r.Name)
+			}
 			unchanged := false
 			for _, repository := range saved.Repositories {
 				if repository.Name == r.Name {
 					r.ID = repository.ID
-					unchanged = repository.Project == r.Project
+					unchanged = repository.Project == r.Project && repository.Account(saved) == r.ExecutionCredential && previous.Credentials[r.ExecutionCredential] == key
 				}
 			}
-			if scoped {
+			if strings.HasPrefix(key, "amp_pat_") {
 				if r.Enabled || !unchanged {
 					return fmt.Errorf("%s uses a retired scoped token: select a full-access service account key and replace project UUIDs with namespace/project mappings", i.Owner)
 				}
@@ -396,7 +450,7 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 			} else if !verify {
 				r.ID = 0
 			}
-			if verify && guard != nil && r.Name == guard.repository && r.ID != guard.repositoryID {
+			if verify && guard != nil && guard.pending[r.Name] != 0 && r.ID != guard.pending[r.Name] {
 				return errors.New("this repository was recreated after it sent the pull request; ignore it, or add it from the repository list")
 			}
 		}
@@ -406,7 +460,7 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 	// save invalidates this candidate rather than overwriting the newer policy.
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if hash(s.config) != base {
+	if s.revision() != base {
 		return errors.New("review configuration changed during verification; reload and save again")
 	}
 	// Evaluate revocation before the commit; disconnecting the browser after a
@@ -456,7 +510,7 @@ func readConfiguration(raw []byte) (Configuration, error) {
 		return c, err
 	}
 	if marker.Version != 0 {
-		if marker.Version != 2 {
+		if marker.Version != 2 && marker.Version != 3 {
 			return c, errors.New("unsupported review configuration version")
 		}
 		if err := json.Unmarshal(raw, &c); err != nil {
@@ -469,8 +523,8 @@ func readConfiguration(raw []byte) (Configuration, error) {
 		// approval after remapping, without pausing unrelated installations.
 		for _, in := range c.Integrations {
 			for _, i := range in.Installations {
-				if strings.HasPrefix(c.Credentials[i.ExecutionCredential], "amp_pat_") {
-					for n := range i.Repositories {
+				for n, r := range i.Repositories {
+					if strings.HasPrefix(c.Credentials[r.Account(i)], "amp_pat_") {
 						i.Repositories[n].Enabled = false
 					}
 				}

@@ -95,6 +95,10 @@ func (f *fakeAmp) Answer(context.Context, string, string) (string, error) {
 	defer f.mu.Unlock()
 	return f.answer, nil
 }
+func (f *fakeAmp) Projects(context.Context, string) (map[string][]string, error) {
+	return nil, errors.New("project discovery unavailable")
+}
+
 func (f *fakeAmp) Project(context.Context, string, string) error {
 	if f.onProject != nil {
 		f.onProject()
