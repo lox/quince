@@ -90,7 +90,7 @@ func (f *fakeAmp) Stopped(context.Context, string, string) (bool, error) {
 	defer f.mu.Unlock()
 	return f.stopped, nil
 }
-func (f *fakeAmp) Answer(context.Context, string, string) (string, error) {
+func (f *fakeAmp) Answer(context.Context, string, string, Job) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.answer, nil
