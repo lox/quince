@@ -250,9 +250,6 @@ func Merge(first, second Result) (Result, int) {
 	if len(selected)-added < len(first.Findings) {
 		out.Summary = fmt.Sprintf("_%d finding(s) omitted to keep the %d most severe findings._", len(candidates)-len(selected), maxPublished)
 	}
-	if note := fmt.Sprintf("\n\n_A second reviewer, run because this review found two or more high or critical issues, added %d finding(s)._", added); added > 0 && len(out.Summary)+len(note) <= 60000 {
-		out.Summary += note
-	}
 	return out, added
 }
 

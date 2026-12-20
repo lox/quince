@@ -43,21 +43,16 @@ CSS moves Dashboard to the first row, but it’s still the last link in the HTML
 <a class="more" href="/benchmarks">Explore the results →</a></section>
 {{else if eq .Path "/how-it-works"}}
 <div class="wrap reading"><div class="kicker">How it works</div><h1>From pull request<br> to <em>GitHub check.</em></h1>
-<p class="lead">Quince reviews a specific commit. When you push a new one, Quince checks the new diff instead of posting stale findings.</p>
-<section id="connect"><h2>Connect to Amp</h2>
-<p><a href="/setup/">Sign in with GitHub</a> to create your Quince account. Install Quince on your personal account or an organisation you own, then confirm the installation in Quince. Installation alone doesn’t start reviews.</p>
-{{template "install"}}</section>
-<section><h2>Enable reviews for a repository</h2>
-<p>Ask your Amp workspace admin for an <a href="https://ampcode.com/workspace/service-accounts">Amp service account</a> token with the four permissions listed in setup. New accounts run private reviews without an Amp project.</p>
-<p>Save the token in Quince. In <b>Repositories</b>, select the repositories and check which Amp account will pay before you confirm.</p>
-<p><b>Enabling reviews can spend Amp credits immediately.</b> Quince checks eligible open pull requests updated in the last seven days. If reviews are paused, resume them in <b>Settings</b> when ready. Look for the <b>Quince</b> check on GitHub.</p>
-<a class="more" href="https://github.com/lox/quince/blob/main/docs/reviews.md#configure-a-review-integration">First-time setup ↗</a></section>
-<section><h2>Review the change in an Amp Orb</h2><p>When you open or reopen a pull request, mark a draft ready or push a commit, Quince starts a review in an <a href="https://ampcode.com/docs/orbs">Amp Orb</a>. An Orb is an isolated cloud environment with a checkout of your repository.</p>
-<p>Inside the Orb, <a href="https://ampcode.com">Amp</a> can trace how other parts of the code use a changed function. Quince only reports findings on lines you added or modified.</p></section>
-<section><h2>Get a second opinion when it matters</h2><p>Two or more high or critical findings trigger an independent review if time permits. On large changes of at least 1,000 added or modified lines, Quince can start that pass early and stop it if it isn’t needed.</p>
-<p>Each reviewer can propose up to 40 findings. Quince drops second-pass findings that overlap the first reviewer’s lines in the same file. It keeps up to 20, prioritising severity and giving the first reviewer the tie.</p></section>
-<section><h2>Read the check on GitHub</h2><p>The <b>Quince</b> check fails when a finding meets your blocking threshold. Advisory findings alone give a neutral check. No findings give a passing check, though the reviewer can still miss bugs.</p>
-<p>Each Quince account has its own review history. Only the owner can change settings, cancel work or request a rerun in the dashboard.</p><a class="more" href="/benchmarks">See how we measured accuracy →</a></section></div>
+<p class="lead">Quince uses Amp to review your code and suggests fixes right on your pull request.</p>
+<section id="connect"><h2>Connect GitHub and Amp</h2>
+<p>Install Quince on GitHub, then add an <a href="https://ampcode.com/workspace/service-accounts">Amp service account</a> token in Quince. Reviews stay off until you enable them.</p>
+<a class="install" href="/setup/">Sign in with GitHub →</a></section>
+<section><h2>Choose your repositories</h2>
+<p>In <b>Repositories</b>, choose where to enable reviews and confirm which Amp account pays.</p>
+<p><b>Reviews can spend Amp credits immediately.</b> Quince also checks eligible open pull requests updated in the last seven days.</p></section>
+<section><h2>Open a pull request</h2>
+<p>Quince reads the surrounding code and flags issues on lines you changed. Look for the <b>Quince</b> check on GitHub to see the findings and suggested fixes.</p>
+<p>Push a new commit and Quince reviews it automatically.</p></section></div>
 {{else}}
 <div class="wrap research"><div class="kicker">ReviewBench · December 2026</div><h1>What did Quince <em>catch?</em></h1>
 <p class="lead">{{.Full.Model}} averaged <b>{{.Standard.Recall}}% recall</b> on high-severity bugs across our {{.Standard.Usable}}-PR standard set. Including the four stress cases brought recall to <b>{{.Full.Recall}}%</b>.</p>
@@ -82,10 +77,9 @@ CSS moves Dashboard to the first row, but it’s still the last link in the HTML
 {{else if eq .Metric "cost"}}<p>Lower is cheaper. “Priced” counts Amp review threads with a recorded cost. We average those costs in US dollars. Retries can add multiple threads for one PR. Subscription billing differs.</p>
 {{else}}<p>Higher is better. DeepSeek and Sol each found 16 high-severity bugs, but only 12 were the same bugs. F1 balances precision and recall, giving each eligible PR equal weight.</p>{{end}}
 </section>
-<section><h2>What did the second pass add?</h2><p>Replaying the two-finding trigger with Sol and DeepSeek caught 18 high-severity bugs instead of 16. A separate end-to-end run also caught 18. Neither result tells us how the pair would perform on all 219 PRs.</p></section>
 <section><h2>How we scored the reviews</h2><p>Claude Sonnet 5 compared each finding with ReviewBench’s reference set. Precision measures the share of matched findings that were real bugs. The judge excluded unmatched findings, so the 99% figure only describes findings it could match.</p>
 <p>We averaged precision and recall separately across eligible PRs, then took their harmonic mean for F1. A PR with one known bug counts as much towards recall as a PR with 26.</p>
-<p>These are single local runs, not official leaderboard scores. The local runner didn’t enforce the portal’s network restrictions. The runs predate Quince’s change to collect up to 40 candidates per reviewer.</p>
+<p>These are single local runs, not official leaderboard scores. The local runner didn’t enforce the portal’s network restrictions. These runs used an earlier version of Quince.</p>
 <a class="more" href="https://github.com/lox/amp-mcp-gateway/tree/dce0da82d91123946e439c8536512b0d2f964599/docs/reviewbench">Inspect the scoring script and data ↗</a></section></div>
 {{end}}
 </main>

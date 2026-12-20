@@ -51,11 +51,10 @@ func launchTitle(j Job, mode string) string {
 	if len(token) > 8 {
 		token = token[:8]
 	}
-	title := "Review " + j.String() + " · " + token
 	if mode == EscalationMode {
-		title += " · second"
+		token = hash([]string{j.ID, mode})[:12]
 	}
-	return title
+	return "Review " + j.String() + " · " + token
 }
 
 // CLI uses the same stream protocol as @ampcode/sdk, without a JS service.

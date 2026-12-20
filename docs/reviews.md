@@ -27,7 +27,7 @@ If Amp accepted a launch but Quince lost its ID, check the service account and s
 
 Before creating a check or starting either kind of reviewer, Quince reads the live PR from GitHub. Only same-repository branches from an `OWNER`, `MEMBER` or `COLLABORATOR` run automatically. Forks, previous contributors and missing or unfamiliar author information require owner approval, even on private repositories.
 
-In **Reviews**, open **reviews awaiting approval**. Inspect the linked comparison and the billing account, then choose **Approve review** or **Dismiss**. Approval covers one frozen review, including any escalation. It grants no future trust. A new head or rerun needs its own approval. Quince checks the assignment and live head again before launch. Waiting reviews do not pause the queue. Approval does not isolate the orb.
+In **Reviews**, open **reviews awaiting approval**. Inspect the linked comparison and the billing account, then choose **Approve review** or **Dismiss**. Approval covers one frozen review. It grants no future trust. A new head or rerun needs its own approval. Quince checks the assignment and live head again before launch. Waiting reviews do not pause the queue. Approval does not isolate the orb.
 
 Changing the review settings or account cancels requests waiting under the old policy. Use **Re-run frozen review** to request approval under the new settings.
 
@@ -187,8 +187,8 @@ that overlap any anchored first-review finding in the same file, even one
 outside the first review's top 20. It publishes the 20 most
 severe remaining findings across both reviews, favoring the first reviewer on
 ties. If the cap displaces a first-review finding, an omission notice replaces
-the first summary. The service appends the second reviewer's contribution count
-when positive and space permits. A failed or unparseable second review leaves
+the first summary. Quince publishes one combined result without attributing
+findings to individual reviewers. A failed or unparseable second review leaves
 the first review unchanged. The second reviewer stops after 7 minutes
 even when the job timeout allows more. Three minutes of the job timeout are kept
 back for stopping the second reviewer, the final GitHub check and publication, and
@@ -207,9 +207,9 @@ times out during the second review or the final GitHub check, the job is left
 unknown rather than cancelled (an owner cancellation, revoked configuration or
 superseded PR still cancels it without findings); recovery archives any running thread and, once Amp shows every thread
 stopped, re-checks authorization and the PR and publishes the first review alone,
-or closes the check as cancelled if the PR has moved on. Review history shows each
-escalation's outcome: findings added, stopped as unneeded, or failed with its
-error. The second model usually bills Amp credits, about $0.11 per escalated
+or closes the check as cancelled if the PR has moved on. Quince keeps the
+escalation outcome internally for diagnostics. History includes usage for all
+threads. The second model usually bills Amp credits, about $0.11 per escalated
 review in ReviewBench runs.
 
 When either reviewer finishes with an answer that is not valid review JSON, the
@@ -346,7 +346,7 @@ exact values; a dash means no reported usage, not zero. Refresh to update.
   each thread idle, recovery closes its still-open check as cancelled (no findings)
   and the account resumes, normally within two maintenance passes. A launch
   that ended before Amp named its first reviewer's thread is looked up by its unique thread
-  title (`Review owner/repo#N · <job>`, with ` · second` for the second reviewer)
+  title (`Review owner/repo#N · <token>`, unique to the job and reviewer)
   in the execution account's thread list,
   a minute after the launch ended (or after recovery first sees a crashed one),
   reading up to ten pages. Found threads are recorded by reviewer and handled as above;
@@ -392,8 +392,8 @@ Public threads are refused.
   also returns `paused_by`, the unknown review that is stopping the account from
   starting others even when it is older than that page, and the account's
   `running` and `queued` counts.
-- `get_review` takes a review ID and adds the reviewer summary and findings, the
-  second reviewer's outcome, each Amp thread with its archive state and usage,
+- `get_review` takes a review ID and adds the combined summary and findings,
+  each Amp thread with its archive state and usage,
   the check run ID and the job's settings. Both tools report `accepted` (who,
   why and when) once GitHub confirms the owner's acceptance of a blocking
   review's findings, and `accepting` while that confirmation is pending.

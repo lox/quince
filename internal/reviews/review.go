@@ -424,7 +424,7 @@ func (s *Service) finish(ctx context.Context, a App, j *Job, stop *atomic.Bool, 
 			if shutdown && (j.Phase != "creating_check" || j.CheckID != 0) {
 				status, message = store.ReviewUnknown, "Quince restarted during the review. Recovery finishes the review once its threads stop."
 			} else if keepFirst {
-				status, message = store.ReviewUnknown, "Interrupted during the second review; recovery publishes the first review once its threads stop."
+				status, message = store.ReviewUnknown, "Review interrupted. Recovery finishes the review once its threads stop."
 			}
 		} else if !shutdown && !keepFirst {
 			message = "Stopped or timed out while Amp was running; recovery stops its thread and closes the check."

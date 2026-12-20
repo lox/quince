@@ -276,6 +276,15 @@ func (s *Service) decode(r store.ReviewRecord) (Job, error) {
 	if err == nil && j.OwnerID != s.owner {
 		err = errors.New("review owner mismatch")
 	}
+	// Older jobs included internal diagnostics in the published text. Strip
+	// only Quince's exact suffix so history and re-publication agree.
+	if j.Result != nil && j.Escalation != nil && j.Escalation.Added > 0 {
+		note := fmt.Sprintf("\n\n_A second reviewer, run because this review found two or more high or critical issues, added %d finding(s)._", j.Escalation.Added)
+		j.Result.Summary = strings.TrimSuffix(j.Result.Summary, note)
+	}
+	if j.Error == "Interrupted during the second review; recovery publishes the first review once its threads stop." {
+		j.Error = "Review interrupted. Recovery finishes the review once its threads stop."
+	}
 	j.Status, j.Revision = r.Status, r.Revision
 	j.trackPause(time.Now(), s.restarted)
 	return j, err

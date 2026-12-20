@@ -154,7 +154,8 @@ func (s *Service) recoverLaunch(ctx context.Context, gh *githubSession, key stri
 		return nil
 	}
 	first, second := launchTitle(*j, ReviewMode), launchTitle(*j, EscalationMode)
-	found, covered, err := s.executor(key).Launched(ctx, key, []string{first, second}, time.Unix(0, j.Started))
+	legacy := first + " · second" // Interrupted before the title format changed.
+	found, covered, err := s.executor(key).Launched(ctx, key, []string{first, second, legacy}, time.Unix(0, j.Started))
 	if err != nil {
 		return nil
 	}
@@ -163,7 +164,7 @@ func (s *Service) recoverLaunch(ctx context.Context, gh *githubSession, key stri
 		if slices.ContainsFunc(j.Threads, func(r Thread) bool { return r.ID == t.ID }) {
 			continue
 		}
-		if t.Title == second {
+		if t.Title == second || t.Title == legacy {
 			// Only an early second reviewer launches before the first is named.
 			if j.Escalation == nil {
 				j.Escalation = &Escalation{Early: true}

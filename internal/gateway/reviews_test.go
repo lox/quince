@@ -251,8 +251,9 @@ func TestReviewHistoryAtAGlance(t *testing.T) {
 		{"pending is not zero", reviews.Job{Status: "unknown", Threads: []reviews.Thread{{}}}, []string{"unknown", "Pending", "Est. Pending", "review-findings\">—"}},
 		{"failed usage is not zero", reviews.Job{Status: "failed", Threads: []reviews.Thread{{UsageError: "unavailable"}}}, []string{"Review failed", "Unavailable"}},
 		{"queued before thread creation", reviews.Job{Status: "queued"}, []string{"Pending", "Est. Pending"}},
-		{"escalation added findings", reviews.Job{Status: "succeeded", Conclusion: "failure", Result: &reviews.Result{}, Escalation: &reviews.Escalation{Added: 2}}, []string{"2 from 2nd review"}},
-		{"escalation failure is visible", reviews.Job{Status: "succeeded", Conclusion: "failure", Result: &reviews.Result{}, Escalation: &reviews.Escalation{Error: "Amp mode mismatch"}}, []string{"2nd review failed"}},
+		{"combined findings", reviews.Job{Status: "succeeded", Conclusion: "failure", Result: &reviews.Result{Findings: []reviews.Finding{{Severity: "high"}, {Severity: "high"}, {Severity: "low"}}}, Escalation: &reviews.Escalation{Added: 1}}, []string{"Blocking issues", "2 high", "1 low"}},
+		{"internal failure leaves the published outcome", reviews.Job{Status: "succeeded", Conclusion: "failure", Result: &reviews.Result{}, Escalation: &reviews.Escalation{Error: "Amp mode mismatch"}}, []string{"Blocking issues"}},
+		{"unfinished findings stay internal", reviews.Job{Status: "running", Phase: "escalating", Conclusion: "failure", Result: &reviews.Result{Summary: "provisional", Findings: []reviews.Finding{{Severity: "high"}}}}, []string{"review-findings\">—"}},
 		{"retry before next thread", reviews.Job{Status: "running", Threads: []reviews.Thread{{Usage: &reviews.Usage{CostUSD: .25, ProviderEstimateUSD: new(1.5)}}}}, []string{"$0.2500 (partial)", "Est. $1.5000 (partial)"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -270,6 +271,16 @@ func TestReviewHistoryAtAGlance(t *testing.T) {
 			}
 			if j.Status == "unknown" && (!strings.Contains(body.String(), `name="acknowledge" required`) || !strings.Contains(body.String(), "Automatic replay is stopped")) {
 				t.Fatal("unknown review missing explicit acknowledgement gate")
+			}
+			for _, internal := range []string{"2nd review", "Second reviewer", "Amp mode mismatch", "escalating", "provisional"} {
+				if strings.Contains(body.String(), internal) {
+					t.Fatalf("history exposed %q", internal)
+				}
+			}
+			if j.Phase == "escalating" {
+				if got := summarizeReview(publicReview(j)); got.Phase != "reviewing" || got.Conclusion != "" || len(got.Findings) != 0 {
+					t.Fatal(got)
+				}
 			}
 			_, summary, _ := strings.Cut(body.String(), `<summary class="review-summary">`)
 			summary, _, _ = strings.Cut(summary, "</summary>")
@@ -359,6 +370,22 @@ func TestReviewToolsAdmitWorkspaceThreadsAndStatuses(t *testing.T) {
 		if failed, text := call("private", "list_reviews", map[string]any{"status": status}); failed != refused {
 			t.Errorf("status %q: refused=%v, want %v (%q)", status, failed, refused, text)
 		}
+	}
+	// Jobs saved before the single-review presentation included a generated footer.
+	j := reviews.Job{ID: "combined", OwnerID: g.cfg.AmpUserID, App: "quince", RepositoryID: 12, Number: 7, HeadSHA: "abc", Phase: "completed", Conclusion: "failure",
+		Escalation: &reviews.Escalation{Added: 1}, Threads: []reviews.Thread{{ID: "T-a", Usage: &reviews.Usage{CostUSD: 0.25}}, {ID: "T-b", Usage: &reviews.Usage{CostUSD: 0.125}}},
+		Result: &reviews.Result{Summary: "Review complete.\n\n_A second reviewer, run because this review found two or more high or critical issues, added 1 finding(s)._", Findings: []reviews.Finding{{Severity: "high"}, {Severity: "high"}, {Severity: "medium"}}}}
+	payload, err := json.Marshal(j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.InsertReview(t.Context(), store.ReviewRecord{ID: j.ID, Scope: j.App, Status: store.ReviewSucceeded, Head: digest([]any{12, 7, "abc"}), Pull: digest([]any{12, 7}), Payload: payload}, false); err != nil {
+		t.Fatal(err)
+	}
+	failed, text := call("private", "get_review", map[string]any{"id": j.ID})
+	var detail reviewDetail
+	if failed || strings.Contains(text, "escalation") || json.Unmarshal([]byte(text), &detail) != nil || detail.Summary != "Review complete." || len(detail.FindingList) != 3 || detail.Cost.CreditsUSD != 0.375 {
+		t.Fatal(text)
 	}
 }
 func adminUI(t *testing.T, g *Gateway) (http.Handler, *http.Cookie) {

@@ -65,10 +65,10 @@
 <button>Filter</button>{{if or .ReviewFilter.Repository .ReviewFilter.Number .ReviewFilter.Status}}<a href="/">Clear</a>{{end}}</form>
 {{if or .ReviewFilter.Repository .ReviewFilter.Number .ReviewFilter.Status}}<p class="help">{{len .ReviewJobs}} matching review{{if ne (len .ReviewJobs) 1}}s{{end}}{{if eq (len .ReviewJobs) 100}} · showing the newest 100{{end}}</p>{{end}}
 <div class="review-list">{{if .ReviewJobs}}<div class="review-columns" aria-hidden="true"><span>Pull request</span><span>Outcome</span><span>Findings</span><span>Elapsed</span><span>Amp credits</span></div>{{end}}
-{{range .ReviewJobs}}{{$stats := reviewStats .}}<details class="review-job" data-outcome="{{$stats.Class}}"><summary class="review-summary">
+{{range .ReviewJobs}}{{with publicReview .}}{{$stats := reviewStats .}}<details class="review-job" data-outcome="{{$stats.Class}}"><summary class="review-summary">
 <span class="review-identity"><strong>{{if .Context.Title}}{{.Context.Title}}{{else}}{{.Repository}}#{{.Number}}{{end}}</strong><span class="help">{{.Repository}}#{{.Number}}{{if ge (len .HeadSHA) 7}} · <code>{{slice .HeadSHA 0 7}}</code>{{end}}</span><time class="help" datetime="{{reviewTime .Created}}">{{reviewDate .Created}}</time></span>
 <span class="review-outcome"><span class="badge {{$stats.Class}}">{{$stats.Outcome}}</span></span>
-<span class="review-stat"><span class="help">Findings</span><span class="review-findings">{{if .Result}}{{range $stats.Findings}}<span class="review-severity {{.Severity}}">{{.Count}} {{.Severity}}</span>{{else}}0{{end}}{{else}}—{{end}}</span>{{with reviewEscalation .Escalation}}<span class="help">{{.Short}}</span>{{end}}</span>
+<span class="review-stat"><span class="help">Findings</span><span class="review-findings">{{if .Result}}{{range $stats.Findings}}<span class="review-severity {{.Severity}}">{{.Count}} {{.Severity}}</span>{{else}}0{{end}}{{else}}—{{end}}</span></span>
 <span class="review-stat"><span class="help">Elapsed</span><strong>{{$stats.Elapsed}}</strong>{{if $stats.Queued}}<span class="help">{{$stats.Queued}} queued</span>{{end}}</span>
 <span class="review-stat"><span class="help">Amp credits</span><strong>{{$stats.Credits}}</strong><span class="help">Est. {{$stats.Estimate}}</span></span>
 </summary>
@@ -81,7 +81,6 @@
 {{if .ApprovedAt}}<p class="help">Owner approved this review on <time datetime="{{reviewTime .ApprovedAt}}">{{reviewDate .ApprovedAt}}</time>.</p>{{end}}
 <p class="help">Amp account: {{or .ExecutionCredential "Not recorded"}} · {{.Project}}. Re-runs use the current assignment and can spend credits.</p>
 {{if .Error}}<p class="note">{{.Error}}</p>{{end}}
-{{with reviewEscalation .Escalation}}<p class="{{if .Failed}}note{{else}}help{{end}}">{{.Text}}</p>{{end}}
 {{if eq .Status "unknown"}}<p class="note">An external action may have completed. Automatic replay is stopped. New reviews for this account wait until recovery or acknowledgement. Inspect GitHub and Amp, and stop any old execution before resolving or re-running.</p>{{end}}
 {{if .Result}}<p class="review-result">{{.Result.Summary}}</p>{{with .Result.Findings}}<ol class="review-finding-list">{{range .}}<li class="review-finding" data-severity="{{.Severity}}">
 <div class="review-finding-head"><span class="review-severity {{.Severity}}">{{.Severity}}</span><strong>{{.Title}}</strong></div>
@@ -102,6 +101,6 @@
 </dl>
 <p class="help">Elapsed includes queue time, shown separately, and all attempts; updates on refresh. Credits sum recorded usage across attempts. Est. is provider list-price cost, not an additional charge.</p>
 </div>
-</details>{{else}}<div class="empty"><img src="/assets/quince-mark.svg" alt="" width="56" height="56"><p>{{if or .ReviewFilter.Repository .ReviewFilter.Number .ReviewFilter.Status}}No reviews match these filters.{{else}}No reviews yet. Open a pull request in an enabled repository to start a review.{{end}}</p></div>{{end}}</div>
+</details>{{end}}{{else}}<div class="empty"><img src="/assets/quince-mark.svg" alt="" width="56" height="56"><p>{{if or .ReviewFilter.Repository .ReviewFilter.Number .ReviewFilter.Status}}No reviews match these filters.{{else}}No reviews yet. Open a pull request in an enabled repository to start a review.{{end}}</p></div>{{end}}</div>
 </section>
 {{end}}

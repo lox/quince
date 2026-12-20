@@ -879,10 +879,10 @@ func TestMergeFullReview(t *testing.T) {
 	for i := range 17 {
 		want = append(want, strconv.Itoa(i))
 	}
-	if !strings.HasPrefix(result.Summary, "_3 finding(s) omitted") || strings.Contains(result.Summary, first.Summary) {
-		t.Fatalf("expected an omission notice instead of the first summary, got %q", result.Summary)
+	if result.Summary != "_3 finding(s) omitted to keep the 20 most severe findings._" {
+		t.Fatalf("expected only the omission notice, got %q", result.Summary)
 	}
-	if !slices.Equal(titles, want) || added != 1 || !strings.Contains(result.Summary, "added 1 finding") || conclusion != "failure" {
+	if !slices.Equal(titles, want) || added != 1 || conclusion != "failure" {
 		t.Fatalf("findings %v, added %d, conclusion %s, summary %q", titles, added, conclusion, result.Summary)
 	}
 }
@@ -1037,12 +1037,12 @@ func TestEscalationAddsSecondReviewerFindings(t *testing.T) {
 			if !reflect.DeepEqual(j.Escalation, tc.wantEscalated) {
 				t.Fatalf("escalation %+v", j.Escalation)
 			}
-			if added := strings.Contains(j.Result.Summary, "second reviewer"); added != (tc.wantEscalated != nil && tc.wantEscalated.Added > 0) {
-				t.Fatalf("summary %q", j.Result.Summary)
-			}
 			f.mu.Lock()
 			check := f.checks[j.CheckID]
 			f.mu.Unlock()
+			if summary := check["output"].(map[string]any)["summary"].(string); summary != j.Result.Summary || strings.Contains(summary, "second reviewer") {
+				t.Fatalf("published summary %q", summary)
+			}
 			annotations := check["output"].(map[string]any)["annotations"].([]any)
 			if len(annotations) != len(titles) || annotations[0].(map[string]any)["title"] != titles[0] || strings.Contains(j.Result.Summary, "Discarded claim") {
 				t.Fatalf("published %d annotations, summary %q", len(annotations), j.Result.Summary)
@@ -1632,7 +1632,7 @@ func TestLaunchWithoutThreadResolvesFromAmpThreadList(t *testing.T) {
 	t.Cleanup(func() { launchSettle = settle })
 	// found names the reviewer whose thread Amp lists: none, the first, or
 	// only an early second reviewer, which cannot stand in for the first.
-	for _, found := range []string{"none", "first", "second"} {
+	for _, found := range []string{"none", "first", "second", "legacy"} {
 		t.Run(found, func(t *testing.T) {
 			f, gh := newGitHub(t)
 			amp := &fakeAmp{}
@@ -1646,6 +1646,8 @@ func TestLaunchWithoutThreadResolvesFromAmpThreadList(t *testing.T) {
 					return []listedThread{{ID: testThread, Title: listed[0]}}, covered, nil
 				case "second":
 					return []listedThread{{ID: testThread, Title: listed[1]}}, covered, nil
+				case "legacy":
+					return []listedThread{{ID: testThread, Title: listed[2]}}, covered, nil
 				}
 				return nil, covered, nil
 			}
@@ -1672,10 +1674,11 @@ func TestLaunchWithoutThreadResolvesFromAmpThreadList(t *testing.T) {
 			}
 			covered = true
 			j := maintain()
-			if want := "Review lox/repo#7 · " + j.ID[:8]; !slices.Equal(titles, []string{want, want + " · second"}) {
+			other := launchTitle(j, EscalationMode)
+			if want := "Review lox/repo#7 · " + j.ID[:8]; other == want || strings.Contains(other, "second") || !slices.Equal(titles, []string{want, other, want + " · second"}) {
 				t.Fatalf("listed titles %q for job %s", titles, j.ID)
 			}
-			if found == "second" && (j.Escalation == nil || !slices.Equal(j.Escalation.Threads, []string{testThread})) {
+			if (found == "second" || found == "legacy") && (j.Escalation == nil || !slices.Equal(j.Escalation.Threads, []string{testThread})) {
 				t.Fatalf("second reviewer recorded as %+v", j.Escalation)
 			}
 			if found == "first" {
@@ -1688,7 +1691,7 @@ func TestLaunchWithoutThreadResolvesFromAmpThreadList(t *testing.T) {
 			if j.Status != "failed" || f.checks[j.CheckID]["conclusion"] != "failure" || f.finished != 1 {
 				t.Fatalf("status %s, conclusion %v, closes %d", j.Status, f.checks[j.CheckID]["conclusion"], f.finished)
 			}
-			if got := maintain(); found == "second" && !got.Threads[0].Archived {
+			if got := maintain(); (found == "second" || found == "legacy") && !got.Threads[0].Archived {
 				t.Fatal("orphaned second reviewer not archived")
 			}
 			if f.finished != 1 {

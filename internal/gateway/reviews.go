@@ -23,14 +23,14 @@ import (
 var reviewsHTML string
 
 var reviewTemplateFuncs = template.FuncMap{
-	"repositoryRules":  func(v any) bool { _, ok := v.(reviews.Repository); return ok },
-	"severities":       func() []string { return []string{"critical", "high", "medium", "low"} },
-	"reviewTime":       func(nanos int64) string { return time.Unix(0, nanos).UTC().Format(time.RFC3339) },
-	"reviewDate":       func(nanos int64) string { return time.Unix(0, nanos).UTC().Format("02 Jan · 15:04 UTC") },
-	"reviewStats":      reviewStats,
-	"reviewEscalation": reviewEscalation,
-	"reviewSeen":       func(unix int64) string { return time.Unix(unix, 0).UTC().Format("02 Jan · 15:04 UTC") },
-	"reviewUsage":      reviewUsage,
+	"repositoryRules": func(v any) bool { _, ok := v.(reviews.Repository); return ok },
+	"severities":      func() []string { return []string{"critical", "high", "medium", "low"} },
+	"reviewTime":      func(nanos int64) string { return time.Unix(0, nanos).UTC().Format(time.RFC3339) },
+	"reviewDate":      func(nanos int64) string { return time.Unix(0, nanos).UTC().Format("02 Jan · 15:04 UTC") },
+	"reviewStats":     reviewStats,
+	"publicReview":    publicReview,
+	"reviewSeen":      func(unix int64) string { return time.Unix(unix, 0).UTC().Format("02 Jan · 15:04 UTC") },
+	"reviewUsage":     reviewUsage,
 	"reviewEstimate": func(cost *float64) string {
 		if cost == nil {
 			return "not reported"
@@ -39,32 +39,14 @@ var reviewTemplateFuncs = template.FuncMap{
 	},
 }
 
-// reviewEscalation describes the second reviewer's outcome, so a failing
-// escalation, such as a missing plugin mode, is visible in history.
-func reviewEscalation(e *reviews.Escalation) *struct {
-	Short, Text string
-	Failed      bool
-} {
-	if e == nil {
-		return nil
+// A checkpoint may contain a provisional verdict for restart recovery.
+// Keep usage visible while the review is still running.
+func publicReview(j reviews.Job) reviews.Job {
+	if j.Phase == "escalating" {
+		j.Phase, j.Result, j.Conclusion, j.Omitted = "reviewing", nil, "", 0
 	}
-	v := &struct {
-		Short, Text string
-		Failed      bool
-	}{}
-	started := "Second reviewer"
-	if e.Early {
-		started = "Second reviewer, started early on a large diff,"
-	}
-	switch {
-	case e.Unneeded:
-		v.Short, v.Text = "2nd review not needed", started+" was stopped: the first review had fewer than two high or critical findings."
-	case e.Error != "":
-		v.Short, v.Text, v.Failed = "2nd review failed", started+" failed; the first review was published alone: "+e.Error, true
-	default:
-		v.Short, v.Text = fmt.Sprintf("+%d from 2nd review", e.Added), fmt.Sprintf("%s added %d finding(s) the first review did not report.", started, e.Added)
-	}
-	return v
+	j.Escalation = nil
+	return j
 }
 
 // Summaries describe the review outcome separately from successful execution.
