@@ -2,7 +2,7 @@
 
 The `lox/quince` Buildkite pipeline checks code and builds branch images without publishing. Only a GitHub push to `main` can run `ovh-publish` after checks pass. The publisher skips superseded commits and uses short-lived Buildkite identities to sign with AWS KMS and publish to `candidate/quince` in private Zot. Buildkite has no cluster credentials.
 
-The `ovh-publish` step pins the public `OVH_KEY_ARN` and `OVH_TS_CLIENT_ID` from `mise run bootstrap:app quince` in `lox/ops`. Keep both `.buildkite/ovh` scripts in sync with the reviewed `mise run app:plan quince` output. A successful publish means the registry has the signed image. After cutover, the OVH promotion worker verifies it and rolls out one replica. Check `kubectl lox release quince`, `/healthz`, `/health` and the Amp link on `/login`.
+The `ovh-publish` step pins the public `OVH_KEY_ARN` and `OVH_TS_CLIENT_ID` from `mise run bootstrap:app quince` in `lox/ops`. Keep both `.buildkite/ovh` scripts in sync with the reviewed `mise run app:plan quince` output. A successful publish means the registry has the signed image. After cutover, the OVH promotion worker verifies it and rolls out one replica. Check `kubectl lox release quince`, `/healthz`, `/health` and the GitHub link on `/login`.
 
 Keep fork builds disabled. The check step shares mise tools, Go modules and compiled packages across repository branches, including `main`. Isolate untrusted builds from that volume before enabling forks.
 
@@ -30,7 +30,7 @@ Verify the replacement check on the current head before resuming merges.
 
 ## Move the standalone service from Fly
 
-Keep `https://quince.sh`, the OAuth client, workspace and owner. Rotating `QUINCE_SESSION_KEY` signs users out. The [gateway extraction](cutover.md) command `-copy-from` omits standalone onboarding records. Never use it for this move.
+Keep `https://quince.sh`, the GitHub client, pinned GitHub user and primary Amp owner. Rotating `QUINCE_SESSION_KEY` signs users out. The [gateway extraction](cutover.md) command `-copy-from` omits standalone onboarding records. Never use it for this move.
 
 1. Test only with an empty disposable volume and fixture credentials. Check `amp --version` inside Kata: the CLI loads native modules from `/tmp`. Verify outbound access, origin TLS and the production hostname before routing traffic. Keep promotion disabled.
 2. Freeze merges, webhook intake and UI writes. Drain reviews and uncertain writes, stop Fly and prevent restarts, including old Buildkite retries. Snapshot the entire stopped `/data` directory, including `reviews.db.accounts` and SQLite sidecars. Verify checksums, account counts and SQLite integrity on private copies before startup.

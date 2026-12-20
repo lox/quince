@@ -13,8 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -22,14 +20,15 @@ import (
 	"sync"
 	"time"
 
+	"ampcode.com/lox/quince/internal/onboarding"
 	"ampcode.com/lox/quince/internal/webui"
-	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/github"
 )
 
 const (
-	sessionCookie    = "mcp_gateway_session"
-	stateCookie      = "mcp_gateway_oidc"
+	sessionCookie    = "quince-session"
+	stateCookie      = "quince-state"
 	sessionTTL       = 12 * time.Hour
 	stateTTL         = 10 * time.Minute
 	maxPendingLogins = 128
@@ -55,17 +54,14 @@ func User(ctx context.Context) Profile {
 }
 
 // Config configures owner authentication. Demo mode is deliberately separate
-// from OIDC mode and requires both Demo and DemoPassword.
+// from GitHub mode and requires both Demo and DemoPassword.
 type Config struct {
 	BaseURL      string
-	Issuer       string
 	ClientID     string
 	ClientSecret string
+	Setup        *onboarding.OwnerSetup
+	Client       *http.Client
 	AmpUserID    string
-	WorkspaceID  string
-	APIBaseURL   string // Defaults to https://ampcode.com/api/v2; custom workspace API origins are supported.
-	ActorURL     string // Local fixture override; production uses the Amp actor API.
-	Login        func(context.Context, string, *oauth2.Token) error
 	SessionKey   string
 	DemoPassword string
 	Demo         bool
@@ -83,39 +79,38 @@ type Auth struct {
 	demo           bool
 	password       string
 	owner          string
-	workspaceID    string
-	actorURL       string
-	loginAccount   func(context.Context, string, *oauth2.Token) error
 	clientIPHeader string
 	portalUserID   string
 
-	oauth    oauth2.Config
-	verifier *oidc.IDTokenVerifier
-	provider *oidc.Provider
-	client   *http.Client
+	oauth  oauth2.Config
+	client *http.Client
+	setup  *onboarding.OwnerSetup
 
 	mu     sync.Mutex
 	states map[string]pendingState
+	grants map[string]time.Time
 	now    func() time.Time
 }
 
 type pendingState struct {
+	grant          string
+	inFlight       bool
 	dashboardQuery string
-	nonce          string
 	verifier       string
 	expires        time.Time
 	source         netip.Prefix
 }
 
 type cookieValue struct {
+	Grant   string   `json:"g,omitempty"`
 	Subject string   `json:"s"`
 	State   string   `json:"t,omitempty"`
 	Expires int64    `json:"e"`
 	Profile *Profile `json:"p,omitempty"`
 }
 
-// New validates c and initializes OIDC discovery in production mode.
-func New(ctx context.Context, c Config) (*Auth, error) {
+// New validates the browser login configuration.
+func New(c Config) (*Auth, error) {
 	base, err := url.Parse(c.BaseURL)
 	if err != nil || base.Scheme == "" || base.Host == "" || base.User != nil || (base.Scheme != "http" && base.Scheme != "https") || (base.Path != "" && base.Path != "/") || base.RawQuery != "" || base.Fragment != "" {
 		return nil, errors.New("browserauth: BaseURL must be an HTTP(S) origin URL")
@@ -131,16 +126,15 @@ func New(ctx context.Context, c Config) (*Auth, error) {
 		demo:           c.Demo,
 		password:       c.DemoPassword,
 		owner:          c.AmpUserID,
-		workspaceID:    c.WorkspaceID,
-		actorURL:       c.ActorURL,
-		loginAccount:   c.Login,
 		clientIPHeader: c.TrustedClientIPHeader,
 		states:         make(map[string]pendingState),
+		grants:         make(map[string]time.Time),
 		now:            time.Now,
 	}
+	configured := c.ClientID != "" || c.ClientSecret != "" || c.Setup != nil || c.Client != nil
 	if c.PortalUserID != "" {
-		if c.Demo || c.DemoPassword != "" || c.Issuer != "" || c.ClientID != "" || c.ClientSecret != "" || c.WorkspaceID != "" || base.Scheme != "https" || c.AmpUserID != c.PortalUserID {
-			return nil, errors.New("browserauth: portal mode requires HTTPS, a matching Amp user ID and no OIDC/demo configuration")
+		if c.Demo || c.DemoPassword != "" || configured || base.Scheme != "https" || c.AmpUserID != c.PortalUserID {
+			return nil, errors.New("browserauth: portal mode requires HTTPS, a matching Amp user ID and no GitHub/demo configuration")
 		}
 		a.portalUserID = c.PortalUserID
 		return a, nil
@@ -149,8 +143,8 @@ func New(ctx context.Context, c Config) (*Auth, error) {
 		if c.DemoPassword == "" {
 			return nil, errors.New("browserauth: DemoPassword is required in demo mode")
 		}
-		if c.Issuer != "" || c.ClientID != "" || c.ClientSecret != "" || c.WorkspaceID != "" {
-			return nil, errors.New("browserauth: OIDC configuration is not allowed in demo mode")
+		if configured {
+			return nil, errors.New("browserauth: GitHub configuration is not allowed in demo mode")
 		}
 		if a.owner == "" {
 			a.owner = "demo-owner"
@@ -160,38 +154,12 @@ func New(ctx context.Context, c Config) (*Auth, error) {
 	if c.DemoPassword != "" {
 		return nil, errors.New("browserauth: DemoPassword requires Demo mode")
 	}
-	if c.ClientID == "" || c.ClientSecret == "" || c.WorkspaceID == "" || c.Login == nil {
-		return nil, errors.New("browserauth: ClientID, ClientSecret, WorkspaceID and Login are required in production")
+	if !a.secure || c.ClientID == "" || c.ClientSecret == "" || c.AmpUserID == "" || c.Setup == nil || c.Client == nil {
+		return nil, errors.New("browserauth: HTTPS, owner and GitHub configuration required")
 	}
-	if c.Issuer == "" {
-		c.Issuer = "https://auth.ampcode.com"
-	}
-	if a.actorURL == "" {
-		if c.APIBaseURL == "" {
-			c.APIBaseURL = "https://ampcode.com/api/v2"
-		}
-		api, err := url.Parse(c.APIBaseURL)
-		if err != nil || api.Scheme != "https" || api.Hostname() == "" || api.User != nil || strings.TrimSuffix(api.Path, "/") != "/api/v2" || api.RawPath != "" || api.RawQuery != "" || api.ForceQuery || api.Fragment != "" {
-			return nil, errors.New("browserauth: APIBaseURL must be an HTTPS /api/v2 URL without credentials, query or fragment")
-		}
-		api.Path = "/api/v2/actor"
-		a.actorURL = api.String()
-	}
-	a.client = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	ctx = oidc.ClientContext(ctx, a.client)
-	provider, err := oidc.NewProvider(ctx, c.Issuer)
-	if err != nil {
-		return nil, fmt.Errorf("browserauth: discover issuer: %w", err)
-	}
-	a.oauth = oauth2.Config{
-		ClientID:     c.ClientID,
-		ClientSecret: c.ClientSecret,
-		Endpoint:     provider.Endpoint(),
-		RedirectURL:  a.endpoint("auth/amp/callback"),
-		Scopes:       []string{oidc.ScopeOpenID, "profile", "email", "offline_access", "amp.api:projects:read", "amp.api:threads.meta:read", "amp.api:threads.contents:read"},
-	}
-	a.verifier = provider.Verifier(&oidc.Config{ClientID: c.ClientID})
-	a.provider = provider
+	a.client, a.setup = c.Client, c.Setup
+	a.oauth = oauth2.Config{ClientID: c.ClientID, ClientSecret: c.ClientSecret, Endpoint: github.Endpoint, RedirectURL: a.endpoint("setup/callback")}
+	a.oauth.Endpoint.AuthStyle = oauth2.AuthStyleInParams
 	return a, nil
 }
 
@@ -215,8 +183,8 @@ func (a *Auth) Register(mux *http.ServeMux) {
 		return
 	}
 	mux.Handle("/login", cop.Handler(http.HandlerFunc(a.login)))
-	mux.Handle("/auth/amp/callback", http.HandlerFunc(a.callback))
-	mux.Handle("GET /auth/amp/login", http.HandlerFunc(a.login))
+	mux.Handle("/setup/callback", http.HandlerFunc(a.callback))
+	mux.Handle("GET /auth/github/login", http.HandlerFunc(a.login))
 	mux.Handle("/logout", cop.Handler(http.HandlerFunc(a.logout)))
 }
 
@@ -249,15 +217,18 @@ func (a *Auth) Require(next http.Handler) http.Handler {
 			return
 		}
 		session, ok := a.session(r)
-		if !ok || (a.demo && session.Subject != a.owner) {
+		if !ok || session.Subject != a.owner {
 			if r.Header.Get("HX-Request") == "true" || r.Header.Get("Accept") == "text/event-stream" {
-				// Never follow login/OIDC inside a fragment or EventSource request.
+				// Never follow login/GitHub inside a fragment or EventSource request.
 				w.Header().Set("HX-Redirect", "/login")
 				w.Header().Set("Cache-Control", "no-store")
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
 			login := "/login"
+			if r.Method == http.MethodGet && r.URL.Path == "/setup/" {
+				login += "?setup=1"
+			}
 			if r.Method == http.MethodGet && (r.URL.Path == "/" || r.URL.Path == "/dashboard" || r.URL.Path == "/integrations/reviews") {
 				login += dashboardQuery(r)
 			}
@@ -304,6 +275,14 @@ func (a *Auth) session(r *http.Request) (cookieValue, bool) {
 	if !ok || value.Subject == "" || value.State != "" {
 		return cookieValue{}, false
 	}
+	if a.setup != nil {
+		a.mu.Lock()
+		active := a.grants[value.Grant].After(a.now())
+		a.mu.Unlock()
+		if !active {
+			return cookieValue{}, false
+		}
+	}
 	return value, true
 }
 
@@ -335,17 +314,16 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
+	query := dashboardQuery(r)
+	if r.URL.Query().Get("setup") == "1" {
+		query = "?setup=1"
+	}
 	if r.URL.Path == "/login" {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = ampLoginPage.Execute(w, "/auth/amp/login"+dashboardQuery(r))
+		_ = githubLoginPage.Execute(w, "/auth/github/login"+query)
 		return
 	}
 	state, err := randomString(32)
-	if err != nil {
-		http.Error(w, "authentication unavailable", http.StatusInternalServerError)
-		return
-	}
-	nonce, err := randomString(32)
 	if err != nil {
 		http.Error(w, "authentication unavailable", http.StatusInternalServerError)
 		return
@@ -357,10 +335,16 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	previous, signed := a.readSignedCookie(r, stateCookie)
+	current, _ := a.readSignedCookie(r, sessionCookie)
 	a.mu.Lock()
 	now := a.now()
 	if pending, ok := a.states[previous.State]; signed && ok && pending.expires.After(now) {
-		pending.dashboardQuery = dashboardQuery(r)
+		if pending.inFlight {
+			a.mu.Unlock()
+			http.Error(w, "GitHub sign-in already in progress", http.StatusConflict)
+			return
+		}
+		pending.dashboardQuery = query
 		a.states[previous.State] = pending
 		a.mu.Unlock()
 		a.redirectLogin(w, r, previous.State, pending)
@@ -387,16 +371,26 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expires := now.Add(stateTTL)
-	pending := pendingState{nonce: nonce, verifier: verifier, expires: expires, source: source, dashboardQuery: dashboardQuery(r)}
+	// Refreshes share a revocation ID, but each cookie keeps its own expiry.
+	grant := current.Grant
+	if !a.grants[grant].After(now) && signed {
+		// A previous callback may have issued a session that is still in transit.
+		grant = previous.Grant
+	}
+	if !a.grants[grant].After(now) {
+		grant = state
+	}
+	pending := pendingState{grant: grant, verifier: verifier, expires: expires, source: source, dashboardQuery: query}
 	a.states[state] = pending
 	a.mu.Unlock()
-	a.setSignedCookie(w, stateCookie, cookieValue{State: state, Expires: expires.Unix()}, stateTTL)
+	// Only the server-side state authorises a callback for ten minutes. Keep
+	// the logout handle until even the last possible response has expired.
+	a.setSignedCookie(w, stateCookie, cookieValue{State: state, Grant: grant, Expires: expires.Add(sessionTTL).Unix()}, stateTTL+sessionTTL)
 	a.redirectLogin(w, r, state, pending)
 }
 
 func (a *Auth) redirectLogin(w http.ResponseWriter, r *http.Request, state string, pending pendingState) {
-	authOptions := []oauth2.AuthCodeOption{oidc.Nonce(pending.nonce), oauth2.S256ChallengeOption(pending.verifier), oauth2.SetAuthURLParam("resource", "https://ampcode.com/api/v2")}
-	http.Redirect(w, r, a.oauth.AuthCodeURL(state, authOptions...), http.StatusSeeOther)
+	http.Redirect(w, r, a.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(pending.verifier)), http.StatusSeeOther)
 }
 
 func (a *Auth) loginSource(r *http.Request) (netip.Prefix, error) {
@@ -453,174 +447,97 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cv, ok := a.readSignedCookie(r, stateCookie)
-	a.clearCookie(w, stateCookie)
 	if !ok || cv.State == "" || len(r.URL.Query()["state"]) != 1 || r.URL.Query().Get("state") != cv.State {
 		http.Error(w, "invalid authentication state", http.StatusBadRequest)
 		return
 	}
 	a.mu.Lock()
 	pending, exists := a.states[cv.State]
-	delete(a.states, cv.State)
-	a.mu.Unlock()
-	if !exists || !pending.expires.After(a.now()) {
+	if !exists || pending.inFlight || !pending.expires.After(a.now()) {
+		a.mu.Unlock()
 		http.Error(w, "invalid authentication state", http.StatusBadRequest)
 		return
 	}
+	// Keep the one-use state cancellable while GitHub is responding.
+	pending.inFlight = true
+	a.states[cv.State] = pending
+	a.mu.Unlock()
+	failed := func(status int) {
+		a.mu.Lock()
+		delete(a.states, cv.State)
+		a.mu.Unlock()
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(status)
+		_ = githubFailure.Execute(w, status)
+	}
 	if len(r.URL.Query()["code"]) != 1 || r.URL.Query().Get("code") == "" || len(r.URL.Query()["error"]) != 0 {
-		http.Error(w, "authentication failed", http.StatusUnauthorized)
+		failed(http.StatusUnauthorized)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, a.client)
-	token, err := a.oauth.Exchange(ctx, r.URL.Query().Get("code"), oauth2.VerifierOption(pending.verifier), oauth2.SetAuthURLParam("resource", "https://ampcode.com/api/v2"))
+	token, err := a.oauth.Exchange(ctx, r.URL.Query().Get("code"), oauth2.VerifierOption(pending.verifier))
 	if err != nil {
-		// Never log provider errors: they can include credentials or token responses.
-		slog.Warn("browser authentication failed", "reason", "token_exchange")
-		http.Error(w, "authentication failed", http.StatusUnauthorized)
+		failed(http.StatusUnauthorized)
 		return
 	}
-	rawIDToken, ok := token.Extra("id_token").(string)
-	if !ok {
-		slog.Warn("browser authentication failed", "reason", "missing_id_token")
-		http.Error(w, "authentication failed", http.StatusUnauthorized)
+	login, status := a.setup.Verify(ctx, token.AccessToken)
+	if status != http.StatusOK {
+		failed(status)
 		return
 	}
-	idToken, err := a.verifier.Verify(ctx, rawIDToken)
-	if err != nil {
-		slog.Warn("browser authentication failed", "reason", "id_token_verification")
-		http.Error(w, "authentication failed", http.StatusUnauthorized)
+	a.mu.Lock()
+	_, active := a.states[cv.State]
+	delete(a.states, cv.State)
+	if !active || !pending.expires.After(a.now()) {
+		a.mu.Unlock()
+		http.Error(w, "sign-in expired or cancelled", http.StatusBadRequest)
 		return
 	}
-	if idToken.Nonce != pending.nonce || (idToken.AccessTokenHash != "" && idToken.VerifyAccessToken(token.AccessToken) != nil) {
-		slog.Warn("browser authentication failed", "reason", "nonce")
-		http.Error(w, "authentication failed", http.StatusUnauthorized)
+	if !a.setup.Login(w, r, login, pending.grant) {
+		a.mu.Unlock()
+		failed(http.StatusTooManyRequests)
 		return
 	}
-	ampID, err := a.actor(ctx, token.AccessToken)
-	if err == nil && idToken.Subject == "" {
-		err = errors.New("missing ID token subject")
-	}
-	if err != nil {
-		// actor returns only gateway-owned diagnostics, never upstream bodies or tokens.
-		slog.Warn("browser authentication failed", "reason", "actor", "detail", err)
-		http.Error(w, "authentication failed", http.StatusUnauthorized)
-		return
-	}
-	if err := a.loginAccount(ctx, ampID, token); err != nil {
-		http.Error(w, "account unavailable", http.StatusServiceUnavailable)
-		return
-	}
-	profile := a.displayProfile(ctx, idToken, token, ampID)
-	a.setSignedCookie(w, sessionCookie, cookieValue{Subject: ampID, Profile: &profile, Expires: a.now().Add(sessionTTL).Unix()}, sessionTTL)
-	http.Redirect(w, r, "/"+pending.dashboardQuery, http.StatusSeeOther)
-}
-
-func (a *Auth) displayProfile(ctx context.Context, id *oidc.IDToken, token *oauth2.Token, ampID string) Profile {
-	var claims struct {
-		Name, Picture, Email string
-	}
-	_ = id.Claims(&claims)
-	if claims.Name == "" || claims.Picture == "" {
-		// Optional profile enrichment must not prevent login. Match the OIDC
-		// subject before accepting any UserInfo fields.
-		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		defer cancel()
-		if info, err := a.provider.UserInfo(ctx, oauth2.StaticTokenSource(token)); err == nil && info.Subject == id.Subject {
-			var extra struct{ Name, Picture, Email string }
-			if info.Claims(&extra) == nil {
-				if claims.Name == "" {
-					claims.Name = extra.Name
-				}
-				if claims.Picture == "" {
-					claims.Picture = extra.Picture
-				}
-				if claims.Email == "" {
-					claims.Email = extra.Email
-				}
-			}
+	grant := pending.grant
+	expires := a.now().Add(sessionTTL)
+	a.grants[grant] = expires
+	time.AfterFunc(sessionTTL, func() {
+		a.mu.Lock()
+		if a.grants[grant] == expires {
+			delete(a.grants, grant)
 		}
+		a.mu.Unlock()
+	})
+	a.setSignedCookie(w, sessionCookie, cookieValue{Grant: grant, Subject: a.owner, Profile: &Profile{Name: login.Name}, Expires: expires.Unix()}, sessionTTL)
+	a.mu.Unlock()
+	target := "/" + pending.dashboardQuery
+	if pending.dashboardQuery == "?setup=1" {
+		target = "/setup/"
 	}
-	name := strings.TrimSpace(claims.Name)
-	if name == "" {
-		name = strings.TrimSpace(claims.Email)
-	}
-	if name == "" || len(name) > 256 {
-		name = ampID
-	}
-	p := Profile{Name: name}
-	u, err := url.Parse(claims.Picture)
-	if err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && len(claims.Picture) <= 1024 {
-		p.Picture = u.String()
-	}
-	// Keep the signed cookie below browser limits, even for escaped claims.
-	if raw, _ := json.Marshal(p); len(raw) > 1536 {
-		p.Picture = ""
-	}
-	return p
-}
-
-func (a *Auth) actor(ctx context.Context, accessToken string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.actorURL, nil)
-	if err != nil || accessToken == "" {
-		return "", errors.New("missing actor token")
-	}
-	req.Header.Set("Authorization", "Bearer "+accessToken)
-	req.Header.Set("Accept", "application/json")
-	res, err := a.client.Do(req)
-	if err != nil {
-		return "", errors.New("actor unavailable")
-	}
-	defer res.Body.Close()
-	var actor struct {
-		Actor struct{ Type, ID string }
-	}
-	body, err := io.ReadAll(io.LimitReader(res.Body, (64<<10)+1))
-	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("actor endpoint returned HTTP %d", res.StatusCode)
-	}
-	if err != nil || len(body) > 64<<10 {
-		return "", errors.New("actor response unreadable or too large")
-	}
-	if json.Unmarshal(body, &actor) != nil {
-		return "", errors.New("invalid actor response JSON")
-	}
-	if actor.Actor.Type != "user" {
-		return "", errors.New("actor is not a user")
-	}
-	if strings.TrimSpace(actor.Actor.ID) == "" {
-		return "", errors.New("missing actor ID")
-	}
-	// /actor identifies the user but no longer returns workspace data. This
-	// explicit workspace endpoint verifies the token's workspace and membership
-	// using the projects:read scope already requested at login. An empty list is OK.
-	endpoint := strings.TrimSuffix(a.actorURL, "/actor") + "/workspaces/" + url.PathEscape(a.workspaceID) + "/projects?limit=1"
-	req, err = http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return "", errors.New("invalid workspace endpoint")
-	}
-	req.Header.Set("Authorization", "Bearer "+accessToken)
-	req.Header.Set("Accept", "application/json")
-	res, err = a.client.Do(req)
-	if err != nil {
-		return "", errors.New("workspace unavailable")
-	}
-	defer res.Body.Close()
-	body, err = io.ReadAll(io.LimitReader(res.Body, (64<<10)+1))
-	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("workspace endpoint returned HTTP %d", res.StatusCode)
-	}
-	var page struct{ Projects []json.RawMessage }
-	if err != nil || len(body) > 64<<10 || json.Unmarshal(body, &page) != nil || page.Projects == nil {
-		return "", errors.New("invalid workspace response")
-	}
-	return actor.Actor.ID, nil
+	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
 func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
 		return
+	}
+	if a.setup != nil {
+		cv, _ := a.readSignedCookie(r, stateCookie)
+		current, _ := a.readSignedCookie(r, sessionCookie)
+		a.mu.Lock()
+		for state, pending := range a.states {
+			if pending.grant == current.Grant || pending.grant == cv.Grant {
+				delete(a.states, state)
+			}
+		}
+		delete(a.grants, cv.Grant)
+		delete(a.grants, current.Grant)
+		a.mu.Unlock()
+		a.setup.Logout(w, r, cv.Grant, current.Grant)
+		a.clearCookie(w, stateCookie)
 	}
 	a.clearCookie(w, sessionCookie)
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -632,17 +549,24 @@ func (a *Auth) endpoint(path string) string {
 	return u.String()
 }
 
+func (a *Auth) cookieName(name string) string {
+	if a.secure {
+		return "__Host-" + name
+	}
+	return name
+}
+
 func (a *Auth) setSignedCookie(w http.ResponseWriter, name string, value cookieValue, ttl time.Duration) {
 	payload, _ := json.Marshal(value)
 	encoded := base64.RawURLEncoding.EncodeToString(payload)
 	mac := hmac.New(sha256.New, a.key)
 	_, _ = mac.Write([]byte(encoded))
 	signed := encoded + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	http.SetCookie(w, &http.Cookie{Name: name, Value: signed, Path: "/", MaxAge: int(ttl.Seconds()), HttpOnly: true, Secure: a.secure, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: a.cookieName(name), Value: signed, Path: "/", MaxAge: int(ttl.Seconds()), HttpOnly: true, Secure: a.secure, SameSite: http.SameSiteLaxMode})
 }
 
 func (a *Auth) readSignedCookie(r *http.Request, name string) (cookieValue, bool) {
-	cookie, err := r.Cookie(name)
+	cookie, err := r.Cookie(a.cookieName(name))
 	if err != nil || len(cookie.Value) > 4096 {
 		return cookieValue{}, false
 	}
@@ -671,7 +595,7 @@ func (a *Auth) readSignedCookie(r *http.Request, name string) (cookieValue, bool
 }
 
 func (a *Auth) clearCookie(w http.ResponseWriter, name string) {
-	http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.secure, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: a.cookieName(name), Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.secure, SameSite: http.SameSiteLaxMode})
 }
 
 func randomString(bytes int) (string, error) {
@@ -695,4 +619,6 @@ const loginShell = `<!doctype html>
 
 var loginPage = template.Must(template.Must(template.New("login").Parse(loginShell)).Parse(`{{define "form"}}<h1>Sign in</h1><p>Enter the configured password to continue.</p>{{if .}}<p class="error" role="alert">{{.}}</p>{{end}}<form method="post"><label for="password">Password</label><input id="password" name="password" type="password" required autofocus><button type="submit">Sign in</button></form>{{end}}`))
 
-var ampLoginPage = template.Must(template.Must(template.New("amp-login").Parse(loginShell)).Parse(`{{define "form"}}<h1>Sign in with your Amp account</h1><p>Your review settings and history stay private to you.</p><a class="button primary" href="{{.}}">Continue with Amp</a>{{end}}`))
+var githubLoginPage = template.Must(template.Must(template.New("github-login").Parse(loginShell)).Parse(`{{define "form"}}<h1>Sign in to Quince</h1><p>Your review settings and history stay private to you.</p><a class="button primary" href="{{.}}">Continue with GitHub</a>{{end}}`))
+
+var githubFailure = template.Must(template.Must(template.New("github-error").Parse(loginShell)).Parse(`{{define "form"}}{{if eq . 403}}<h1>Account not authorised</h1><p>Switch to the GitHub account configured for this Quince dashboard.</p>{{else}}<h1>Couldn’t sign in</h1><p>Quince couldn’t verify your GitHub account. Please try again.</p>{{end}}<a class="button primary" href="/login">Back to sign in</a>{{end}}`))

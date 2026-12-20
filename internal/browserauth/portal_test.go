@@ -8,7 +8,7 @@ import (
 )
 
 func TestPortalOwnerAuthentication(t *testing.T) {
-	a, err := New(t.Context(), Config{BaseURL: "https://debug.onamp.dev", SessionKey: base64.StdEncoding.EncodeToString(make([]byte, 32)), AmpUserID: "user_owner", PortalUserID: "user_owner"})
+	a, err := New(Config{BaseURL: "https://debug.onamp.dev", SessionKey: base64.StdEncoding.EncodeToString(make([]byte, 32)), AmpUserID: "user_owner", PortalUserID: "user_owner"})
 	if err != nil {
 		t.Fatal(err)
 	}

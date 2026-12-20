@@ -4,10 +4,11 @@ Quince runs one Go process with a separate encrypted SQLite ledger per Amp user.
 
 ## Ownership and execution authority
 
-Choose an individual Amp user to administer each integration. Their existing Amp
-login controls configuration, cancellation and manual reruns. An account
-can administer several Apps; other service users cannot see or operate them.
-There is no implicit organisation membership, shared admin role or delegation.
+Only the [configured GitHub user](onboarding.md) can access the dashboard,
+configure integrations, cancel reviews or request manual reruns. Their numeric
+GitHub ID maps to the primary account. An installation or organisation role
+alone grants no dashboard access. Linked accounts retain their workers and MCP
+routing, but have no browser access on this single-owner deployment.
 
 Use **one public GitHub App**, with separate explicitly approved installations for
 `lox` and `sporevm`. Private Apps still work, but can only be installed on their
@@ -29,7 +30,7 @@ enabled row through the same verified save, and **Ignore** hides it until the
 repository is recreated with a new ID. All installations of an App use its one webhook
 URL; the account segment routes to an isolated service account, never grants access.
 
-Browser login is **not an execution credential**. The service discards the OAuth grant after sign-in.
+Browser login is **not an execution credential**. The dashboard session lasts up to 12 hours. Setup can reuse the GitHub access token in server memory for ten minutes to verify installations. Signing out or restarting Quince ends both grants.
 Use an [Amp service account](https://ampcode.com/docs/collaborate/workspaces#service-accounts)
 API key, authorised to launch orbs in the mapped projects. A workspace admin creates
 it under **Workspace Settings → Service Accounts → Generate an API Key**. This

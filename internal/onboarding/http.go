@@ -157,7 +157,7 @@ var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
 {{if .Owners}}<p><a href="https://github.com/apps/{{.Slug}}/installations/new">Install on another organisation</a></p>
 <form method="post" action="{{.Destination}}/connect"><input type="hidden" name="ticket" value="{{.Ticket}}"><button>Continue to Amp</button></form>
 {{else}}<a class="button primary" href="https://github.com/apps/{{.Slug}}/installations/new">Install Quince on GitHub</a>{{end}}
-<form method="post" action="logout"><button>Sign out of setup</button></form>
+{{if .Local}}<form method="post" action="/logout"><button>Sign out</button></form>{{else}}<form method="post" action="logout"><button>Sign out of setup</button></form>{{end}}
 {{else if eq .Step "connect"}}<h1>Connect Amp</h1>
 {{if eq .Status 502}}<p role="alert">GitHub couldn’t confirm ownership. We didn’t save your token. Enter it again to retry.</p>{{end}}
 <p>Only an Amp workspace admin can create this token. Setup won’t start reviews or spend credits.</p>

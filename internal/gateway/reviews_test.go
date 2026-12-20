@@ -429,7 +429,7 @@ func TestReviewToolsAdmitWorkspaceThreadsAndStatuses(t *testing.T) {
 }
 func adminUI(t *testing.T, g *Gateway) (http.Handler, *http.Cookie) {
 	t.Helper()
-	a, err := browserauth.New(t.Context(), browserauth.Config{BaseURL: "http://localhost", SessionKey: base64.StdEncoding.EncodeToString(make([]byte, 32)), Demo: true, DemoPassword: "test-login", AmpUserID: g.cfg.AmpUserID})
+	a, err := browserauth.New(browserauth.Config{BaseURL: "http://localhost", SessionKey: base64.StdEncoding.EncodeToString(make([]byte, 32)), Demo: true, DemoPassword: "test-login", AmpUserID: g.cfg.AmpUserID})
 	if err != nil {
 		t.Fatal(err)
 	}

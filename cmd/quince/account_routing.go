@@ -12,9 +12,7 @@ import (
 )
 
 func (r *accountRegistry) browser(w http.ResponseWriter, req *http.Request) {
-	r.mu.RLock()
 	account := r.users[browserauth.Subject(req.Context())]
-	r.mu.RUnlock()
 	if account == nil {
 		http.Error(w, "account unavailable", http.StatusForbidden)
 		return
@@ -23,7 +21,6 @@ func (r *accountRegistry) browser(w http.ResponseWriter, req *http.Request) {
 }
 
 func (r *accountRegistry) reviewWebhook(w http.ResponseWriter, req *http.Request) {
-	r.mu.RLock()
 	var selected *accountRuntime
 	for _, account := range r.users {
 		if account.gateway.Reviews != nil && account.gateway.Reviews.Route() == req.PathValue("owner") {
@@ -31,7 +28,6 @@ func (r *accountRegistry) reviewWebhook(w http.ResponseWriter, req *http.Request
 			break
 		}
 	}
-	r.mu.RUnlock()
 	if selected == nil {
 		http.NotFound(w, req)
 		return
@@ -53,9 +49,7 @@ func (r *accountRegistry) workload(w http.ResponseWriter, req *http.Request) {
 			_ = json.Unmarshal(payload, &hint)
 		}
 	}
-	r.mu.RLock()
 	account := r.users[hint.UserID]
-	r.mu.RUnlock()
 	if account == nil {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		http.Error(w, "unauthorized", 401)

@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"ampcode.com/lox/quince/internal/gateway"
 	"ampcode.com/lox/quince/internal/store"
@@ -44,18 +43,13 @@ func bindAccountIdentity(ctx context.Context, s *store.Store, cfg gateway.Config
 
 // accountRegistry owns isolated runtimes keyed only by verified Amp user ID.
 type accountRegistry struct {
-	provisionMu sync.Mutex
-	mu          sync.RWMutex
-	ctx         context.Context
-	primary     *accountRuntime
-	config      accountConfig
-	users       map[string]*accountRuntime
-	open        func(accountConfig) (*accountRuntime, error)
-	start       func(*accountRuntime)
+	primary *accountRuntime
+	config  accountConfig
+	users   map[string]*accountRuntime
 }
 
 func newRegistry(ctx context.Context, primary *accountRuntime, config accountConfig, open func(accountConfig) (*accountRuntime, error)) (*accountRegistry, error) {
-	r := &accountRegistry{ctx: ctx, primary: primary, config: config, users: map[string]*accountRuntime{config.Config.AmpUserID: primary}, open: open}
+	r := &accountRegistry{primary: primary, config: config, users: map[string]*accountRuntime{config.Config.AmpUserID: primary}}
 	raw, err := primary.store.LoadToken(ctx, store.KeyAccountRegistry)
 	if err != nil {
 		return nil, err
@@ -138,61 +132,6 @@ func (r *accountRegistry) save(ctx context.Context, ids []string) error {
 	return err
 }
 
-func (r *accountRegistry) provision(ctx context.Context, id string) error {
-	r.provisionMu.Lock()
-	defer r.provisionMu.Unlock()
-	if err := r.ctx.Err(); err != nil {
-		return errors.New("gateway is shutting down")
-	}
-	if id == "" || len(id) > 256 || strings.TrimSpace(id) != id {
-		return errors.New("invalid Amp user ID")
-	}
-	r.mu.RLock()
-	exists := r.users[id] != nil
-	r.mu.RUnlock()
-	if exists {
-		return nil
-	}
-	pending, err := r.primary.store.LoadToken(ctx, store.KeyAccountProvisioning)
-	if err != nil {
-		return err
-	}
-	if len(pending) != 0 {
-		return errors.New("account provisioning interrupted; restart to recover")
-	}
-	cfg, err := r.userConfig(id)
-	if err != nil {
-		return err
-	}
-	if _, err := os.Stat(cfg.Config.Database); !errors.Is(err, os.ErrNotExist) {
-		return errors.New("unregistered account database already exists or is inaccessible")
-	}
-	if err := r.primary.store.SaveToken(ctx, store.KeyAccountProvisioning, []byte(id)); err != nil {
-		return err
-	}
-	account, err := r.open(cfg)
-	if err != nil {
-		return err
-	}
-	r.mu.RLock()
-	ids := make([]string, 0, len(r.users)+1)
-	for user := range r.users {
-		ids = append(ids, user)
-	}
-	r.mu.RUnlock()
-	if err := r.save(ctx, append(ids, id)); err != nil {
-		account.store.Close()
-		return err
-	}
-	r.mu.Lock()
-	r.users[id] = account
-	r.mu.Unlock()
-	if r.start != nil {
-		r.start(account)
-	}
-	return nil
-}
-
 func (r *accountRegistry) userConfig(id string) (accountConfig, error) {
 	c := r.config.Config
 	key, err := accountKey(r.config.EncryptionKey, accountKeyVersion, "storage", []byte(id))
@@ -207,8 +146,6 @@ func (r *accountRegistry) userConfig(id string) (accountConfig, error) {
 
 // The primary is closed by main, after serving and workers stop.
 func (r *accountRegistry) accounts() []*accountRuntime {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
 	accounts := make([]*accountRuntime, 0, len(r.users))
 	for _, account := range r.users {
 		accounts = append(accounts, account)
@@ -217,10 +154,6 @@ func (r *accountRegistry) accounts() []*accountRuntime {
 }
 
 func (r *accountRegistry) close() {
-	r.provisionMu.Lock()
-	defer r.provisionMu.Unlock()
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	for _, account := range r.users {
 		if account != r.primary {
 			account.store.Close()

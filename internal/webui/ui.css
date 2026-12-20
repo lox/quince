@@ -620,15 +620,15 @@
   white-space: nowrap;
   font-size: 14px;
 }
-.login form[action="logout"] {
+.login form[action$="logout"] {
   margin-top: 12px;
 }
-.login form[action="logout"] button {
+.login form[action$="logout"] button {
   background: transparent;
   color: var(--heading);
   border-color: var(--control);
 }
-.login form[action="logout"] button:hover {
+.login form[action$="logout"] button:hover {
   background: var(--inset);
 }
 .login button,

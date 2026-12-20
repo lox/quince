@@ -1,7 +1,6 @@
 package browserauth
 
 import (
-	"context"
 	"encoding/base64"
 	"fmt"
 	"net/http"
@@ -15,7 +14,7 @@ import (
 
 func demoAuth(t *testing.T) *Auth {
 	t.Helper()
-	a, err := New(context.Background(), Config{
+	a, err := New(Config{
 		BaseURL:    "https://gateway.example",
 		SessionKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		Demo:       true, DemoPassword: "correct horse", AmpUserID: "owner",
@@ -181,11 +180,11 @@ func TestNewRejectsInvalidAndMixedConfiguration(t *testing.T) {
 		{BaseURL: "https://example.com", SessionKey: "bad", Demo: true, DemoPassword: "x"},
 		{BaseURL: "https://example.com", SessionKey: key, Demo: true},
 		{BaseURL: "https://example.com", SessionKey: key},
-		{BaseURL: "https://example.com", SessionKey: key, DemoPassword: "x", Issuer: "i", ClientID: "c", ClientSecret: "s", AmpUserID: "o"},
-		{BaseURL: "https://example.com", SessionKey: key, Demo: true, DemoPassword: "x", Issuer: "i"},
+		{BaseURL: "https://example.com", SessionKey: key, DemoPassword: "x", ClientID: "c", ClientSecret: "s", AmpUserID: "o"},
+		{BaseURL: "https://example.com", SessionKey: key, Demo: true, DemoPassword: "x", ClientID: "client"},
 	}
 	for i, cfg := range tests {
-		if _, err := New(context.Background(), cfg); err == nil {
+		if _, err := New(cfg); err == nil {
 			t.Errorf("case %d unexpectedly succeeded", i)
 		}
 	}
@@ -198,7 +197,7 @@ func formRequest(path, password string) *http.Request {
 	return r
 }
 
-func TestOIDCLoginCapacityAndExpiry(t *testing.T) {
+func TestGitHubLoginCapacityAndExpiry(t *testing.T) {
 	a := demoAuth(t)
 	a.demo = false
 	a.oauth.Endpoint.AuthURL = "https://issuer.example/authorize"
@@ -209,7 +208,7 @@ func TestOIDCLoginCapacityAndExpiry(t *testing.T) {
 	attempt := 0
 	login := func() *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodGet, "/auth/amp/login", nil)
+		r := httptest.NewRequest(http.MethodGet, "/auth/github/login", nil)
 		r.RemoteAddr = fmt.Sprintf("192.0.%d.%d:1234", attempt/256, attempt%256)
 		attempt++
 		mux.ServeHTTP(w, r)
@@ -225,7 +224,7 @@ func TestOIDCLoginCapacityAndExpiry(t *testing.T) {
 	}
 	state := location.Query().Get("state")
 	pending := a.states[state]
-	// A single-owner gateway permits at most 128 simultaneous OIDC flows.
+	// A single-owner gateway permits at most 128 simultaneous GitHub flows.
 	for i := 1; i < 128; i++ {
 		if w := login(); w.Code != http.StatusSeeOther {
 			t.Fatalf("login %d status = %d", i, w.Code)
@@ -250,7 +249,7 @@ func TestOIDCLoginCapacityAndExpiry(t *testing.T) {
 	}
 }
 
-func TestOIDCLoginConcurrentCapacity(t *testing.T) {
+func TestGitHubLoginConcurrentCapacity(t *testing.T) {
 	a := demoAuth(t)
 	a.demo = false
 	a.oauth.Endpoint.AuthURL = "https://issuer.example/authorize"
@@ -261,7 +260,7 @@ func TestOIDCLoginConcurrentCapacity(t *testing.T) {
 	for i := range 256 {
 		workers.Go(func() {
 			w := httptest.NewRecorder()
-			r := httptest.NewRequest(http.MethodGet, "/auth/amp/login", nil)
+			r := httptest.NewRequest(http.MethodGet, "/auth/github/login", nil)
 			r.RemoteAddr = fmt.Sprintf("192.0.2.%d:1234", i)
 			mux.ServeHTTP(w, r)
 			results <- w.Code

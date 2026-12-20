@@ -1,4 +1,4 @@
-# One process and hostname; Amp workspace users have isolated accounts.
+# One process and hostname with a single GitHub dashboard owner.
 app = "lox-quince"
 primary_region = "iad"
 kill_signal = "SIGTERM"
@@ -9,7 +9,6 @@ kill_timeout = "60s"
 
 [env]
   PUBLIC_URL = "https://quince.sh"
-  AMP_LOGIN_CLIENT_ID = "client_01MA5GPWS4A65J4A3728CPAKSY"
 
 [processes]
   app = "-database /data/reviews.db"

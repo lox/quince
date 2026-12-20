@@ -250,14 +250,10 @@ func TestStagingOnboarding(t *testing.T) {
 			return request(setup, registry+"/setup/"+path, form, c)
 		}
 		signIn := func() *http.Cookie {
-			start := do("login", nil, nil).Result()
-			u, err := start.Location()
-			if err != nil || u.Query().Get("redirect_uri") != registry+"/setup/callback" {
-				t.Fatal("wrong callback")
-			}
-			w := do("callback?code=accepted&state="+u.Query().Get("state"), nil, start.Cookies()[0])
-			if w.Header().Get("Location") != "/setup/" {
-				t.Fatal("wrong return path")
+			w := httptest.NewRecorder()
+			user, status := setup.Verify(t.Context(), "github-fixture")
+			if status != http.StatusOK || !setup.Login(w, httptest.NewRequest("GET", registry+"/setup/callback", nil), user, "fixture-state") {
+				t.Fatal("owner login failed")
 			}
 			return w.Result().Cookies()[0]
 		}
