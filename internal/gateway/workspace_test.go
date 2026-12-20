@@ -197,6 +197,35 @@ func addScopedAccount(t *testing.T, g *Gateway) {
 	}
 }
 
+func TestNewRepositoryVisibility(t *testing.T) {
+	g := projectlessFixture(t)
+	app := g.Reviews.Configuration().Integrations["shared"]
+	app.Visibility = "workspace"
+	if err := g.Reviews.SaveIntegration(t.Context(), app, nil); err != nil {
+		t.Fatal(err)
+	}
+	h, cookie := adminUI(t, g)
+	_, rev := g.Reviews.Snapshot()
+	form := url.Values{"revision": {rev}, "repository": {"sporevm/sporevm"}, "action": {"assign"}}
+	post := func() string { return formRequest(h, cookie, "POST", "/repositories", form).Body.String() }
+	if strings.Contains(post(), `value="private" selected`) {
+		t.Fatal("an account suggestion changed the visibility rule")
+	}
+	form.Set("step", "preview")
+	form.Set("account", "review-bot")
+	if body := post(); !strings.Contains(body, "· private ·") || !strings.Contains(body, `name="visibility" value=""`) {
+		t.Fatal("preview should apply private visibility without changing the Back form")
+	}
+	form.Set("account", "family")
+	if !strings.Contains(post(), "· workspace ·") {
+		t.Fatal("mapped account lost inherited visibility")
+	}
+	form.Set("visibility", "private")
+	if !strings.Contains(post(), "· private ·") {
+		t.Fatal("mapped account lost explicit visibility")
+	}
+}
+
 func TestNewRepositoryAccount(t *testing.T) {
 	g := projectlessFixture(t)
 	h, cookie := adminUI(t, g)

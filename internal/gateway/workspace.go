@@ -31,6 +31,8 @@ type workspace struct {
 	NeedsPrivate                                 []string
 	Pending                                      []reviews.Pending
 	Rows                                         map[string]reviews.Repository
+	Discovered                                   map[string]reviews.Repository
+	RequestedVisibility                          string
 	Usage                                        map[string]int
 	Overrides                                    map[string]int
 	Default, NewAccount                          string
@@ -146,11 +148,11 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				v.Error = "GitHub could not list every account. Some repositories may be missing."
 			}
-			added := map[string]reviews.Repository{}
+			v.Discovered = map[string]reviews.Repository{}
 			account := cmp.Or(v.Account, v.NewAccount)
 			for _, name := range names {
 				if _, ok := v.Rows[name]; !ok {
-					added[name] = reviews.Repository{Name: name, ExecutionCredential: account, UseDefault: account != "" && account == v.Default}
+					v.Discovered[name] = reviews.Repository{Name: name, ExecutionCredential: account, UseDefault: account != "" && account == v.Default}
 				}
 			}
 			if base != "" {
@@ -158,12 +160,13 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 				if v.Error != "" {
 					w.Header().Set("X-Quince-Incomplete", "1")
 				}
-				if err := page.ExecuteTemplate(w, "repository-rows", added); err != nil {
+				v.Rows = v.Discovered
+				if err := page.ExecuteTemplate(w, "repository-rows", v); err != nil {
 					slog.Error("render repositories", "error", err)
 				}
 				return
 			}
-			maps.Copy(v.Rows, added)
+			maps.Copy(v.Rows, v.Discovered)
 		} else {
 			v.Discover = len(v.App.Installations) > 0
 		}
@@ -319,9 +322,6 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 		before := v.Rows[name]
 		after := before
 		after.Name = name
-		if before.Name == "" && (v.ChooseProjectless || v.Projectless[v.Payer()]) && v.App.Visibility != "private" {
-			after.Visibility = "private"
-		}
 		if preview || confirm {
 			after.Enabled = v.Action == "enable" || v.Action == "assign" && before.Enabled
 			if v.Action != "disable" {
@@ -343,6 +343,13 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 		if len(names) == 1 && !subset && (preview || confirm || f.Get("step") == "back") {
 			after.FailOn, after.Visibility = f.Get("severity"), f.Get("visibility")
 			after.TimeoutMinutes, _ = strconv.Atoi(f.Get("minutes"))
+		}
+		// Back must restore the owner's choice, not a projectless-only override.
+		if len(names) == 1 {
+			v.RequestedVisibility = after.Visibility
+		}
+		if before.Name == "" && after.Project == reviews.Projectless && after.Visibility == "" && v.App.Visibility != "private" {
+			after.Visibility = "private"
 		}
 		if confirm {
 			k := slices.IndexFunc(i.Repositories, func(row reviews.Repository) bool { return row.Name == name })
