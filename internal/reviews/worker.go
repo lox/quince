@@ -381,11 +381,10 @@ func (s *Service) clean(ctx context.Context, j Job) error {
 			return nil
 		}
 	}
-	amp := s.executor(key)
 	for i := range j.Threads {
 		t := &j.Threads[i]
 		if !t.Archived {
-			if err := amp.Archive(ctx, key, t.ID); err != nil {
+			if err := s.amp.Archive(ctx, key, t.ID); err != nil {
 				continue
 			}
 			t.Archived = true
@@ -394,11 +393,9 @@ func (s *Service) clean(ctx context.Context, j Job) error {
 			}
 		}
 		if t.Usage == nil && t.UsageError == "" && time.Now().Unix() >= t.UsageRetryAt {
-			usage, err := amp.Usage(ctx, key, t.ID)
+			usage, err := s.amp.Usage(ctx, key, t.ID)
 			if err == nil {
 				t.Usage = usage
-			} else if errors.Is(err, errScopedUsage) {
-				t.UsageError = err.Error()
 			} else if t.UsageAttempts++; t.UsageAttempts > len(usageRetries) {
 				t.UsageError = "Usage unavailable"
 			} else {

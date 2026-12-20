@@ -45,7 +45,7 @@ func (s *Service) recoverLaunch(ctx context.Context, gh *githubSession, key stri
 		return nil
 	}
 	first, second := launchTitle(*j, ReviewMode), launchTitle(*j, EscalationMode)
-	found, covered, err := s.executor(key).Launched(ctx, key, []string{first, second}, time.Unix(0, j.Started))
+	found, covered, err := s.amp.Launched(ctx, key, []string{first, second}, time.Unix(0, j.Started))
 	if err != nil {
 		return nil
 	}
@@ -106,7 +106,7 @@ func (s *Service) recoverAnswer(ctx context.Context, gh *githubSession, key stri
 	if first < 0 {
 		return true, nil
 	}
-	text, err := s.executor(key).Answer(ctx, key, j.Threads[first].ID, *j)
+	text, err := s.amp.Answer(ctx, key, j.Threads[first].ID)
 	if err != nil {
 		return true, nil
 	}
@@ -188,10 +188,6 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 	if j.Phase == "starting_thread" && firstThread(*j) < 0 {
 		return s.recoverLaunch(ctx, gh, key, j, check.Status == "completed")
 	}
-	if scopedToken(key) && j.Phase == "escalating" && j.Escalation != nil && len(j.Escalation.Threads) == 0 {
-		// The second POST may have succeeded without returning its ID.
-		return nil
-	}
 	if check.Status != "completed" {
 		// A PR merged or closed mid-review leaves an ambiguous execution
 		// that would otherwise pause the account. Once the PR can no longer
@@ -219,11 +215,10 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 		// job timeout.
 		expired := time.Since(time.Unix(0, max(j.Started, j.Attempted))) > time.Duration(j.TimeoutMinutes)*time.Minute
 		running, archived := false, false
-		amp := s.executor(key)
 		for i := range j.Threads {
 			t := &j.Threads[i]
-			stopped, err := amp.Stopped(ctx, key, t.ID)
-			if err == nil && !stopped && !t.Archived && (!answer || expired) && amp.Archive(ctx, key, t.ID) == nil {
+			stopped, err := s.amp.Stopped(ctx, key, t.ID)
+			if err == nil && !stopped && !t.Archived && (!answer || expired) && s.amp.Archive(ctx, key, t.ID) == nil {
 				t.Archived, archived = true, true
 			}
 			running = running || err != nil || !stopped

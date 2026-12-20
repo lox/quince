@@ -319,15 +319,8 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 		for k := range i.Repositories {
 			r := &i.Repositories[k]
 			r.Name, r.Project = strings.ToLower(strings.TrimSpace(r.Name)), strings.TrimSpace(r.Project)
-			if scopedToken(next.Credentials[i.ExecutionCredential]) {
-				if !projectIDPattern.MatchString(r.Project) {
-					return errors.New("scoped Amp tokens require an exact project UUID for each repository")
-				}
-			} else if !validRepository(r.Project) {
-				return errors.New("configure an exact Amp namespace/project mapping")
-			}
-			if !validRepository(r.Name) || !strings.HasPrefix(r.Name, i.Owner+"/") || seenRepositories[r.Name] || !validSettings(r.Settings, true) {
-				return errors.New("configure distinct owner/repo names and valid overrides")
+			if !validRepository(r.Name) || !strings.HasPrefix(r.Name, i.Owner+"/") || !validRepository(r.Project) || seenRepositories[r.Name] || !validSettings(r.Settings, true) {
+				return errors.New("configure distinct owner/repo names, exact Amp namespace/project mappings and valid overrides")
 			}
 			seenRepositories[r.Name] = true
 			r.ID = 0

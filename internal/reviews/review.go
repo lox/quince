@@ -83,11 +83,7 @@ func (s *Service) prepare(ctx context.Context, a App, j *Job) (outcome, map[stri
 	// indistinguishable from a lost one and would pause the account. Nothing
 	// is dispatched yet, so fail definitely instead.
 	// The lookup is a read, so retry it once in case Amp was briefly unreachable.
-	amp := s.executor(a.AmpKey)
-	if amp.Project(ctx, a.AmpKey, j.Project) != nil && amp.Project(ctx, a.AmpKey, j.Project) != nil {
-		if scopedToken(a.AmpKey) {
-			return failed(gh, "Could not verify the scoped Amp token. Check its four thread permissions, the project UUID and Amp availability."), nil
-		}
+	if s.amp.Project(ctx, a.AmpKey, j.Project) != nil && s.amp.Project(ctx, a.AmpKey, j.Project) != nil {
 		return failed(gh, "Could not confirm Amp project "+j.Project+" for the review execution key: it may not exist, or Amp was unreachable. Check the repository's project mapping, then rerun."), nil
 	}
 	if err := s.checkpoint(ctx, j, "starting_thread"); err != nil {
@@ -132,14 +128,11 @@ func (r *reviewRun) run(changed map[string]map[int]bool) outcome {
 	// otherwise a large diff escalates after the first review as usual. A
 	// re-review whose previous review would not have escalated rarely does.
 	previousEscalated := j.Previous == nil || Escalate(Result{Findings: j.Previous.Findings})
-	// Scoped launches need a durable checkpoint per POST: a lost response
-	// cannot be recovered from a complete list of threads.
-	scoped := scopedToken(r.a.AmpKey)
-	if !scoped && changedLines(changed) >= earlyEscalationLines && previousEscalated && timeToEscalate() && r.s.slots.TryAcquire(1) {
+	if changedLines(changed) >= earlyEscalationLines && previousEscalated && timeToEscalate() && r.s.slots.TryAcquire(1) {
 		j.Escalation = &Escalation{Early: true}
 		second = r.startSecond(true)
 	}
-	text, err := r.s.executor(r.a.AmpKey).Execute(ctx, r.a.AmpKey, ReviewMode, snapshot, r.onThread(false), r.onUsage)
+	text, err := r.s.amp.Execute(ctx, r.a.AmpKey, ReviewMode, snapshot, r.onThread(false), r.onUsage)
 	if err != nil {
 		o := failed(gh, err.Error())
 		if errors.Is(err, errAmbiguous) {
@@ -181,9 +174,6 @@ func (r *reviewRun) run(changed map[string]map[int]bool) outcome {
 	var extra answer
 	if second != nil {
 		extra = second.wait()
-		if scoped && errors.Is(extra.err, errAmbiguous) && len(j.Escalation.Threads) == 0 {
-			return outcome{status: store.ReviewUnknown, message: "Amp second review launch outcome unknown. Inspect the service account before rerunning.", gh: gh}
-		}
 	}
 	stopWatch()
 	if ctx.Err() != nil {
@@ -332,14 +322,13 @@ func (r *reviewRun) startSecond(slot bool) *secondReviewer {
 	go func(snapshot Job) {
 		var thread string
 		record := r.onThread(true)
-		amp := r.s.executor(r.a.AmpKey)
-		text, err := amp.Execute(ctx, r.a.AmpKey, EscalationMode, snapshot, func(id string) error { thread = id; return record(id) }, r.onUsage)
+		text, err := r.s.amp.Execute(ctx, r.a.AmpKey, EscalationMode, snapshot, func(id string) error { thread = id; return record(id) }, r.onUsage)
 		// Stopping the CLI leaves the remote thread running; archiving
 		// stops it now rather than after the first review publishes.
 		// Cleanup still archives it if this fails.
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) && r.ctx.Err() == nil && thread != "" {
 			archiveCtx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), 30*time.Second)
-			if amp.Archive(archiveCtx, r.a.AmpKey, thread) == nil {
+			if r.s.amp.Archive(archiveCtx, r.a.AmpKey, thread) == nil {
 				r.mu.Lock()
 				for i := range r.j.Threads {
 					if r.j.Threads[i].ID == thread {
