@@ -2,6 +2,8 @@
 
 [Quince](https://quince.sh) reviews GitHub pull requests with Amp. Read [how it works](https://quince.sh/how-it-works), compare [benchmark results](https://quince.sh/benchmarks) or open the [private dashboard](https://quince.sh/dashboard). Signed-in users still see their reviews at `/`.
 
+See the [customer guide](docs/customer-guide.md) for billing, approval waits, queue limits, data handling and support.
+
 Upgrading an existing integration? [Switch the reviewer modes and required GitHub check](docs/deploy.md#switch-to-quince) without reinstalling the GitHub App.
 
 Run `mise trust`, `mise install`, then `mise run check`. Build with `mise exec -- go build -o bin/quince ./cmd/quince`. For deployment use the Dockerfile, which also installs the pinned Amp CLI. Run one process on one persistent SQLite volume behind an HTTPS proxy preserving Host. Start with at least 1 GB of memory.

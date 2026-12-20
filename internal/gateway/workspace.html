@@ -64,7 +64,7 @@
 <div class="ws-list">{{range .Accounts}}<div class="ws-line"><div><strong>{{.}}</strong> {{if eq . $.Default}}<span class="badge succeeded">Default</span>{{end}}<small>{{if index $.Projectless .}}Projectless · {{end}}{{index $.Usage .}} enabled · {{index $.Overrides .}} pinned</small></div>
 <div class="actions"><a href="/connections?replace={{.}}">Rotate key</a>{{if or (ne . $.Default) (and $.Beta (eq (len $.Accounts) 1))}}<a href="/connections?remove={{.}}">Remove</a>{{end}}{{if ne . $.Default}}<a class="button" href="/connections?default={{.}}">Make default</a>{{end}}</div></div>{{else}}<p>No keys saved yet.</p>{{end}}</div>
 {{if and .Beta (not .Accounts) (not .App.Installations)}}
-<h2>Delete Quince account</h2><p>This permanently deletes your Quince settings and review history. GitHub checks and Amp threads stay with their providers.</p>
+<h2>Delete Quince account</h2><p>This permanently deletes your Quince settings and review history. Quince keeps your account ID and a deletion marker to prevent reactivation. Existing backups, GitHub checks and Amp threads remain. Revoke your token in Amp and uninstall Quince on GitHub separately.</p>
 <form method="post" action="/connections"><input type="hidden" name="revision" value="{{.Revision}}"><label>Type DELETE to confirm<input name="delete" required pattern="DELETE" autocomplete="off"></label><button class="danger">Delete account</button></form>
 {{end}}
 {{if .Accounts}}<p class="help">Repositories use the default unless you <a href="/repositories">pin a specific account</a>. Changing the default never turns reviews on.</p>{{end}}
@@ -146,7 +146,8 @@
 {{if not .Missing}}
 {{if .TurningOn}}<p><strong>This will turn on reviews for {{.TurningOn}} {{if eq .TurningOn 1}}repository{{else}}repositories{{end}}.</strong> To change accounts only, choose Keep current review status.</p>{{end}}
 <p class="note">Changing assignments or rules can stop active and queued reviews. Completed reviews keep their original account.</p>
-{{if ne .Action "disable"}}<label><input type="checkbox" name="billing" required>I agree to use credits through <strong>{{.Payer}}</strong>. This is a saved key label. Check billing in Amp. Open PRs updated in the last seven days can trigger charges as soon as reviews are on.</label>{{end}}
+{{if ne .Action "disable"}}<p><strong>{{.Payer}}</strong> is a saved key label. {{if index .Projectless .Payer}}Its scoped token can’t read charges. {{end}}Verify the workspace in <a href="https://ampcode.com/workspace/billing" target="_blank" rel="noreferrer">Amp billing ↗</a>.</p>
+<label><input type="checkbox" name="billing" required>I agree to use credits through <strong>{{.Payer}}</strong>. Eligible open PRs updated in the last seven days can trigger charges as soon as reviews are on.</label>{{end}}
 <div class="ws-line"><button name="step" value="back" formnovalidate>Back</button><button class="primary" name="step" value="confirm">Update {{len .Changes}} {{if $one}}repository{{else}}repositories{{end}}</button></div>
 {{end}}
 {{end}}{{end}}{{end}}

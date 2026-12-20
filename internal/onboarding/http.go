@@ -155,13 +155,14 @@ var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
 <ul class="github-accounts">{{range .Owners}}<li><strong>{{.Login}}</strong><span>✓ Installed on GitHub</span></li>{{end}}</ul>
 {{else}}<p>Choose your personal account or an organisation you own, then select the repositories Quince can access. GitHub will bring you back here.</p>{{end}}
 {{if .Partial}}<p role="alert">GitHub couldn’t verify every installation. <a href="./">Try again</a></p>{{end}}
-{{if .Unavailable}}<p>Some installations are already linked to another Quince account. Contact the pilot administrator for help.</p>{{end}}
+{{if .Unavailable}}<p>Some installations are already linked to another Quince account. Ask the current owner to disconnect them first.</p>{{end}}
 {{if .Owners}}<p><a href="https://github.com/apps/{{.Slug}}/installations/new">Install on another organisation</a></p>
 <form method="post" action="{{.Destination}}/connect"><input type="hidden" name="ticket" value="{{.Ticket}}"><button>Continue to Amp</button></form>
 {{else}}<a class="button primary" href="https://github.com/apps/{{.Slug}}/installations/new">Install Quince on GitHub</a>{{end}}
 <form class="setup-secondary" method="post" action="{{if .Local}}/logout{{else}}logout{{end}}"><button>Sign out{{if not .Local}} of setup{{end}}</button></form>
 {{else if and .Local (eq .Step "connect")}}<h1>Connect Amp</h1>
 <p>Quince runs reviews as your service account and uses its workspace’s credits. Saving a key won’t start reviews.</p>
+<p>Scoped tokens don’t let Quince read charges. Check <a href="https://ampcode.com/workspace/billing" target="_blank" rel="noreferrer">Amp billing ↗</a> for your workspace.</p>
 <ol class="amp-steps">
 <li>Open <a href="https://ampcode.com/workspace/service-accounts" target="_blank" rel="noreferrer">Amp Service Accounts ↗</a> and create a dedicated account for Quince.</li>
 <li>For private reviews without Amp projects, choose <strong>Create Access Token</strong>. Grant only thread creation, metadata read and write, and contents read. Leave GitHub disconnected.</li>
@@ -190,4 +191,5 @@ var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
 {{else if eq .Step "invalid"}}<h1>Couldn’t verify Amp</h1><p>We didn’t save your token. Check that it belongs to the service account set up for Quince and has exactly the three permissions listed during setup.</p><a href="{{.Destination}}">Restart setup</a>
 {{else if eq .Step "unavailable"}}<h1>GitHub unavailable</h1><p>Couldn’t check your installations. Try again in a moment.</p><a href="{{.Destination}}/">Try again</a> · <a href="{{.Destination}}/login">Sign in again</a>
 {{else}}<h1>Connection unavailable</h1><p>Restart setup and check that you’re signed in with the right GitHub account.</p>{{end}}
+<p class="setup-secondary"><a href="https://github.com/lox/quince/blob/main/docs/customer-guide.md" target="_blank" rel="noreferrer">Data handling and setup help ↗</a></p>
 </main></div></body></html>`))

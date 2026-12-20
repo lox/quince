@@ -15,7 +15,7 @@ If you ran reviews with `amp_pat_` tokens, **drain them on the old release befor
 
 Use a dedicated Amp service account without full access. Leave **Members Can Drive Threads** off and disconnect GitHub, other integrations and secrets. Choose **Create Access Token** and grant exactly `amp.api:threads:write`, `amp.api:threads.meta:read`, `amp.api:threads.meta:write` and `amp.api:threads.contents:read`. These permissions apply to threads accessible to this account, not just one review.
 
-Save the `amp_pat_` token under a new name. Quince verifies the service account and scopes with Amp. In **Repositories**, select private visibility, review the projectless assignments and confirm billing. No project mapping, plugin or GitHub connection in Amp is required. Both reviewers use the account’s default model in standard orbs. **This is not a sandbox.** The token cannot report usage in Quince. Check charges in Amp.
+Save the `amp_pat_` token under a new name. Quince verifies the service account and scopes with Amp. In **Repositories**, select private visibility, review the projectless assignments and confirm billing. No project mapping, plugin or GitHub connection in Amp is required. Reviews use the account’s default model in standard orbs. **This is not a sandbox.** The token grants thread access but cannot read charges. Reviews still spend workspace credits. Check [Amp billing](https://ampcode.com/workspace/billing).
 
 Quince needs Git on the server (included in Docker) and a reachable HTTPS `/review-source/{job}` route that forwards Authorization without logging it. A short-lived Amp OIDC token for `<origin>/review-source` identifies the private thread and service account. Quince checks the saved running job, deadline, assignment and current PR, then uses a repository-scoped read token on the server to pack only the merge base and head. The orb receives a Git pack, never Quince’s GitHub token. Packs over 128 MiB fail. Reviews cover the full comparison without running repository tests. Quince rejects results without the thread’s source receipt.
 
@@ -123,7 +123,8 @@ and cleanup work. Revoke the old key in Amp only if nothing else uses it.
 
 1. Install the GitHub App on selected repositories. Required repository permissions: **Checks: read/write**,
    **Contents: read**, **Pull requests: read** (plus GitHub's mandatory metadata
-   read). Subscribe to **Pull request** and **Check run** events.
+   read). Subscribe to **Pull request**, **Check run** and **Check suite** events.
+   GitHub sends **Re-run all checks** as a **Check suite** rerequest.
 2. In **Connections → Connect GitHub**, confirm the accounts you administer.
    Choose a saved Amp service account or save a new key. Neither action
    enables reviews. To reconnect after reinstalling the App, disable reviews
