@@ -113,7 +113,12 @@ func (g *GitHub) request(ctx context.Context, token, method, path string, input,
 		_, standard := transport.(*http.Transport)
 		tracePatch := method == "PATCH" && standard
 		if tracePatch {
-			trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
+			// With redirects disabled, another GetConn means the transport
+			// knows the PATCH was safe to retry (e.g. a stale idle socket).
+			trace := &httptrace.ClientTrace{
+				GetConn: func(string) { connected.Store(false) },
+				GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
+			}
 			req = req.WithContext(httptrace.WithClientTrace(ctx, trace))
 		}
 		res, err := client.Do(req)

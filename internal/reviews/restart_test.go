@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,6 +61,46 @@ func TestExpiredPublicationIsDefinitelyUnsent(t *testing.T) {
 		}
 	default:
 		t.Fatal("server never received publication")
+	}
+}
+
+type staleConn struct{ net.Conn }
+
+func (c staleConn) Write(p []byte) (int, error) {
+	if strings.HasPrefix(string(p), "PATCH ") {
+		return 0, net.ErrClosed
+	}
+	return c.Conn.Write(p)
+}
+
+func TestPublicationExpiresDuringRedial(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			t.Error("unexpected publication")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	var dials atomic.Int32
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	client := server.Client()
+	client.Transport = &http.Transport{DialContext: func(dial context.Context, network, addr string) (net.Conn, error) {
+		if dials.Add(1) == 1 {
+			conn, err := new(net.Dialer).DialContext(dial, network, addr)
+			return staleConn{conn}, err
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}}
+	gh := GitHub{Client: client, BaseURL: server.URL}
+	if err := gh.request(ctx, "token", "GET", "/", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	err := gh.request(ctx, "token", "PATCH", "/", struct{}{}, nil)
+	if !errors.Is(err, errPatchExpired) || dials.Load() != 2 {
+		t.Fatalf("expiry during redial: %v, %d dials", err, dials.Load())
 	}
 }
 
