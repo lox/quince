@@ -2,7 +2,9 @@
 
 The `lox/quince` Buildkite pipeline checks code and builds branch images without publishing. Only a GitHub push to `main` can run `ovh-publish` after checks pass. The publisher skips superseded commits and uses short-lived Buildkite identities to sign with AWS KMS and publish to `candidate/quince` in private Zot. Buildkite has no cluster credentials.
 
-The `ovh-publish` step pins the public `OVH_KEY_ARN` and `OVH_TS_CLIENT_ID` from `mise run bootstrap:app quince` in `lox/ops`. Keep both `.buildkite/ovh` scripts in sync with the reviewed `mise run app:plan quince` output. A successful publish means the registry has the signed image. After cutover, the OVH promotion worker verifies it and rolls out one replica. Check `kubectl lox release quince`, `/healthz`, `/health` and the GitHub link on `/login`.
+The `ovh-publish` step pins the public `OVH_KEY_ARN` and `OVH_TS_CLIENT_ID` from `mise run bootstrap:app quince` in `lox/ops`. Keep both `.buildkite/ovh` scripts in sync with the reviewed `mise run app:plan quince` output. A successful publish means the registry has the signed image. The OVH promotion worker verifies it and rolls out one replica.
+
+In a private owner-only Quince Amp orb, check `kubectl lox release` and then `kubectl lox events` for the running build and readiness. Only use `kubectl lox release quince` with an operator kubeconfig. Verify `/healthz`, `/health` and the GitHub link on `/login`.
 
 Keep fork builds disabled. The check step shares mise tools, Go modules and compiled packages across repository branches, including `main`. Isolate untrusted builds from that volume before enabling forks.
 
@@ -28,7 +30,9 @@ If the latest review for that SHA has finished and the required check is missing
 
 Verify the replacement check on the current head before resuming merges.
 
-## Move the standalone service from Fly
+## Historical Fly migration
+
+Quince runs on OVH. These notes describe the original ledger transfer, not a release or a standing rollback target. Never start a second worker against a copy of the ledger.
 
 Keep `https://quince.sh`, the GitHub client, pinned GitHub user and primary Amp owner. Rotating `QUINCE_SESSION_KEY` signs users out. The [gateway extraction](cutover.md) command `-copy-from` omits standalone onboarding records. Never use it for this move.
 
