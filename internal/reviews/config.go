@@ -249,13 +249,15 @@ func (s *Service) AddServiceKey(ctx context.Context, name, key string) error {
 // ProvisionApp runs before serving. Keep the original route and job bindings
 // on upgrades; only the operator can supply a new signing key and secret.
 func (s *Service) ProvisionApp(ctx context.Context, appID int64, key, secret string) error {
-	c := s.Configuration()
+	s.mu.Lock()
+	c := s.config
+	s.mu.Unlock()
 	in := Integration{ID: "quince", AppID: appID, Settings: Settings{FailOn: "high", Visibility: "private", TimeoutMinutes: 30}}
 	for id, saved := range c.Integrations {
 		if len(c.Integrations) != 1 || saved.AppID != appID || saved.ID != id {
 			return errors.New("expected only the deployment GitHub App; check the encrypted configuration")
 		}
-		if key == "" && secret == "" {
+		if key == "" && secret == "" || key == saved.PrivateKey && secret == saved.WebhookSecret {
 			return nil
 		}
 		in = saved
@@ -407,6 +409,7 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 		return errors.New("at most twenty approved installations per App")
 	}
 	seenInstallations, seenRepositories := map[int64]bool{}, map[string]bool{}
+	moving := map[int64]bool{}
 	for n := range in.Installations {
 		i := &in.Installations[n]
 		i.Owner = strings.ToLower(strings.TrimSpace(i.Owner))
@@ -470,6 +473,9 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 				if repository.Name == r.Name {
 					r.ID = repository.ID
 					unchanged = repository.Project == r.Project && repository.Account(saved) == r.ExecutionCredential && previous.Credentials[r.ExecutionCredential] == key
+					if !unchanged {
+						moving[r.ID] = true
+					}
 				}
 			}
 			if strings.HasPrefix(key, "amp_pat_") {
@@ -509,6 +515,25 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 	defer s.mu.Unlock()
 	if s.revision() != base {
 		return errors.New("review configuration changed during verification; reload and save again")
+	}
+	// A detached review needs its original binding for recovery. Check after
+	// verification while admission and worker claims are fenced by s.mu.
+	if guard != nil && len(moving) > 0 {
+		if err := s.store.VisitOutstandingReviews(ctx, func(record store.ReviewRecord) error {
+			if record.Scope != in.ID || record.Status != store.ReviewRunning && record.Status != store.ReviewUnknown {
+				return nil
+			}
+			j, err := s.decode(record)
+			if err != nil {
+				return err
+			}
+			if moving[j.RepositoryID] {
+				return fmt.Errorf("wait for or resolve the %s review on %s#%d before switching accounts", j.Status, j.Repository, j.Number)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
 	}
 	// Evaluate revocation before the commit; disconnecting the browser after a
 	// successful save must not prevent cancellation. Shared key edits affect all Apps.

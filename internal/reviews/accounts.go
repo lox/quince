@@ -73,7 +73,11 @@ func (s *Service) RemoveServiceKey(ctx context.Context, name, revision string) e
 		if err != nil {
 			return errors.New("could not verify review history")
 		}
-		if cmp.Or(j.ExecutionCredential, j.App) == name {
+		if cmp.Or(j.ExecutionCredential, j.App) != name {
+			return nil
+		}
+		unresolved := j.Status == store.ReviewQueued || j.Status == store.ReviewRunning || j.Status == store.ReviewUnknown
+		if unresolved || j.needsThreadCleanup() && j.ExecutionBinding == hash(next.Credentials[name]) {
 			return errors.New("wait for this account’s reviews and thread cleanup to finish before removing it")
 		}
 		return nil

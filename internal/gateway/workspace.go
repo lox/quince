@@ -250,12 +250,26 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 			if confirm && f.Get("billing") != "on" {
 				return errors.New("confirm review charges before saving")
 			}
-			var err error
-			matches, err = g.Reviews.ProjectMatches(r.Context(), v.Payer())
-			if err != nil {
-				return err
+			matches = map[string][]string{}
+			for _, name := range names {
+				row := v.Rows[name]
+				if v.Action == "assign" && row.ExecutionCredential == v.Payer() && row.Project != "" && row.UseDefault != (v.Account == "") {
+					// Changing inheritance alone keeps the saved binding, even if the project is archived.
+					matches[name] = []string{row.Project}
+				}
 			}
-			v.Indexed = len(matches)
+			if len(matches) != len(names) {
+				listed, err := g.Reviews.ProjectMatches(r.Context(), v.Payer())
+				if err != nil {
+					return err
+				}
+				v.Indexed = len(listed)
+				for name, projects := range listed {
+					if _, saved := matches[name]; !saved {
+						matches[name] = projects
+					}
+				}
+			}
 		case "disable":
 		default:
 			return errors.New("choose whether to enable reviews")

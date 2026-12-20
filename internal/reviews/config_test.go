@@ -45,7 +45,7 @@ func TestDefaultAndRemovalAreOwnerLocal(t *testing.T) {
 	if c.DefaultCredential != "first" || other.Configuration().DefaultCredential != "second" {
 		t.Fatal("adding a key changed another default")
 	}
-	j := Job{ID: "review", App: "shared", OwnerID: "owner", ExecutionCredential: "second", Status: store.ReviewQueued, Revision: 1}
+	j := Job{ID: "review", App: "shared", OwnerID: "owner", ExecutionCredential: "second", ExecutionBinding: hash("sgamp_sa_second"), Status: store.ReviewQueued, Revision: 1}
 	if err := st.InsertReview(ctx, j.record(), false); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestDefaultAndRemovalAreOwnerLocal(t *testing.T) {
 			t.Fatalf("removed key during %s", status)
 		}
 	}
-	j.Threads[0].UsageError = "unavailable"
+	j.ExecutionBinding = hash("sgamp_sa_rotated-away")
 	if err := st.UpdateReview(ctx, j.record()); err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +102,10 @@ func TestProvisionApp(t *testing.T) {
 	}
 	if _, now := s.Snapshot(); now != rev {
 		t.Fatal("rejected changes modified the saved App")
+	}
+	s.config.Version = 3
+	if err := s.ProvisionApp(ctx, in.AppID, in.PrivateKey, in.WebhookSecret); err != nil || s.Configuration().Version != 3 {
+		t.Fatal("unchanged provisioning upgraded the ledger")
 	}
 	s.config.Integrations[in.ID] = in
 	if s.ProvisionApp(ctx, in.AppID, "", "") == nil {
@@ -149,7 +153,25 @@ func TestRepositoryAccountSwitch(t *testing.T) {
 	}
 	r.ExecutionCredential = "family"
 	r.Project = "family/personal"
-	if err := s.SaveIntegration(t.Context(), in, nil); err != nil {
+	_, rev := s.Snapshot()
+	for _, status := range []string{store.ReviewRunning, store.ReviewUnknown} {
+		queued.Status = status
+		if err := s.update(t.Context(), &queued); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SaveWorkspace(t.Context(), in, nil, rev); err == nil || !strings.Contains(err.Error(), "lox/repo#8") {
+			t.Fatalf("switch during %s: %v", status, err)
+		}
+	}
+	queued.Status = store.ReviewQueued
+	if err := s.update(t.Context(), &queued); err != nil {
+		t.Fatal(err)
+	}
+	pinned := Job{ID: "pinned", App: in.ID, OwnerID: "admin", Repository: "lox/other", RepositoryID: 88, InstallationID: 11, Status: store.ReviewRunning, Binding: other.binding()}
+	if err := st.InsertReview(t.Context(), pinned.record(), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveWorkspace(t.Context(), in, nil, rev); err != nil {
 		t.Fatal(err)
 	}
 	s = load()

@@ -208,11 +208,20 @@ func TestWorkspaceDefault(t *testing.T) {
 	if c.DefaultCredential != "old" || !strings.Contains(get(change), "lox/other") || strings.Contains(get(change), `name="billing"`) {
 		t.Fatal("missing match must block a default change")
 	}
+	// The old key cannot list projects, but a pin changes no execution binding.
+	pin := url.Values{"revision": {rev}, "account": {"old"}, "action": {"assign"}, "step": {"preview"}, "repository": {"lox/other"}}
+	post("/repositories", pin, 200)
+	pin.Set("step", "confirm")
+	pin.Set("billing", "on")
+	pin.Set("project:lox/other", "lox/foreign")
+	post("/repositories", pin, 400)
+	pin.Set("project:lox/other", "lox/other")
+	post("/repositories", pin, 303)
+	c, rev = g.Reviews.Snapshot()
 	app := c.Integrations["shared"]
 	rows := app.Installations[0].Repositories
 	rows[0].Enabled = false
 	rows[0].FailOn = "medium"
-	rows[1].UseDefault = false // Pin the current payer, even when it is the default.
 	if err := g.Reviews.SaveWorkspace(t.Context(), app, nil, rev); err != nil {
 		t.Fatal(err)
 	}

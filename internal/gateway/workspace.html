@@ -24,7 +24,7 @@
 <div class="ws-line"><a class="button" href="/repositories">Manage repositories</a><a class="button primary" href="/connections?default={{.Account}}">Check again</a></div>
 {{else}}
 {{template "matches" .}}
-{{if .SelectedOn}}<p class="note">Switching accounts can stop active and queued reviews. Completed reviews keep their original account.</p>{{end}}
+{{if .SelectedOn}}<p class="note">Wait for running reviews to finish and resolve unknown outcomes before switching. Queued reviews on moved repositories will be cancelled.</p>{{end}}
 <label><input type="checkbox" name="billing" required>I agree to use {{.Account}} credits for future reviews on the default account.</label>
 <div class="ws-line"><a class="button" href="/connections">Cancel</a><button class="primary">Make default</button></div>
 {{end}}</form>{{end}}
@@ -33,7 +33,7 @@
 {{if eq .Default .Account}}<p>Make another account the default first.</p>
 {{else if index .Overrides .Account}}<p>Reassign these repositories first, including ones with reviews off.</p>
 <div class="ws-list">{{range .Rows}}{{if eq .ExecutionCredential $.Account}}<div class="ws-line"><strong>{{.Name}}</strong><span>{{if .Enabled}}On{{else}}Off{{end}}</span></div>{{end}}{{end}}</div><a class="button" href="/repositories">Manage repositories</a>
-{{else if not .Error}}<p>Quince will delete the saved key and keep review history. After removal, revoke the key in Amp.</p>
+{{else if not .Error}}<p>Quince will remove this connection and keep review history. Revoke the key in Amp only if no other connection or service uses it.</p>
 <form class="ws-line" method="post" action="/connections?remove={{.Account}}"><input type="hidden" name="revision" value="{{.Revision}}"><a class="button" href="/connections">Cancel</a><button class="danger" name="remove" value="{{.Account}}">Remove account</button></form>{{end}}
 {{else if and (eq .Tab "connections") .Account}}
 <a href="/connections">← Connections</a>

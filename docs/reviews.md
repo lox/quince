@@ -71,7 +71,8 @@ uses a single shared installation account as the default, falling back to the
 sole assigned account or sole saved key when no previous bindings exist.
 It preserves other assignments as pins and leaves ambiguous defaults unset.
 Saving repository settings writes version 4 with the resolved account and whether
-each repository follows the default. Earlier binaries reject this version
+each repository follows the default. Changing GitHub App credentials at startup
+also writes version 4. Earlier binaries reject this version
 to avoid charging the wrong account. Snapshot before upgrading and roll forward
 after edits rather than starting an older worker on the updated database. App keys
 live in the encrypted App record; execution keys live in the account's named credential map,
@@ -90,7 +91,7 @@ original named execution key. Drain cleanup before rotating that key: old jobs
 never borrow a replacement to archive threads or read usage. Saved execution
 credentials stay until you choose **Connections → Remove**. Only remove a
 non-default account after moving its pins and draining queued, running, unknown
-and cleanup work. Then revoke the old key in Amp.
+and cleanup work. Revoke the old key in Amp only if nothing else uses it.
 
 ## Configure a review integration
 
