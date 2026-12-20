@@ -282,6 +282,9 @@ func (s *Service) Reconcile(ctx context.Context) {
 // Maintain archives completed threads and records usage outside review slots.
 // Unknown external writes stay unknown: recovery must not consume more credits.
 func (s *Service) Maintain(ctx context.Context) error {
+	if err := s.pollRemote(ctx); err != nil {
+		return err
+	}
 	jobs, err := s.decodeAll(s.store.MaintenanceReviews(ctx, 20))
 	if err != nil {
 		return err
@@ -422,6 +425,13 @@ func (s *Service) Cancel(ctx context.Context, id string, acknowledge bool) error
 		return fmt.Errorf("review is %s", j.Status)
 	}
 	if r, ok := s.active[id]; ok {
+		if r.remote > 0 {
+			if j.Phase != "reviewing" {
+				return ErrFinishing
+			}
+			j.Stopped = true
+			return s.update(ctx, &j)
+		}
 		if r.cancel == nil {
 			return ErrFinishing
 		}

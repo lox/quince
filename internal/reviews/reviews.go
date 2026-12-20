@@ -316,6 +316,8 @@ type Service struct {
 type activeReview struct {
 	pull   string
 	cancel context.CancelFunc
+	// Remote reviewers still running after a restart, polled by Maintain.
+	remote int64
 }
 
 // New loads an account's configuration and fences interrupted workers. The
@@ -344,6 +346,9 @@ func New(ctx context.Context, owner string, st *store.Store, amp Executor, githu
 	}
 	s.restarted = time.Now().UnixNano()
 	if err := st.RecoverReviews(ctx); err != nil {
+		return nil, err
+	}
+	if err := s.resumeReviews(ctx); err != nil {
 		return nil, err
 	}
 	return s, nil

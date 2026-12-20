@@ -22,6 +22,84 @@ type checkRun struct {
 // reach Amp before recovery lists threads. A variable only so tests can shorten it.
 var launchSettle = time.Minute
 
+// Rebuild capacity before any account starts claiming work. Only a known
+// first reviewer with no outstanding launch or publication can be adopted.
+func (s *Service) resumeReviews(ctx context.Context) error {
+	jobs, err := s.list(ctx, store.ReviewUnknown, accountReviews)
+	if err != nil {
+		return err
+	}
+	for _, j := range jobs {
+		if j.Phase != "reviewing" || j.CheckID == 0 || j.Stopped || firstThread(j) < 0 {
+			continue
+		}
+		if a, ok := s.authorized(j); !ok || hash(a.AmpKey) != j.ExecutionBinding {
+			continue
+		}
+		// An early escalation may have launched before its thread was saved.
+		if j.Escalation != nil && len(j.Escalation.Threads) == 0 {
+			continue
+		}
+		n := int64(len(j.Threads))
+		if !s.slots.TryAcquire(n) {
+			continue // Keep the account blocked until ordinary recovery resolves it.
+		}
+		j.Status, j.Completed, j.Error = store.ReviewRunning, 0, ""
+		if err := s.update(ctx, &j); err != nil {
+			s.slots.Release(n)
+			return err
+		}
+		s.active[j.ID] = activeReview{pull: j.pullKey(), remote: n}
+	}
+	return nil
+}
+
+// Poll the original threads, preserving their attempt deadline and check.
+// A lost binding or ambiguous GitHub write goes back to ordinary recovery.
+func (s *Service) pollRemote(ctx context.Context) error {
+	s.mu.Lock()
+	var ids []string
+	for id, r := range s.active {
+		if r.remote > 0 {
+			ids = append(ids, id)
+		}
+	}
+	s.mu.Unlock()
+	for _, id := range ids {
+		j, err := s.get(ctx, id)
+		if err != nil {
+			return err
+		}
+		s.mu.Lock()
+		a, ok := s.authorized(j)
+		s.mu.Unlock()
+		if j.Status == store.ReviewRunning && ok && hash(a.AmpKey) == j.ExecutionBinding {
+			if err := s.recover(ctx, a, a.AmpKey, &j); err != nil {
+				return err
+			}
+			if j.Status == store.ReviewRunning && j.Phase == "reviewing" {
+				continue
+			}
+		}
+		// Order an unknown outcome and slot release against the next claim.
+		s.mu.Lock()
+		if j.Status == store.ReviewRunning {
+			j.Stopped = true
+			j.Status, j.Error = store.ReviewUnknown, "Review recovery could not confirm the outcome."
+			if err := s.update(ctx, &j); err != nil {
+				s.mu.Unlock()
+				return err
+			}
+		}
+		if r, ok := s.active[id]; ok {
+			delete(s.active, id)
+			s.slots.Release(r.remote)
+		}
+		s.mu.Unlock()
+	}
+	return nil
+}
+
 // firstThread returns the index of the first reviewer's thread, or -1.
 func firstThread(j Job) int {
 	return slices.IndexFunc(j.Threads, func(t Thread) bool {
@@ -185,6 +263,14 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 	if err != nil {
 		return nil
 	}
+	if check.Status == "completed" && j.Status == store.ReviewRunning {
+		// Someone closed the check while the reviewer was detached. Never
+		// publish over it or hold a running slot indefinitely.
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		j.Status, j.Stopped, j.Error = store.ReviewUnknown, true, "Check already closed; confirm remote execution stopped."
+		return s.update(ctx, j)
+	}
 	if j.Phase == "starting_thread" && firstThread(*j) < 0 {
 		return s.recoverLaunch(ctx, gh, key, j, check.Status == "completed")
 	}
@@ -214,6 +300,9 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 		// published, or when an answer is still pending past the attempt's
 		// job timeout.
 		expired := time.Since(time.Unix(0, max(j.Started, j.Attempted))) > time.Duration(j.TimeoutMinutes)*time.Minute
+		if expired && answer && j.Status == store.ReviewRunning {
+			j.Stopped, answer = true, false
+		}
 		running, archived := false, false
 		for i := range j.Threads {
 			t := &j.Threads[i]

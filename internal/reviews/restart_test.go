@@ -1,0 +1,119 @@
+package reviews
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"ampcode.com/lox/quince/internal/store"
+	"golang.org/x/sync/semaphore"
+)
+
+func TestTwoDeploysDuringReview(t *testing.T) {
+	t.Parallel()
+	for _, outcome := range []string{"complete", "cancel", "timeout"} {
+		t.Run(outcome, func(t *testing.T) { twoDeploys(t, outcome) })
+	}
+}
+
+func twoDeploys(t *testing.T, outcome string) {
+	ctx := t.Context()
+	f, gh := newGitHub(t)
+	worker, stop := context.WithCancel(ctx)
+	amp := &fakeAmp{execute: func(ctx context.Context, _ string, _ Job, record func(string) error) (string, error) {
+		if err := record(testThread); err != nil {
+			return "", err
+		}
+		stop()
+		return "", errors.Join(errAmbiguous, ctx.Err())
+	}}
+	s, db, path, key := fixtureService(t, "owner", amp, gh, semaphore.NewWeighted(3))
+	a, b := fixtureApp(t, "lox"), fixtureApp(t, "sporevm")
+	for _, app := range []App{a, b} {
+		if err := s.Save(ctx, app); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := fixturePull("lox/repo", 44)
+	deliver(t, s, a, p, "first", "pull_request", "opened", nil)
+	if err := s.Step(worker); err != nil {
+		t.Fatal(err)
+	}
+	first := history(t, s)[0]
+	var slots *semaphore.Weighted
+	for restart := range 2 {
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		db, err = store.Open(path, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slots = semaphore.NewWeighted(3)
+		s, err = New(ctx, "owner", db, amp, gh, slots)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Maintain(ctx); err != nil {
+			t.Fatal(err)
+		}
+		j, err := s.Review(ctx, first.ID)
+		if err != nil || j.Status != store.ReviewRunning || j.CheckID != first.CheckID || len(j.Threads) != 1 || j.Threads[0].ID != testThread || j.Attempted != first.Attempted || j.Attempts != 1 {
+			t.Fatalf("restart %d: status=%s check=%d threads=%v attempts=%d err=%v", restart, j.Status, j.CheckID, j.Threads, j.Attempts, err)
+		}
+		if slots.TryAcquire(3) || !slots.TryAcquire(2) {
+			t.Fatal("disconnected thread must reserve exactly one shared slot")
+		}
+		slots.Release(2)
+		if restart == 0 {
+			// The same PR must wait; an unrelated PR can take the spare slot.
+			p.Head.SHA = strings.Repeat("c", 40)
+			deliver(t, s, a, p, "new-head", "pull_request", "synchronize", nil)
+			deliver(t, s, b, fixturePull("sporevm/repo", 55), "other", "pull_request", "opened", nil)
+			answer := fullAnswer(t, false)
+			amp.execute = func(_ context.Context, _ string, _ Job, record func(string) error) (string, error) {
+				return answer, record("T-00000000-0000-0000-0000-000000000456")
+			}
+			if err := s.Step(ctx); err != nil {
+				t.Fatal(err)
+			}
+			jobs := history(t, s)
+			if len(jobs) != 3 || jobs[0].Status != store.ReviewSucceeded || jobs[1].Status != store.ReviewQueued {
+				t.Fatal("unrelated PR blocked or same PR launched")
+			}
+		}
+	}
+	defer db.Close()
+	want := store.ReviewSucceeded
+	switch outcome {
+	case "cancel":
+		if err := s.Cancel(ctx, first.ID, false); err != nil {
+			t.Fatal(err)
+		}
+		want = store.ReviewCancelled
+	case "timeout":
+		j, err := s.Review(ctx, first.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		j.Started = time.Now().Add(-time.Hour).UnixNano()
+		j.Attempted = j.Started
+		if err := s.update(ctx, &j); err != nil {
+			t.Fatal(err)
+		}
+		want = store.ReviewCancelled
+	}
+	amp.stopped, amp.answer = true, fullAnswer(t, false)
+	for range 2 {
+		if err := s.Maintain(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	j, err := s.Review(ctx, first.ID)
+	if err != nil || j.Status != want || j.CheckID != first.CheckID || f.created != 2 || f.concludes != 2 || len(amp.modes) != 2 || !slots.TryAcquire(3) {
+		t.Fatalf("status=%s checks=%d conclusions=%d launches=%d err=%v", j.Status, f.created, f.concludes, len(amp.modes), err)
+	}
+}

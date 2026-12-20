@@ -300,13 +300,17 @@ exact values; a dash means no reported usage, not zero. Refresh to update.
   lost, the review shows **Accepting** until maintenance reads the check back:
   a neutral check confirms the acceptance, and one still failing five minutes
   later releases it.
-- A restart, such as a deploy, or a lost stream leaves interrupted work unknown
-  rather than cancelling it. Recovery can requeue pre-dispatch work,
+- On restart, Quince resumes tracking a review with a known check, reviewer
+  threads and unchanged credentials. It reserves the same PR and host capacity
+  before workers start. Other PRs can use spare capacity. It does not launch a
+  new reviewer or reset the timeout. An uncertain launch, publication or
+  missing binding still pauses the account. Recovery can requeue pre-dispatch work,
   discover an already-created check, or confirm a completed publication by its
   App, external ID, SHA and conclusion. It never guesses that an uncertain launch
   failed. SIGTERM detaches the pinned CLI from an orb thread, which keeps running
-  remotely. While the PR is still current, recovery waits for the recorded threads
-  to stop (archiving them once the latest attempt's job timeout has passed), then publishes the
+  remotely. A resumed review that reaches its deadline without a confirmed
+  answer stops without publishing. While the PR is still current, recovery
+  waits for the recorded threads to stop, then publishes the
   first reviewer's final answer from `amp threads export` like a live review; a
   thread that ended without valid review JSON fails the job and closes its check.
   Once a PR is closed, draft or superseded instead, recovery archives each recorded thread that
