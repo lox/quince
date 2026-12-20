@@ -136,7 +136,9 @@ check out [the saved runs](https://github.com/lox/amp-mcp-gateway/tree/dce0da82d
 with Git LFS and run the following from Quince. The exporter runs the pinned
 scoreboard locally. It derives standard and stress results from the same
 219 scored PRs, averaging precision and recall separately where defined
-before calculating F1. It does not start reviews or call a judge.
+before calculating F1. When no finding matches a high-severity reference
+in a subset, recall is zero and precision and F1 display as N/A. The
+exporter does not start reviews or call a judge.
 
 ```sh
 python3 -I docs/benchmark_snapshot.py ../amp-mcp-gateway/docs/reviewbench/scoreboard.py

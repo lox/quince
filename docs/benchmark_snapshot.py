@@ -31,20 +31,24 @@ def row(run):
 
 def subset(rows):
     highs = [r["metrics"]["by_severity"].get("high", {}) for r in rows]
-    precision = mean(h["grounded_precision"] for h in highs if h.get("grounded_precision") is not None)
+    precisions = [h["grounded_precision"] for h in highs if h.get("grounded_precision") is not None]
     recall = mean(h["grounded_recall"] for h in highs if h.get("grounded_recall") is not None)
+    precision = f1 = None
+    if precisions:
+        p = mean(precisions)
+        precision = round(100 * p, 1)
+        f1 = round(200 * p * recall / (p + recall), 1) if p + recall else 0
     return dict(usable=len(rows), found=sum(h.get("golden_covered_count", 0) for h in highs),
                 total=sum(h.get("golden_tp_count", 0) for h in highs),
-                precision=round(100 * precision, 1), recall=round(100 * recall, 1),
-                f1=round(200 * precision * recall / (precision + recall), 1))
+                precision=precision, recall=round(100 * recall, 1), f1=f1)
 
 
 # Split one saved run, never the separately reviewed development cases.
-stress = set(json.loads(Path(__file__).with_name("stress.json").read_text()))
+stress = json.loads(Path(__file__).with_name("stress.json").read_text())
 full = score["FULL_RUNS"][0]
 rows = score["load"](full[0])[0]["per_pr"]
 keys = {r["pr_key"] for r in rows}
-if len(rows) != 219 or len(keys) != 219 or len(stress) != 4 or not stress <= keys:
+if len(rows) != 219 or len(keys) != 219 or len(stress) != 4 or len(set(stress)) != 4 or not keys.issuperset(stress):
     sys.exit("Expected 219 distinct PRs including all four stress cases")
 
 # Compare single reviewers using the same rubric and parser.

@@ -18,13 +18,16 @@ for index, pr in enumerate(json.loads(manifest.read_text())):
     cases[index] = key
 
 if args.preset in ("standard", "stress"):
-    stress = set(json.loads(Path(__file__).with_name("stress.json").read_text()))
+    keys = json.loads(Path(__file__).with_name("stress.json").read_text())
+    if len(keys) != 4 or len(set(keys)) != 4:
+        parser.error("stress.json must contain four distinct PR keys")
+    stress = set(keys)
     missing = stress.difference(cases.values())
     if missing:
         parser.error(f"missing stress cases: {', '.join(sorted(missing))}")
     if sum(key in stress for key in cases.values()) != len(stress):
         parser.error("duplicate stress cases in full manifest")
-    if args.preset == "standard" and (len(stress) != 4 or len(cases) != 219 or len(set(cases.values())) != 219):
+    if args.preset == "standard" and (len(cases) != 219 or len(set(cases.values())) != 219):
         parser.error("standard requires 219 distinct PRs including four stress cases")
     cases = {i: key for i, key in cases.items() if (key in stress) == (args.preset == "stress")}
 

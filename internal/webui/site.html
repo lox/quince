@@ -92,4 +92,4 @@ CSS moves Dashboard to the first row, but it’s still the last link in the HTML
 </main>
 <footer class="wrap"><img src="/assets/quince-mark.svg" alt="" width="28" height="28"> quince.sh <a href="https://github.com/lox/quince">GitHub ↗</a><a href="/dashboard">Dashboard →</a></footer></body></html>
 {{define "install"}}<a class="install" href="https://github.com/apps/quince-reviewbot/installations/new">Install on GitHub <span aria-hidden="true">↗</span></a>{{end}}
-{{define "scores"}}<td>{{.Usable}}</td><td>{{.Found}}/{{.Total}}</td><td>{{printf "%.1f" .Precision}}%</td><td>{{printf "%.1f" .Recall}}%</td><td>{{printf "%.1f" .F1}}%</td>{{end}}
+{{define "scores"}}<td>{{.Usable}}</td><td>{{.Found}}/{{.Total}}</td><td>{{.PrecisionLabel}}</td><td>{{printf "%.1f" .Recall}}%</td><td>{{if .Precision}}{{printf "%.1f" .F1}}%{{else}}N/A{{end}}</td>{{end}}
