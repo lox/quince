@@ -5,6 +5,7 @@
 {{if or .ReviewUsage .Pending}}
 <nav class="review-nav" aria-label="Reviews">
 {{with .ReviewUsage}}<a href="#review-usage-heading">Usage</a>{{end}}
+{{if .Unapproved}}<a href="/?status=unapproved#review-history">{{.Unapproved}} review{{if ne .Unapproved 1}}s{{end}} awaiting approval</a>{{end}}
 {{if .Pending}}<a href="/repositories#pending">{{.Pending}} awaiting approval</a>{{end}}
 </nav>
 {{end}}
@@ -72,6 +73,12 @@
 <span class="review-stat"><span class="help">Amp credits</span><strong>{{$stats.Credits}}</strong><span class="help">Est. {{$stats.Estimate}}</span></span>
 </summary>
 <div class="review-body">
+{{if eq .Status "unapproved"}}
+<details><summary>PR text sent to the reviewer</summary><p class="review-result"><code>{{.Context.HeadRef}}</code> → <code>{{.Context.BaseRef}}</code></p><p class="review-result">{{or .Context.Body "No description provided."}}</p></details>
+<p class="note">External or unverified contribution{{if .Author}} from <strong>@{{.Author}}</strong>{{end}}. Inspect the <a href="https://github.com/{{.Repository}}/compare/{{.BaseSHA}}...{{.HeadSHA}}">changes at <code>{{slice .HeadSHA 0 7}}</code> ↗</a> before approving. This review can spend credits on <strong>{{.ExecutionCredential}}</strong>. New commits and reruns need fresh approval.</p>
+<div class="actions review-actions"><form method="post" action="/integrations/reviews/{{.ID}}/approve?repo={{.Repository}}&amp;pr={{.Number}}"><button class="primary" name="head" value="{{.HeadSHA}}">Approve review</button></form><form method="post" action="/integrations/reviews/{{.ID}}/cancel"><button>Dismiss</button></form></div>
+{{else}}
+{{if .ApprovedAt}}<p class="help">Owner approved this review on <time datetime="{{reviewTime .ApprovedAt}}">{{reviewDate .ApprovedAt}}</time>.</p>{{end}}
 <p class="help">Amp account: {{or .ExecutionCredential "Not recorded"}} · {{.Project}}. Re-runs use the current assignment and can spend credits.</p>
 {{if .Error}}<p class="note">{{.Error}}</p>{{end}}
 {{with reviewEscalation .Escalation}}<p class="{{if .Failed}}note{{else}}help{{end}}">{{.Text}}</p>{{end}}
@@ -86,6 +93,7 @@
 {{$closable := and .CheckID (or (eq .Status "failed") (eq .Status "cancelled"))}}{{if $closable}}<p class="help">If GitHub still shows this review's check in progress, Close GitHub check marks it cancelled. No findings are sent.</p>{{end}}
 <div class="actions review-actions">{{if and (eq .Status "succeeded") (eq .Conclusion "failure") .CheckID (not .Accepted)}}<form method="post" action="/integrations/reviews/{{.ID}}/accept" class="review-accept"><label class="visually-hidden" for="accept-{{.ID}}">Reason for accepting</label><input id="accept-{{.ID}}" name="reason" placeholder="Reason for accepting" maxlength="200" required><button>Accept findings</button></form>{{end}}{{if $closable}}<form method="post" action="/integrations/reviews/{{.ID}}/close-check"><button>Close GitHub check</button></form>{{end}}
 {{if or (eq .Status "queued") (eq .Status "running")}}<form method="post" action="/integrations/reviews/{{.ID}}/cancel"><button class="danger">Cancel review</button></form>{{else}}<form method="post" action="/integrations/reviews/{{.ID}}/rerun?repo={{.Repository}}&amp;pr={{.Number}}">{{if eq .Status "unknown"}}<label class="review-acknowledge"><input type="checkbox" name="acknowledge" required> I checked the external outcome and stopped any old execution.</label><button formaction="/integrations/reviews/{{.ID}}/cancel">Resolve without re-running</button>{{end}}<button>Re-run frozen review</button></form>{{end}}</div>
+{{end}}
 <dl class="review-facts">
 <dt>Links</dt><dd><a href="https://github.com/{{.Repository}}/pull/{{.Number}}">Open pull request ↗</a>{{if .CheckID}} · <a href="https://github.com/{{.Repository}}/runs/{{.CheckID}}">GitHub check ↗</a>{{end}}</dd>
 <dt>Commits</dt><dd>Base <code>{{.BaseSHA}}</code><br>Head <code>{{.HeadSHA}}</code>{{with .Previous}}<br>Re-review since <code>{{.HeadSHA}}</code>{{end}}</dd>

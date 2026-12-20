@@ -92,6 +92,8 @@ type Job struct {
 	Number                                int
 	BaseSHA, HeadSHA, Project             string
 	MergeBase                             string `json:",omitempty"`
+	Author                                string `json:",omitempty"`
+	ApprovedAt                            int64  `json:",omitempty"`
 	Context                               Context
 	Event, Delivery, Status, Phase, Error string
 	CheckID                               int64
@@ -222,7 +224,7 @@ type Timing struct {
 }
 
 func (j Job) Timing(now time.Time) Timing {
-	created := time.Unix(0, j.Created)
+	created := time.Unix(0, max(j.Created, j.ApprovedAt))
 	if j.Status == store.ReviewQueued {
 		return Timing{Queued: max(0, now.Sub(created)), Waited: true}
 	}
@@ -451,6 +453,7 @@ func (s *Service) get(ctx context.Context, id string) (Job, error) {
 }
 
 func (s *Service) enqueue(ctx context.Context, a App, j Job, missing bool) error {
+	j.Author, j.ApprovedAt = "", 0
 	j.ID, j.App, j.OwnerID, j.Binding = rand.Text(), a.ID, s.owner, a.binding()
 	j.InstallationID, j.Project = a.InstallationID, a.Projects[strings.ToLower(j.Repository)]
 	j.Status, j.Created, j.Revision = store.ReviewQueued, time.Now().UnixNano(), 1
@@ -496,6 +499,29 @@ func validJob(j Job) bool {
 	return j.RepositoryID > 0 && j.Number > 0 && validRepository(j.Repository) && shaPattern.MatchString(j.BaseSHA) && shaPattern.MatchString(j.HeadSHA) && len(j.Context.Title) > 0 && len(j.Context.Title) <= 1024 && len(j.Context.Body) <= 65536 && len(j.Context.BaseRef) > 0 && len(j.Context.BaseRef) <= 1000 && len(j.Context.HeadRef) > 0 && len(j.Context.HeadRef) <= 1000
 }
 
+// Approve releases only the frozen job the owner inspected. The worker checks
+// the live PR again before creating a check or spending credits.
+func (s *Service) Approve(ctx context.Context, id, head string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, err := s.get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if _, ok := s.authorized(j); !ok || j.Status != store.ReviewUnapproved || j.HeadSHA != head {
+		return errors.New("review not awaiting approval for this commit and assignment")
+	}
+	counts, err := s.store.ReviewCounts(ctx)
+	if err != nil {
+		return err
+	}
+	if counts[store.ReviewQueued]+counts[store.ReviewRunning] >= store.ReviewCapacity {
+		return errors.New("review queue capacity reached")
+	}
+	j.Status, j.ApprovedAt = store.ReviewQueued, time.Now().UnixNano()
+	return s.update(ctx, &j)
+}
+
 // Rerun creates a new check using the exact original coordinates and PR context.
 // Unknown outcomes require explicit operator acknowledgement, never auto-replay.
 func (s *Service) Rerun(ctx context.Context, id, delivery string, acknowledge bool) error {
@@ -516,7 +542,7 @@ func (s *Service) rerun(ctx context.Context, id, delivery string, ack bool, chec
 	if !validJob(j) {
 		return errors.New("historical review lacks frozen PR context; request a new review from the current PR instead")
 	}
-	if j.Status == store.ReviewQueued || j.Status == store.ReviewRunning || j.Status == store.ReviewUnknown && !ack {
+	if j.Status == store.ReviewQueued || j.Status == store.ReviewRunning || j.Status == store.ReviewUnapproved || j.Status == store.ReviewUnknown && !ack {
 		return errors.New("review is active or its outcome needs operator acknowledgement")
 	}
 	if j.Status == store.ReviewUnknown {

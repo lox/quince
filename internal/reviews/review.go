@@ -53,7 +53,7 @@ func (s *Service) prepare(ctx context.Context, a App, j *Job) (outcome, map[stri
 	if err != nil {
 		return failed(nil, err.Error()), nil
 	}
-	current, err := gh.current(ctx, *j)
+	p, current, err := gh.currentPull(ctx, *j)
 	if err != nil {
 		return failed(gh, err.Error()), nil
 	}
@@ -61,6 +61,27 @@ func (s *Service) prepare(ctx context.Context, a App, j *Job) (outcome, map[stri
 		o := superseded
 		o.gh = gh
 		return o, nil
+	}
+	// Only a live head can retire the previous request. Webhooks can arrive
+	// out of order, and the worker serializes claims for each pull request.
+	pending, err := s.decodeAll(s.store.PullReviews(ctx, j.App, j.pullKey(), store.ReviewUnapproved, 1))
+	if err != nil {
+		return failed(gh, incomplete), nil
+	}
+	if len(pending) != 0 {
+		old := pending[0]
+		old.Status, old.Error, old.Completed = store.ReviewCancelled, superseded.message, time.Now().Unix()
+		if err := s.update(ctx, &old); err != nil && !errors.Is(err, store.ErrReviewConflict) {
+			return failed(gh, incomplete), nil
+		}
+	}
+	if !p.trusted() && j.ApprovedAt == 0 {
+		// A recovered check cannot stay in progress while waiting for an owner.
+		if j.CheckID != 0 {
+			return outcome{status: store.ReviewCancelled, message: "Contributor requires approval. Request a fresh review.", gh: gh}, nil
+		}
+		j.Author = p.User.Login
+		return outcome{status: store.ReviewUnapproved, gh: gh}, nil
 	}
 	if j.CheckID == 0 {
 		if err := s.checkpoint(ctx, j, "creating_check"); err != nil {
@@ -428,12 +449,23 @@ func (s *Service) finish(ctx context.Context, a App, j *Job, stop *atomic.Bool, 
 		}
 	}
 	j.Status, j.Error, j.Completed = status, message, time.Now().Unix()
+	if status == store.ReviewUnapproved {
+		j.Completed, j.Started, j.Attempted = 0, 0, 0
+		j.Attempts--
+	}
 	// A failed write leaves the last durable checkpoint for restart recovery.
 	// The claim lock orders an unknown outcome before or after a claim's
 	// unknown-outcome check, so no review starts after it is durable. The
 	// write gets its own budget: closing the check may have used finishCtx's.
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// A configuration save may have finished after preflight but before
+	// this request appeared in the ledger as waiting for approval.
+	if j.Status == store.ReviewUnapproved {
+		if _, ok := s.authorized(*j); !ok {
+			j.Status, j.Completed, j.Error = store.ReviewCancelled, time.Now().Unix(), "Review configuration changed or authorization revoked"
+		}
+	}
 	saveCtx, cancelSave := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancelSave()
 	return s.update(saveCtx, j)

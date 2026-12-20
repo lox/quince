@@ -93,6 +93,8 @@ func reviewStats(j reviews.Job) any {
 		case "neutral":
 			v.Outcome, v.Class = "Advisory issues", "neutral"
 		}
+	} else if j.Status == store.ReviewUnapproved {
+		v.Outcome, v.Class = "Needs approval", "neutral"
 	} else if j.Status == "failed" {
 		v.Outcome = "Review failed"
 	}
@@ -314,6 +316,9 @@ func (g *Gateway) registerReviews(mux *http.ServeMux) {
 		var err error
 		message := "Review action unavailable. Check its status, approved repository and frozen context; unknown outcomes require acknowledgement."
 		switch r.PathValue("action") {
+		case "approve":
+			err = g.Reviews.Approve(r.Context(), r.PathValue("id"), r.PostForm.Get("head"))
+			message = "Could not approve this review. Refresh to check the commit, repository assignment and queue capacity."
 		case "cancel":
 			err = g.Reviews.Cancel(r.Context(), r.PathValue("id"), r.PostForm.Get("acknowledge") == "on")
 			if errors.Is(err, reviews.ErrFinishing) {
@@ -419,6 +424,11 @@ func (g *Gateway) renderReviews(w http.ResponseWriter, r *http.Request, message 
 		http.Error(w, "Review history unavailable", 503)
 		return
 	}
+	counts, err := g.Reviews.Counts(r.Context())
+	if err != nil {
+		http.Error(w, "Review counts unavailable", 503)
+		return
+	}
 	usage, err := g.Reviews.UsageSummary(r.Context(), time.Now())
 	if err != nil {
 		http.Error(w, "Review usage unavailable", 503)
@@ -430,6 +440,7 @@ func (g *Gateway) renderReviews(w http.ResponseWriter, r *http.Request, message 
 	}
 	g.render(w, r, map[string]any{
 		"ReviewJobs": jobs, "ReviewFilter": filter, "ReviewRefresh": template.URL(refreshURL),
+		"Unapproved":               counts[store.ReviewUnapproved],
 		"ReviewFilterRepositories": filterRepositories, "ReviewStatuses": store.ReviewStatuses,
 		"ReviewUsage": usage, "Pending": pending, "Error": message, "ReviewDemo": g.cfg.Demo, "Start": start,
 	})

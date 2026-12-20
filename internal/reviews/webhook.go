@@ -18,20 +18,31 @@ import (
 )
 
 type pull struct {
-	Number    int    `json:"number"`
-	State     string `json:"state"`
-	Draft     bool   `json:"draft"`
-	Title     string `json:"title"`
-	Body      string `json:"body"`
-	UpdatedAt string `json:"updated_at"`
-	Base      struct {
+	Association string                 `json:"author_association"`
+	User        struct{ Login string } `json:"user"`
+	Number      int                    `json:"number"`
+	State       string                 `json:"state"`
+	Draft       bool                   `json:"draft"`
+	Title       string                 `json:"title"`
+	Body        string                 `json:"body"`
+	UpdatedAt   string                 `json:"updated_at"`
+	Base        struct {
 		SHA, Ref string
 		Repo     struct {
 			ID       int64
 			FullName string `json:"full_name"`
 		}
 	} `json:"base"`
-	Head struct{ SHA, Ref string } `json:"head"`
+	Head struct {
+		SHA, Ref string
+		Repo     struct{ ID int64 }
+	} `json:"head"`
+}
+
+// A trusted author need not control subsequent pushes to a fork.
+func (p pull) trusted() bool {
+	return p.User.Login != "" && p.Head.Repo.ID == p.Base.Repo.ID &&
+		(p.Association == "OWNER" || p.Association == "MEMBER" || p.Association == "COLLABORATOR")
 }
 
 func (p pull) job(repo string, id int64) Job {
