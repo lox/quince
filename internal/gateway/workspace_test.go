@@ -85,8 +85,8 @@ case "$AMP_API_KEY" in sgamp_sa_new|sgamp_sa_rotated) ;; *) exit 1;; esac
 echo '[{"name":"personal","namespace":"family","repositoryURL":"https://github.com/Lox/repo.git"},
 {"name":"sporevm","namespace":"lox","repositoryURL":"git@github.com:SporeVM/sporevm.git"},
 {"name":"tools","namespace":"team","repositoryURL":"ssh://git@github.com/lox/tools.git"},
-{"name":"tools","namespace":"family","repositoryURL":"https://github.com/lox/tools/"},
-{"name":"tools","namespace":"family","repositoryURL":"https://github.com/lox/tools"},
+{"name":"tools","namespace":"family","repositoryURL":"ssh://git@ssh.github.com:443/lox/tools/"},
+{"name":"tools","namespace":"family","repositoryURL":"ssh://git@ssh.github.com:443/lox/tools.git"},
 {"name":"cli","namespace":"family","repositoryURL":"https://github.com/sporevm/cli"},
 {"name":"archived","namespace":"family","repositoryURL":"https://github.com/lox/repo","archived":true},
 {"name":"other","namespace":"family","repositoryURL":"https://example.com/lox/other","remoteURLs":["https://github.com/lox/other"]}]'
@@ -165,6 +165,9 @@ func TestProjectPreview(t *testing.T) {
 	}
 	if strings.Contains(body, `name="billing"`) {
 		t.Fatal("blocked preview offered billing consent")
+	}
+	if strings.Contains(body, `name="project:`) {
+		t.Fatal("blocked preview resubmits project fields that only confirmation needs")
 	}
 	form.Set("step", "matched")
 	form["matched"] = []string{"sporevm/sporevm", "lox/tools"}

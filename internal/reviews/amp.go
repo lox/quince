@@ -374,7 +374,7 @@ func (c CLI) Projects(ctx context.Context, key string) (map[string][]string, err
 			continue
 		}
 		url := strings.ToLower(strings.TrimSpace(p.RepositoryURL))
-		for _, prefix := range []string{"https://github.com/", "git@github.com:", "ssh://git@github.com/"} {
+		for _, prefix := range []string{"https://github.com/", "git@github.com:", "ssh://git@github.com/", "ssh://git@ssh.github.com:443/"} {
 			if repo, ok := strings.CutPrefix(url, prefix); ok {
 				repo = strings.TrimSuffix(strings.TrimSuffix(repo, "/"), ".git")
 				if validRepository(repo) {

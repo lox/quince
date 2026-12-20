@@ -97,7 +97,7 @@
 {{range .Changes}}{{if and .After.Enabled (not .Matches)}}{{continue}}{{end}}<h2>{{.After.Name}}</h2><div class="ws-pair"><div class="ws-list"><small>Now · {{if .Before.Enabled}}On{{else}}Off{{end}}</small><strong>{{or .Before.ExecutionCredential "Unassigned"}}</strong><small>{{.Before.Project}}</small></div>
 <div class="ws-list"><small>After confirmation · {{if .After.Enabled}}On{{else}}Off{{end}}</small><strong>{{.After.ExecutionCredential}}</strong>
 {{if not .After.Enabled}}<small>{{.After.Project}}</small>
-{{else if eq (len .Matches) 1}}<small>Matched · {{.After.Project}}</small><input type="hidden" name="project:{{.After.Name}}" value="{{.After.Project}}">
+{{else if eq (len .Matches) 1}}<small>Matched · {{.After.Project}}</small>{{if not $.Missing}}<input type="hidden" name="project:{{.After.Name}}" value="{{.After.Project}}">{{end}}
 {{else if $.Missing}}<small>Choose on the next step: {{range $i, $project := .Matches}}{{if $i}}, {{end}}{{$project}}{{end}}</small>
 {{else}}<label>Multiple matches<select required name="project:{{.After.Name}}"><option value="">Choose a project</option>{{range .Matches}}<option>{{.}}</option>{{end}}</select></label>{{end}}</div></div>{{end}}
 {{if $one}}<input type="hidden" name="severity" value="{{$first.FailOn}}"><input type="hidden" name="visibility" value="{{$first.Visibility}}"><input type="hidden" name="minutes" value="{{$first.TimeoutMinutes}}">
