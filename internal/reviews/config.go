@@ -9,8 +9,10 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"ampcode.com/lox/quince/internal/store"
+	"golang.org/x/sync/errgroup"
 )
 
 // Configuration is the sole persisted source of review policy and credentials.
@@ -146,14 +148,17 @@ func (s *Service) Configuration() Configuration {
 func (s *Service) Snapshot() (Configuration, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, _ := json.Marshal(s.config)
-	var c Configuration
-	_ = json.Unmarshal(b, &c)
-	for id, in := range c.Integrations {
+	c := emptyConfiguration()
+	c.Version = s.config.Version
+	for id, in := range s.config.Integrations {
 		in.PrivateKey, in.WebhookSecret = "", ""
+		in.Installations = slices.Clone(in.Installations)
+		for n, i := range in.Installations {
+			in.Installations[n].Repositories = slices.Clone(i.Repositories)
+		}
 		c.Integrations[id] = in
 	}
-	for id := range c.Credentials {
+	for id := range s.config.Credentials {
 		c.Credentials[id] = ""
 	}
 	return c, s.revision()
@@ -171,7 +176,8 @@ func (s *Service) revision() string {
 
 // InstallationRepositories lists repositories visible to an integration's saved
 // installations, sorted by name. Unsaved installations are not listed: their
-// owner has not been verified. Listing approves nothing.
+// owner has not been verified. Listing approves nothing. Return healthy accounts
+// even if one installation is suspended or times out.
 func (s *Service) InstallationRepositories(ctx context.Context, id string) ([]string, error) {
 	s.mu.Lock()
 	in, ok := s.config.Integrations[id]
@@ -179,19 +185,28 @@ func (s *Service) InstallationRepositories(ctx context.Context, id string) ([]st
 	if !ok {
 		return nil, errors.New("unknown review integration")
 	}
-	var names []string
-	for _, i := range in.Installations {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var group errgroup.Group
+	group.SetLimit(4)
+	lists := make([][]string, len(in.Installations))
+	for n, i := range in.Installations {
 		if i.OwnerID <= 0 {
 			continue
 		}
-		listed, err := s.github.installationRepositories(ctx, App{AppID: in.AppID, PrivateKey: in.PrivateKey, InstallationID: i.ID, Owner: i.Owner, GitHubOwnerID: i.OwnerID})
-		if err != nil {
-			return nil, fmt.Errorf("list repositories for %s: %w", i.Owner, err)
-		}
-		names = append(names, listed...)
+		group.Go(func() error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			var err error
+			lists[n], err = s.github.installationRepositories(ctx, App{AppID: in.AppID, PrivateKey: in.PrivateKey, InstallationID: i.ID, Owner: i.Owner, GitHubOwnerID: i.OwnerID})
+			return err
+		})
 	}
+	err := group.Wait()
+	names := slices.Concat(lists...)
 	slices.Sort(names)
-	return slices.Compact(names), nil
+	return slices.Compact(names), err
 }
 
 // ValidServiceKey checks the format only. The CLI checks project access before launch.

@@ -45,7 +45,7 @@ func Site(w http.ResponseWriter, r *http.Request) {
 		Path, Metric string
 		benchmarks
 		Last score
-	}{Head: Head, Path: r.URL.Path, benchmarks: results}
+	}{Head: template.HTML(Head), Path: r.URL.Path, benchmarks: results}
 	if r.URL.Path == "/benchmarks" {
 		data.Models = slices.Clone(results.Models)
 		data.Metric = r.URL.Query().Get("metric")

@@ -3,11 +3,13 @@ package gateway
 import (
 	_ "embed"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"ampcode.com/lox/quince/internal/reviews"
 )
@@ -29,10 +31,11 @@ type workspace struct {
 	Usage                                        map[string]int
 	Enabled                                      int
 	Changes                                      []assignment
-	Blocked, Saved                               bool
+	Blocked, Saved, Discover                     bool
 }
 
 func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
 	if g.Reviews == nil || g.cfg.Demo {
 		http.NotFound(w, r)
 		return
@@ -80,14 +83,37 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 	} else if v.Tab == "repositories" && id != "" {
 		v.Owner = q.Get("owner")
 		v.Pending = g.Reviews.Pending(id)
-		names, err := g.Reviews.InstallationRepositories(r.Context(), id)
-		if err != nil {
-			v.Error = "GitHub unavailable. Showing saved repositories only."
-		}
-		for _, name := range names {
-			if _, ok := v.Rows[name]; !ok {
-				v.Rows[name] = reviews.Repository{Name: name}
+		if q.Get("discover") == "1" {
+			// The background request needs only new rows. Following the link
+			// without JavaScript still renders the complete repository page.
+			base := r.Header.Get("X-Quince-Revision")
+			if base != "" && base != rev {
+				http.Error(w, "Settings changed", http.StatusConflict)
+				return
 			}
+			names, err := g.Reviews.InstallationRepositories(r.Context(), id)
+			if err != nil {
+				v.Error = "GitHub could not list every account. Some repositories may be missing."
+			}
+			added := map[string]reviews.Repository{}
+			for _, name := range names {
+				if _, ok := v.Rows[name]; !ok {
+					added[name] = reviews.Repository{Name: name}
+				}
+			}
+			if base != "" {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				if v.Error != "" {
+					w.Header().Set("X-Quince-Incomplete", "1")
+				}
+				if err := page.ExecuteTemplate(w, "repository-rows", added); err != nil {
+					slog.Error("render repositories", "error", err)
+				}
+				return
+			}
+			maps.Copy(v.Rows, added)
+		} else {
+			v.Discover = len(v.App.Installations) > 0
 		}
 		if slices.Contains(v.Accounts, q.Get("account")) {
 			v.Account = q.Get("account")
@@ -97,7 +123,7 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusBadRequest)
 	}
-	g.render(w, r, map[string]any{"Workspace": v, "Tab": v.Tab})
+	g.render(w, r, map[string]any{"Workspace": v, "Tab": v.Tab, "Start": start})
 }
 
 func (g *Gateway) changeWorkspace(r *http.Request, v *workspace) error {

@@ -358,6 +358,7 @@ func (g *Gateway) reviewsPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) renderReviews(w http.ResponseWriter, r *http.Request, message string) {
+	start := time.Now()
 	if g.Reviews == nil {
 		http.Error(w, "Reviews unavailable", 503)
 		return
@@ -430,6 +431,6 @@ func (g *Gateway) renderReviews(w http.ResponseWriter, r *http.Request, message 
 	g.render(w, r, map[string]any{
 		"ReviewJobs": jobs, "ReviewFilter": filter, "ReviewRefresh": template.URL(refreshURL),
 		"ReviewFilterRepositories": filterRepositories, "ReviewStatuses": store.ReviewStatuses,
-		"ReviewUsage": usage, "Pending": pending, "Error": message, "ReviewDemo": g.cfg.Demo,
+		"ReviewUsage": usage, "Pending": pending, "Error": message, "ReviewDemo": g.cfg.Demo, "Start": start,
 	})
 }

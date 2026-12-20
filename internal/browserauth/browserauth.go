@@ -612,7 +612,7 @@ func methodNotAllowed(w http.ResponseWriter, allow string) {
 }
 
 // loginShell frames both sign-in pages: the brand panel, then the form.
-const loginShell = `<!doctype html>
+var loginShell = `<!doctype html>
 <html lang="en" class="login"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in · Quince</title>` + webui.Head + `</head>
 <body><div class="login-shell"><header class="login-brand"><img src="/assets/quince-logo-dark.svg" alt="Quince" width="970" height="280"><p>Amp code review for your GitHub pull requests.</p><span class="login-domain">quince.sh</span></header>
 <main>{{template "form" .}}</main></div></body></html>`
