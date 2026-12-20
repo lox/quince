@@ -92,6 +92,7 @@ type Auth struct {
 }
 
 type pendingState struct {
+	inFlight       bool
 	dashboardQuery string
 	verifier       string
 	expires        time.Time
@@ -325,6 +326,11 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	now := a.now()
 	if pending, ok := a.states[previous.State]; signed && ok && pending.expires.After(now) {
+		if pending.inFlight {
+			a.mu.Unlock()
+			http.Error(w, "GitHub sign-in already in progress", http.StatusConflict)
+			return
+		}
 		pending.dashboardQuery = query
 		a.states[previous.State] = pending
 		a.mu.Unlock()
@@ -417,22 +423,26 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cv, ok := a.readSignedCookie(r, stateCookie)
-	a.clearCookie(w, stateCookie)
 	if !ok || cv.State == "" || len(r.URL.Query()["state"]) != 1 || r.URL.Query().Get("state") != cv.State {
 		http.Error(w, "invalid authentication state", http.StatusBadRequest)
 		return
 	}
 	a.mu.Lock()
 	pending, exists := a.states[cv.State]
-	delete(a.states, cv.State)
-	a.mu.Unlock()
-	if !exists || !pending.expires.After(a.now()) {
+	if !exists || pending.inFlight || !pending.expires.After(a.now()) {
+		a.mu.Unlock()
 		http.Error(w, "invalid authentication state", http.StatusBadRequest)
 		return
 	}
+	// Keep the one-use state cancellable while GitHub is responding.
+	pending.inFlight = true
+	a.states[cv.State] = pending
+	a.mu.Unlock()
+	a.clearCookie(w, stateCookie)
 	failed := func(status int) {
-		a.clearCookie(w, sessionCookie)
-		a.setup.Logout(w, r)
+		a.mu.Lock()
+		delete(a.states, cv.State)
+		a.mu.Unlock()
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
 		_ = githubFailure.Execute(w, status)
@@ -449,12 +459,26 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		failed(http.StatusUnauthorized)
 		return
 	}
-	login, status := a.setup.Login(w, r.WithContext(ctx), token.AccessToken)
+	login, status := a.setup.Verify(ctx, token.AccessToken)
 	if status != http.StatusOK {
 		failed(status)
 		return
 	}
-	a.setSignedCookie(w, sessionCookie, cookieValue{Subject: a.owner, Profile: &Profile{Name: login}, Expires: a.now().Add(sessionTTL).Unix()}, sessionTTL)
+	a.mu.Lock()
+	_, active := a.states[cv.State]
+	delete(a.states, cv.State)
+	if !active || !pending.expires.After(a.now()) {
+		a.mu.Unlock()
+		http.Error(w, "sign-in expired or cancelled", http.StatusBadRequest)
+		return
+	}
+	if !a.setup.Login(w, r, login) {
+		a.mu.Unlock()
+		failed(http.StatusTooManyRequests)
+		return
+	}
+	a.setSignedCookie(w, sessionCookie, cookieValue{Subject: a.owner, Profile: &Profile{Name: login.Name}, Expires: a.now().Add(sessionTTL).Unix()}, sessionTTL)
+	a.mu.Unlock()
 	target := "/" + pending.dashboardQuery
 	if pending.dashboardQuery == "?setup=1" {
 		target = "/setup/"
@@ -468,6 +492,11 @@ func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.setup != nil {
+		if cv, ok := a.readSignedCookie(r, stateCookie); ok {
+			a.mu.Lock()
+			delete(a.states, cv.State)
+			a.mu.Unlock()
+		}
 		a.setup.Logout(w, r)
 		a.clearCookie(w, stateCookie)
 	}

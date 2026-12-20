@@ -251,7 +251,8 @@ func TestStagingOnboarding(t *testing.T) {
 		}
 		signIn := func() *http.Cookie {
 			w := httptest.NewRecorder()
-			if _, status := setup.Login(w, httptest.NewRequest("GET", registry+"/setup/callback", nil), "github-fixture"); status != http.StatusOK {
+			user, status := setup.Verify(t.Context(), "github-fixture")
+			if status != http.StatusOK || !setup.Login(w, httptest.NewRequest("GET", registry+"/setup/callback", nil), user) {
 				t.Fatal("owner login failed")
 			}
 			return w.Result().Cookies()[0]

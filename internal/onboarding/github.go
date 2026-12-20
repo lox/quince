@@ -152,34 +152,50 @@ func (s *OwnerSetup) Logout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: cookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1})
 }
 
-// Login checks the pinned numeric user before either session is issued.
-func (s *OwnerSetup) Login(w http.ResponseWriter, r *http.Request, token string) (string, int) {
-	s.sessions.get(cookieValue(r, cookie), true)
-	return s.broker.signIn(w, r.Context(), token, &s.sessions)
+type verifiedLogin struct {
+	Name    string
+	session session
 }
 
-func (b Broker) signIn(w http.ResponseWriter, ctx context.Context, token string, sessions *cache[session]) (string, int) {
+// Verify checks the pinned numeric user without changing either session.
+func (s *OwnerSetup) Verify(ctx context.Context, token string) (verifiedLogin, int) {
+	return s.broker.verify(ctx, token)
+}
+
+func (b Broker) verify(ctx context.Context, token string) (verifiedLogin, int) {
 	var user struct {
 		ID    int64
 		Login string
 	}
 	if readJSON(ctx, b.Client, "https://api.github.com/user", token, &user) != 200 || user.ID <= 0 {
-		return "", http.StatusBadGateway
+		return verifiedLogin{}, http.StatusBadGateway
 	}
 	if b.Invites[user.ID].Origin == "" {
-		return "", http.StatusForbidden
+		return verifiedLogin{}, http.StatusForbidden
 	}
-	key := sessions.put(session{user.ID, token})
+	if !loginPattern.MatchString(user.Login) {
+		user.Login = ""
+	}
+	return verifiedLogin{user.Login, session{user.ID, token}}, http.StatusOK
+}
+
+func (s *OwnerSetup) Login(w http.ResponseWriter, r *http.Request, user verifiedLogin) bool {
+	if !user.start(w, &s.sessions) {
+		return false
+	}
+	s.sessions.get(cookieValue(r, cookie), true)
+	return true
+}
+
+func (user verifiedLogin) start(w http.ResponseWriter, sessions *cache[session]) bool {
+	key := sessions.put(user.session)
 	if key == "" {
-		return "", http.StatusTooManyRequests
+		return false
 	}
 	// Drop the token even when no subsequent login triggers cache cleanup.
 	time.AfterFunc(10*time.Minute, func() { sessions.get(key, true) })
 	setCookie(w, key)
-	if !loginPattern.MatchString(user.Login) {
-		user.Login = ""
-	}
-	return user.Login, http.StatusOK
+	return true
 }
 
 func (b Broker) handler(prefix string, local *Tenant, sessions *cache[session]) http.Handler {
@@ -222,7 +238,8 @@ func (b Broker) handler(prefix string, local *Tenant, sessions *cache[session]) 
 				deny(w)
 				return
 			}
-			if _, status := b.signIn(w, ctx, token.AccessToken, sessions); status != http.StatusOK {
+			user, status := b.verify(ctx, token.AccessToken)
+			if status != http.StatusOK || !user.start(w, sessions) {
 				deny(w)
 				return
 			}

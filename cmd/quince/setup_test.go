@@ -27,6 +27,7 @@ func TestGitHubOwnerLogin(t *testing.T) {
 	t.Setenv("QUINCE_AMP_SERVICE_ACCOUNT_ID", "user_bot")
 	cfg := gateway.Config{BaseURL: origin, AmpUserID: "existing-owner"}
 	var challenge string
+	var duringLookup func()
 	id := 12
 	exchanges := 0
 	client := &http.Client{Transport: githubTransport(func(r *http.Request) (*http.Response, error) {
@@ -45,6 +46,9 @@ func TestGitHubOwnerLogin(t *testing.T) {
 				t.Fatal("wrong token")
 			}
 			if r.URL.Path == "/user" {
+				if duringLookup != nil {
+					duringLookup()
+				}
 				fmt.Fprintf(w, `{"id":%d,"login":"orchard"}`, id)
 			} else {
 				fmt.Fprint(w, `{"installations":[]}`)
@@ -132,6 +136,36 @@ func TestGitHubOwnerLogin(t *testing.T) {
 	if w := do("GET", "/setup/", cookies...); !strings.Contains(w.Body.String(), "Install Quince on GitHub") || exchanges != 1 {
 		t.Fatal("setup required another login")
 	}
+	for _, scenario := range []string{"cancel", "sign out during lookup"} {
+		start := do("GET", "/auth/github/login?setup=1", cookies...).Result()
+		u, err := start.Location()
+		if err != nil {
+			t.Fatal(err)
+		}
+		challenge = u.Query().Get("code_challenge")
+		browser := append(start.Cookies(), cookies...)
+		path := "/setup/callback?state=" + url.QueryEscape(u.Query().Get("state"))
+		if scenario == "cancel" {
+			w := do("GET", path+"&error=access_denied", browser...)
+			if w.Code != 401 || len(w.Result().Cookies()) != 1 || w.Result().Cookies()[0].Name != "__Host-quince-state" {
+				t.Error("failed refresh changed an existing session")
+			}
+			continue
+		}
+		duringLookup = func() {
+			if do("POST", "/logout", browser...).Code != 303 {
+				t.Fatal("logout failed")
+			}
+		}
+		w := do("GET", path+"&code=test", browser...)
+		duringLookup = nil
+		for _, c := range w.Result().Cookies() {
+			if c.MaxAge > 0 {
+				t.Errorf("late callback restored %s", c.Name)
+			}
+		}
+	}
+	cookies = login("?setup=1")
 	logout := do("POST", "/logout", cookies...)
 	if logout.Code != 303 {
 		t.Fatal(logout.Code)
