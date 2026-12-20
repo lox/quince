@@ -52,6 +52,11 @@ func (p pull) job(repo string, id int64) Job {
 // Webhook authenticates one App, then separately authorizes installation and
 // repository before recording anything. A signature alone never grants execution.
 func (s *Service) Webhook(w http.ResponseWriter, r *http.Request) {
+	s.SharedWebhook(w, r, nil)
+}
+
+// SharedWebhook selects a ledger only after authenticating the shared App.
+func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner func(int64) *Service) {
 	if r.PathValue("owner") != s.Route() {
 		http.NotFound(w, r)
 		return
@@ -63,8 +68,8 @@ func (s *Service) Webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	in, ok := s.config.Integrations[r.PathValue("app")]
+	s.mu.Unlock()
 	mac := hmac.New(sha256.New, []byte(in.WebhookSecret))
 	mac.Write(body)
 	signature, err := hex.DecodeString(strings.TrimPrefix(r.Header.Get("X-Hub-Signature-256"), "sha256="))
@@ -103,6 +108,25 @@ func (s *Service) Webhook(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("X-GitHub-Event") == "ping" {
 		w.WriteHeader(http.StatusAccepted)
 		return
+	}
+	if owner != nil {
+		s = owner(event.Installation.ID)
+		if s == nil || s.suspended {
+			http.Error(w, "installation not connected", 403)
+			return
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.deleted {
+		http.Error(w, "installation not connected", 403)
+		return
+	}
+	for _, app := range s.config.Integrations {
+		if app.AppID == in.AppID {
+			in = app
+			break
+		}
 	}
 	a, approved := s.config.resolve(in.ID, event.Installation.ID, event.Repository.FullName)
 	if !approved || !a.Enabled || a.RepositoryID != event.Repository.ID || event.Repository.ID <= 0 {

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"ampcode.com/lox/quince/internal/reviews"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/net/idna"
 )
@@ -89,9 +88,8 @@ func NewAmpVerifier(ctx context.Context, baseURL string) (*AmpVerifier, error) {
 }
 
 // RegisterSource keeps exchanged orb tokens separate from MCP credentials.
-func (v *AmpVerifier) RegisterSource(mux *http.ServeMux, s *reviews.Service) {
-	s.SetSourceURL(v.audience + "/review-source")
-	mux.HandleFunc("GET /review-source/{job}", v.sourceHandler(s.ServeSource))
+func (v *AmpVerifier) RegisterSource(mux *http.ServeMux, serve func(http.ResponseWriter, *http.Request, string, string)) {
+	mux.HandleFunc("GET /review-source/{job}", v.sourceHandler(serve))
 }
 
 func (v *AmpVerifier) sourceHandler(serve func(http.ResponseWriter, *http.Request, string, string)) http.HandlerFunc {

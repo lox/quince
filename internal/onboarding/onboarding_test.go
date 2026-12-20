@@ -1,6 +1,7 @@
 package onboarding
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -296,9 +297,11 @@ func TestStagingOnboarding(t *testing.T) {
 			return s
 		}
 		owner := b
-		owner.Store = db
 		service := load()
-		setup := owner.OwnerHandler(12, service)
+		owner.Invites = map[int64]Invite{12: {Origin: registry + "/setup"}}
+		owner.Customer = func(context.Context, int64) (string, *reviews.Service, error) { return "owner", service, nil }
+		owner.InstallationOwner = func(int64) *reviews.Service { return nil }
+		setup := owner.OwnerHandler()
 		do := func(path string, form url.Values, c *http.Cookie) *httptest.ResponseRecorder {
 			return request(setup, registry+"/setup/"+path, form, c)
 		}
@@ -345,7 +348,8 @@ func TestStagingOnboarding(t *testing.T) {
 		if v, ok := service.Configuration().Credentials["quince"]; !ok || v != "" {
 			t.Fatal("missing or exposed credential")
 		}
-		setup = owner.OwnerHandler(12, load())
+		service = load()
+		setup = owner.OwnerHandler()
 		c = signIn()
 		start.Set("ticket", ticket(do("", nil, c)))
 		form.Set("ticket", ticket(do("connect", start, c)))

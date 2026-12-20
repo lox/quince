@@ -1,6 +1,7 @@
 package store
 
 const (
+	KeyCustomerDeleted = "customer-deleted"
 	// KeyAccountIdentity holds the Amp user ID a database belongs to.
 	KeyAccountIdentity = "account-identity"
 	// KeyAccountRegistry, in the primary database only, lists linked accounts.

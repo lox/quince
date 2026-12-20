@@ -78,6 +78,10 @@ func checkHealth(ctx context.Context, accounts []*accountRuntime, meminfo string
 	}{Status: "ok", Problems: []string{}}
 	now := time.Now()
 	for _, account := range accounts {
+		if account.workerFailed.Load() {
+			body.Problems = append(body.Problems, "customer worker stopped")
+			continue
+		}
 		if account.gateway.Reviews == nil {
 			continue
 		}

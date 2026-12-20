@@ -151,6 +151,26 @@ func (s *Store) SaveReviewConfiguration(ctx context.Context, b []byte, cancelled
 	return s.saveToken(ctx, KeyReviewsConfig, b, cancelled)
 }
 
+// DeleteCustomer retains only the ledger identity and an encrypted tombstone
+// so a stale invitation cannot recreate the account after restart.
+func (s *Store) DeleteCustomer(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `DELETE FROM reviews`); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM tokens WHERE id != ?`, KeyAccountIdentity); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO tokens VALUES (?,?)`, KeyCustomerDeleted, s.seal("token:"+KeyCustomerDeleted, []byte("deleted"))); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) saveToken(ctx context.Context, id string, b []byte, cancelled []ReviewRecord) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

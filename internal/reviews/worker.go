@@ -14,8 +14,21 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
+// Suspend is applied before startup when an invitation is withdrawn. Keep
+// recovery and cleanup running but admit no new work until re-invited.
+func (s *Service) Suspend() { s.suspended = true }
+
 // Run keeps execution and housekeeping independent, stopping both on shutdown.
 func (s *Service) Run(ctx context.Context) error {
+	s.mu.Lock()
+	if s.deleted {
+		s.mu.Unlock()
+		return nil
+	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	s.stopWorker = stop
+	s.mu.Unlock()
 	group, ctx := errgroup.WithContext(ctx)
 	ignorable := func(err error) bool { return err == nil || errors.Is(err, store.ErrReviewConflict) || ctx.Err() != nil }
 	group.Go(func() error {
@@ -72,6 +85,9 @@ func (s *Service) Step(ctx context.Context) error {
 // returns the run that executes it in a shared host slot. A nil run means
 // nothing can start now.
 func (s *Service) claim(ctx context.Context) (run func() error, err error) {
+	if s.suspended {
+		return nil, nil
+	}
 	s.mu.Lock()
 	full := len(s.active) >= accountReviews
 	s.mu.Unlock()
@@ -229,6 +245,9 @@ func (s *Service) publish(ctx context.Context, gh *githubSession, j *Job) (strin
 // Reconcile checks only explicitly mapped/approved repositories, with bounded
 // pages and ten new jobs per pass. It never cancels work using a stale listing.
 func (s *Service) Reconcile(ctx context.Context) {
+	if s.suspended {
+		return
+	}
 	s.mu.Lock()
 	apps := s.config.apps()
 	s.mu.Unlock()

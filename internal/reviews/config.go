@@ -174,7 +174,7 @@ func (s *Service) revision() string {
 	for _, p := range s.pending.Entries {
 		ids[p.Integration+"/"+p.Repository] = p.RepositoryID
 	}
-	return hash([]any{s.config, ids})
+	return hash([]any{s.owner, s.config, ids})
 }
 
 // InstallationRepositories lists repositories visible to an integration's saved
@@ -223,6 +223,9 @@ func (s *Service) checkKey(ctx context.Context, key string) error {
 		_, err := s.scoped.actor(ctx, key)
 		return err
 	}
+	if s.scopedOnly {
+		return errors.New("use a scoped Amp service account token (amp_pat_)")
+	}
 	if !ValidServiceKey(key) {
 		return errors.New("use an Amp service account token (amp_pat_) or full-access key (sgamp_sa_)")
 	}
@@ -257,13 +260,42 @@ func (s *Service) AddServiceKey(ctx context.Context, name, key string) error {
 	return nil
 }
 
+// ShareApp provisions only the deployment credentials, never another ledger's
+// settings, installations or billing assignments. Called before starting work.
+func (s *Service) ShareApp(ctx context.Context, primary *Service, scopedOnly bool) error {
+	s.scopedOnly = scopedOnly
+	if s.deleted {
+		return nil
+	}
+	primary.mu.Lock()
+	apps := primary.config.Integrations
+	primary.mu.Unlock()
+	for _, app := range apps {
+		return s.ProvisionApp(ctx, app.AppID, app.PrivateKey, app.WebhookSecret)
+	}
+	return errors.New("missing shared GitHub App")
+}
+
+func (s *Service) ScopedOnly() bool { return s.scopedOnly }
+
+func (s *Service) HasInstallation(app, installation int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, in := range s.config.Integrations {
+		if in.AppID == app && slices.ContainsFunc(in.Installations, func(i Installation) bool { return i.ID == installation }) {
+			return true
+		}
+	}
+	return false
+}
+
 // ProvisionApp runs before serving. Keep the original route and job bindings
 // on upgrades; only the operator can supply a new signing key and secret.
 func (s *Service) ProvisionApp(ctx context.Context, appID int64, key, secret string) error {
 	s.mu.Lock()
 	c := s.config
 	s.mu.Unlock()
-	in := Integration{ID: "quince", AppID: appID, Settings: Settings{FailOn: "high", Visibility: "private", TimeoutMinutes: 30}}
+	in := Integration{ID: "quince", AppID: appID, Enabled: s.scopedOnly, Settings: Settings{FailOn: "high", Visibility: "private", TimeoutMinutes: 30}}
 	for id, saved := range c.Integrations {
 		if len(c.Integrations) != 1 || saved.AppID != appID || saved.ID != id {
 			return errors.New("expected only the deployment GitHub App; check the encrypted configuration")
@@ -439,6 +471,16 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 	if len(next.Credentials) > 20 {
 		return errors.New("at most twenty execution credentials per account")
 	}
+	if s.scopedOnly {
+		if in.Visibility != "private" {
+			return errors.New("beta reviews require private visibility")
+		}
+		for _, key := range next.Credentials {
+			if !scopedToken(key) {
+				return errors.New("beta reviews require scoped tokens")
+			}
+		}
+	}
 	if len(in.Installations) > 20 {
 		return errors.New("at most twenty approved installations per App")
 	}
@@ -594,6 +636,9 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 
 // Caller holds s.mu.
 func (s *Service) saveConfiguration(ctx context.Context, next Configuration) error {
+	if s.deleted {
+		return errors.New("customer deleted")
+	}
 	if next.DefaultCredential != "" {
 		next.Version = 4
 	}

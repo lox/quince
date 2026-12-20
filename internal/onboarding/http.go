@@ -123,6 +123,7 @@ func protect(mux *http.ServeMux, origin string) http.Handler {
 func deny(w http.ResponseWriter) { render(w, view{Status: 403, Step: "denied"}) }
 
 type view struct {
+	Beta                                   bool
 	Step, Slug, Ticket, Destination, Actor string
 	Error, Credential                      string
 	Status                                 int
@@ -165,12 +166,12 @@ var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
 <li>Open <a href="https://ampcode.com/workspace/service-accounts" target="_blank" rel="noreferrer">Amp Service Accounts ↗</a> and create a dedicated account for Quince.</li>
 <li>For private reviews without Amp projects, choose <strong>Create Access Token</strong>. Grant only thread creation, metadata read and write, and contents read. Leave GitHub disconnected.</li>
 </ol>
-<p>Projectless reviews use the account’s default model in a standard orb. The agent can use the account’s integrations. For mapped Amp projects, use a full-access key instead.</p>
+<p>Projectless reviews use the account’s default model in a standard orb. The agent can use the account’s integrations.{{if not .Beta}} For mapped Amp projects, use a full-access key instead.{{end}}</p>
 {{if eq .Status 502}}<p role="alert">GitHub couldn’t confirm ownership. Enter your key again to retry.</p>{{else if .Error}}<p role="alert">We didn’t save your key: {{.Error}}.</p>{{end}}
 <form method="post" action="/setup/token" autocomplete="off">
 <input type="hidden" name="ticket" value="{{.Ticket}}">
 <label for="name">Credential name</label><input id="name" name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,99}" placeholder="quince" spellcheck="false">
-<label for="token">Service account token or key</label><input type="password" name="token" id="token" required autocomplete="new-password" aria-describedby="token-help"><p id="token-help">Starts with <code>amp_pat_</code> or <code>sgamp_sa_</code>. Quince stores it encrypted.</p>
+<label for="token">Service account token{{if not .Beta}} or key{{end}}</label><input type="password" name="token" id="token" required autocomplete="new-password" aria-describedby="token-help"><p id="token-help">Starts with <code>amp_pat_</code>{{if not .Beta}} or <code>sgamp_sa_</code>{{end}}. Quince stores it encrypted.</p>
 <button>Save key</button></form>
 <a class="button setup-secondary" href="/repositories">Use a saved account</a>
 {{else if eq .Step "saved"}}<h1>Key saved</h1><p>Quince saved <strong>{{.Credential}}</strong> without changing any active reviews. Choose repositories and confirm the billing account before spending credits.</p><a class="button primary" href="/repositories?account={{.Credential}}">Choose repositories</a>

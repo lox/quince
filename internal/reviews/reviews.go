@@ -301,17 +301,21 @@ func (s *Service) decodeAll(records []store.ReviewRecord, err error) ([]Job, err
 // early second reviewer.
 const accountReviews = 2
 
-// Service is isolated to one immutable Amp user and encrypted account store.
+// Service is isolated to one immutable customer and encrypted account store.
 type Service struct {
-	mu      sync.Mutex
-	owner   string
-	store   *store.Store
-	config  Configuration
-	pending pendingState
-	amp     Executor
-	scoped  httpAmp
-	github  *GitHub
-	slots   *semaphore.Weighted
+	suspended  bool
+	deleted    bool
+	stopWorker context.CancelFunc
+	scopedOnly bool
+	mu         sync.Mutex
+	owner      string
+	store      *store.Store
+	config     Configuration
+	pending    pendingState
+	amp        Executor
+	scoped     httpAmp
+	github     *GitHub
+	slots      *semaphore.Weighted
 	// active holds running reviews by job ID; at most one per pull request.
 	active map[string]activeReview
 	// restarted is when New marked interrupted reviews unknown (Unix nanoseconds).
@@ -340,6 +344,13 @@ func New(ctx context.Context, owner string, st *store.Store, amp Executor, githu
 	s := &Service{owner: owner, store: st, amp: amp, github: github, slots: slots, active: map[string]activeReview{}}
 	if err := st.InitReviews(ctx); err != nil {
 		return nil, err
+	}
+	if marker, err := st.LoadToken(ctx, store.KeyCustomerDeleted); err != nil {
+		return nil, err
+	} else if marker != nil {
+		s.deleted = true
+		s.config = emptyConfiguration()
+		return s, nil
 	}
 	b, err := st.LoadToken(ctx, store.KeyReviewsConfig)
 	if err != nil {

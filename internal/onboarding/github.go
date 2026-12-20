@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"ampcode.com/lox/quince/internal/reviews"
@@ -115,6 +116,9 @@ type Invite struct {
 
 // Broker handles GitHub login and ownership checks without Amp credentials.
 type Broker struct {
+	// Production resolves an invited GitHub ID to its independent ledger.
+	Customer                             func(context.Context, int64) (string, *reviews.Service, error)
+	InstallationOwner                    func(int64) *reviews.Service
 	Origin, ClientID, ClientSecret, Slug string
 	AppID                                int64
 	Invites                              map[int64]Invite
@@ -123,9 +127,10 @@ type Broker struct {
 }
 
 type session struct {
-	user  int64
-	token string
-	state string
+	service *reviews.Service
+	user    int64
+	token   string
+	state   string
 }
 
 type handoff struct {
@@ -154,7 +159,7 @@ func chooserTicket(tickets *cache[handoff], session string, shown map[int64]clai
 
 // Handler serves a single broker with process-local sessions.
 func (b Broker) Handler() http.Handler {
-	return b.handler("", nil, new(cache[session]))
+	return b.handler("", new(cache[session]))
 }
 
 // OwnerSetup shares the dashboard's GitHub login for ten minutes. Only an
@@ -165,11 +170,10 @@ type OwnerSetup struct {
 	sessions cache[session]
 }
 
-func (b Broker) OwnerHandler(user int64, service *reviews.Service) *OwnerSetup {
+func (b Broker) OwnerHandler() *OwnerSetup {
 	const prefix = "/setup"
-	b.Invites = map[int64]Invite{user: {Origin: b.Origin + prefix}}
 	s := &OwnerSetup{broker: b}
-	s.Handler = http.StripPrefix(prefix, b.handler(prefix, service, &s.sessions))
+	s.Handler = http.StripPrefix(prefix, b.handler(prefix, &s.sessions))
 	return s
 }
 
@@ -191,13 +195,33 @@ func (s *OwnerSetup) Logout(w http.ResponseWriter, r *http.Request, pending, cur
 }
 
 type verifiedLogin struct {
-	Name    string
-	session session
+	Subject    string
+	NeedsSetup bool
+	Name       string
+	session    session
 }
 
-// Verify checks the pinned numeric user without changing either session.
+// Verify resolves only identities returned by GitHub and admitted by verify.
 func (s *OwnerSetup) Verify(ctx context.Context, token string) (verifiedLogin, int) {
-	return s.broker.verify(ctx, token)
+	u, status := s.broker.verify(ctx, token)
+	if status == 200 {
+		id, service, err := s.broker.Customer(ctx, u.session.user)
+		if err != nil {
+			return verifiedLogin{}, 503
+		}
+		if service.Deleted() {
+			return verifiedLogin{}, 403
+		}
+		u.Subject, u.session.service = id, service
+		u.NeedsSetup = service.ScopedOnly() && len(service.Configuration().Credentials) == 0
+	}
+	return u, status
+}
+
+// MatchGrant prevents mixing setup and dashboard cookies from different logins.
+func (s *OwnerSetup) MatchGrant(r *http.Request, grant string) bool {
+	u, ok := s.sessions.get(cookieValue(r, cookie), false)
+	return !ok || u.state == grant && !u.service.Deleted()
 }
 
 func (b Broker) verify(ctx context.Context, token string) (verifiedLogin, int) {
@@ -214,7 +238,7 @@ func (b Broker) verify(ctx context.Context, token string) (verifiedLogin, int) {
 	if !loginPattern.MatchString(user.Login) {
 		user.Login = ""
 	}
-	return verifiedLogin{user.Login, session{user: user.ID, token: token}}, http.StatusOK
+	return verifiedLogin{Name: user.Login, session: session{user: user.ID, token: token}}, http.StatusOK
 }
 
 func (s *OwnerSetup) Login(w http.ResponseWriter, r *http.Request, user verifiedLogin, state string) bool {
@@ -237,8 +261,15 @@ func (user verifiedLogin) start(w http.ResponseWriter, sessions *cache[session])
 	return true
 }
 
-func (b Broker) handler(prefix string, service *reviews.Service, sessions *cache[session]) http.Handler {
+func (b Broker) handler(prefix string, sessions *cache[session]) http.Handler {
 	local := prefix != ""
+	// Only setup can add installations. Serialize the ownership check and
+	// ledger commit; disconnect simply removes the durable claim.
+	var claims sync.Mutex
+	available := func(s session, id int64) bool {
+		owner := b.InstallationOwner(id)
+		return owner == nil || owner == s.service
+	}
 	mux := http.NewServeMux()
 	var tickets, confirmations cache[handoff]
 	if !local {
@@ -309,7 +340,12 @@ func (b Broker) handler(prefix string, service *reviews.Service, sessions *cache
 		v := view{Step: "choose", Local: local, Slug: b.Slug, Partial: lookupErr != nil, Destination: b.Invites[s.user].Origin}
 		shown := make(map[int64]claim)
 		for _, c := range owners {
-			_, err := c.linked(r.Context(), b.Store)
+			var err error
+			if !local {
+				_, err = c.linked(r.Context(), b.Store)
+			} else if !available(s, c.Installation) {
+				err = errClaimed
+			}
 			if errors.Is(err, errClaimed) {
 				v.Unavailable = true
 				continue
@@ -368,7 +404,7 @@ func (b Broker) handler(prefix string, service *reviews.Service, sessions *cache
 				if step == "start" {
 					render(w, view{Step: "unavailable", Status: 502, Destination: b.Origin + prefix})
 				} else {
-					render(w, view{Step: "connect", Status: 502, Ticket: key, Local: true})
+					render(w, view{Step: "connect", Status: 502, Ticket: key, Local: true, Beta: s.service.ScopedOnly()})
 				}
 				return
 			}
@@ -396,7 +432,24 @@ func (b Broker) handler(prefix string, service *reviews.Service, sessions *cache
 			}
 			verified[c.Installation] = true
 		}
-		if err := reserve(r.Context(), b.Store, owners...); err != nil {
+		target := s.service
+		if local {
+			claims.Lock()
+			for _, c := range owners {
+				if !available(s, c.Installation) {
+					err = errClaimed
+					break
+				}
+			}
+			// A token form left open during disconnect must never reconnect it.
+			if err == nil && step == "start" {
+				_, err = b.connectOwners(r.Context(), target, owners)
+			}
+			claims.Unlock()
+		} else {
+			err = reserve(r.Context(), b.Store, owners...)
+		}
+		if err != nil {
 			if errors.Is(err, errClaimed) {
 				http.Error(w, "Connection changed", 409)
 			} else {
@@ -405,17 +458,10 @@ func (b Broker) handler(prefix string, service *reviews.Service, sessions *cache
 			return
 		}
 
-		if local {
-			_, err = b.connectOwners(r.Context(), service, owners)
-			if err != nil {
-				render(w, view{Step: "unavailable", Status: 502, Destination: b.Origin + prefix})
-				return
-			}
-		}
 		if local && step != "start" {
 			name := r.PostFormValue("name")
-			if err := service.AddServiceKey(r.Context(), name, r.PostFormValue("token")); err != nil {
-				render(w, view{Step: "connect", Local: true, Status: 400, Ticket: confirmations.put(t), Error: err.Error()})
+			if err := target.AddServiceKey(r.Context(), name, r.PostFormValue("token")); err != nil {
+				render(w, view{Step: "connect", Local: true, Beta: target.ScopedOnly(), Status: 400, Ticket: confirmations.put(t), Error: err.Error()})
 				return
 			}
 			render(w, view{Step: "saved", Credential: name})
@@ -430,7 +476,7 @@ func (b Broker) handler(prefix string, service *reviews.Service, sessions *cache
 			}
 		}
 		if local {
-			render(w, view{Step: "connect", Ticket: next, Local: true})
+			render(w, view{Step: "connect", Ticket: next, Local: true, Beta: target.ScopedOnly()})
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

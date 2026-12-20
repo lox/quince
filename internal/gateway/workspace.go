@@ -24,6 +24,7 @@ type assignment struct {
 }
 
 type workspace struct {
+	Beta                                         bool
 	Tab, Revision, Error, Account, Action, Owner string
 	App                                          reviews.Integration
 	Accounts                                     []string
@@ -56,6 +57,7 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 	c, rev := g.Reviews.Snapshot()
 	q := r.URL.Query()
 	v := workspace{
+		Beta:    g.Reviews.ScopedOnly(),
 		Default: c.DefaultCredential, Overrides: map[string]int{},
 		Tab: strings.TrimPrefix(r.URL.Path, "/"), Revision: rev,
 		Accounts: slices.Sorted(maps.Keys(c.Credentials)),
@@ -127,6 +129,9 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 		} else if err := g.changeWorkspace(r, &v); err != nil {
 			v.Error = err.Error()
 			v.Changes = nil
+		} else if g.Reviews.Deleted() {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
 		} else if len(v.Changes) == 0 {
 			http.Redirect(w, r, r.URL.Path+"?saved=1", http.StatusSeeOther)
 			return
@@ -188,6 +193,9 @@ func (g *Gateway) changeWorkspace(r *http.Request, v *workspace) error {
 	in := &v.App
 	switch v.Tab {
 	case "connections":
+		if f.Get("delete") == "DELETE" {
+			return g.Reviews.DeleteCustomer(r.Context(), v.Revision)
+		}
 		switch v.Action {
 		case "default":
 			if f.Get("billing") != "on" {

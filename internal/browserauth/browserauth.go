@@ -217,7 +217,7 @@ func (a *Auth) Require(next http.Handler) http.Handler {
 			return
 		}
 		session, ok := a.session(r)
-		if !ok || session.Subject != a.owner {
+		if !ok || (a.setup == nil && session.Subject != a.owner) {
 			if r.Header.Get("HX-Request") == "true" || r.Header.Get("Accept") == "text/event-stream" {
 				// Never follow login/GitHub inside a fragment or EventSource request.
 				w.Header().Set("HX-Redirect", "/login")
@@ -233,6 +233,10 @@ func (a *Auth) Require(next http.Handler) http.Handler {
 				login += dashboardQuery(r)
 			}
 			http.Redirect(w, r, login, http.StatusSeeOther)
+			return
+		}
+		if a.setup != nil && strings.HasPrefix(r.URL.Path, "/setup/") && !a.setup.MatchGrant(r, session.Grant) {
+			http.Error(w, "Sign in again to connect GitHub", 403)
 			return
 		}
 		ctx := context.WithValue(r.Context(), subjectKey{}, session.Subject)
@@ -510,10 +514,10 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		}
 		a.mu.Unlock()
 	})
-	a.setSignedCookie(w, sessionCookie, cookieValue{Grant: grant, Subject: a.owner, Profile: &Profile{Name: login.Name}, Expires: expires.Unix()}, sessionTTL)
+	a.setSignedCookie(w, sessionCookie, cookieValue{Grant: grant, Subject: login.Subject, Profile: &Profile{Name: login.Name}, Expires: expires.Unix()}, sessionTTL)
 	a.mu.Unlock()
 	target := "/" + pending.dashboardQuery
-	if pending.dashboardQuery == "?setup=1" {
+	if login.NeedsSetup || pending.dashboardQuery == "?setup=1" {
 		target = "/setup/"
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)

@@ -33,11 +33,7 @@ Changing the review settings or account cancels requests waiting under the old p
 
 ## Ownership and execution authority
 
-Only the [configured GitHub user](onboarding.md) can access the dashboard,
-manage connections, cancel reviews or request manual reruns. Their numeric
-GitHub ID maps to the primary account. An installation or organisation role
-alone grants no dashboard access. Linked accounts retain their workers and MCP
-routing, but have no browser access on this single-owner deployment.
+The configured GitHub user administers the primary account. Each [invited GitHub user](onboarding.md#invite-only-beta) manages a separate dashboard, connections and review queue. An installation or organisation role alone grants no dashboard access. Existing linked accounts retain their workers and MCP routing without gaining browser access.
 
 Use **one public GitHub App**, with separate explicitly approved installations for
 `lox` and `sporevm`. Private Apps still work, but can only be installed on their

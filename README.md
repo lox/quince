@@ -14,4 +14,4 @@ Set `PUBLIC_URL` to the HTTPS origin and keep `AMP_OWNER_ID` set to the existing
 
 See [review settings and read-only MCP](docs/reviews.md) and [ReviewBench](docs/reviewbench.md).
 
-The [shared App staging pilot](docs/onboarding.md) uses a separate command, GitHub App and volumes. It cannot run reviews.
+The [invite-only beta](docs/onboarding.md#invite-only-beta) runs in `quince` with a shared GitHub App and separate customer ledgers. The [staging pilot](docs/onboarding.md#shared-app-staging-pilot) uses a separate command, GitHub App and volumes. It cannot run reviews.

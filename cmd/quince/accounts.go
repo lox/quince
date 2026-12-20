@@ -10,12 +10,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 
 	"ampcode.com/lox/quince/internal/gateway"
+	"ampcode.com/lox/quince/internal/reviews"
 	"ampcode.com/lox/quince/internal/store"
 )
 
@@ -41,15 +45,41 @@ func bindAccountIdentity(ctx context.Context, s *store.Store, cfg gateway.Config
 	return nil
 }
 
-// accountRegistry owns isolated runtimes keyed only by verified Amp user ID.
+type invitation struct{ subject, mcp string }
+
+func invitations(owner int64, primary, raw string) (map[int64]invitation, error) {
+	if strings.HasPrefix(primary, "github:") {
+		return nil, errors.New("AMP_OWNER_ID must not use the GitHub customer namespace")
+	}
+	ids := map[int64]invitation{owner: {primary, primary}}
+	seen := map[string]bool{primary: true}
+	if raw == "" {
+		return ids, nil
+	}
+	for entry := range strings.SplitSeq(raw, ",") {
+		n, mcp, linked := strings.Cut(strings.TrimSpace(entry), ":")
+		id, err := strconv.ParseInt(n, 10, 64)
+		if err != nil || id <= 0 || ids[id].subject != "" || linked && (!strings.HasPrefix(mcp, "user_") || strings.ContainsAny(mcp, ": \t\n") || seen[mcp]) {
+			return nil, errors.New("invalid or duplicate QUINCE_GITHUB_INVITES entry")
+		}
+		ids[id] = invitation{fmt.Sprintf("github:%d", id), mcp}
+		seen[mcp] = true
+	}
+	return ids, nil
+}
+
+// Legacy ledger IDs remain unchanged. New customers use the immutable GitHub ID.
 type accountRegistry struct {
+	mu      sync.RWMutex
+	open    func(accountConfig) (*accountRuntime, error)
+	start   func(*accountRuntime)
 	primary *accountRuntime
 	config  accountConfig
 	users   map[string]*accountRuntime
 }
 
 func newRegistry(ctx context.Context, primary *accountRuntime, config accountConfig, open func(accountConfig) (*accountRuntime, error)) (*accountRegistry, error) {
-	r := &accountRegistry{primary: primary, config: config, users: map[string]*accountRuntime{config.Config.AmpUserID: primary}}
+	r := &accountRegistry{primary: primary, config: config, open: open, users: map[string]*accountRuntime{config.Config.AmpUserID: primary}}
 	raw, err := primary.store.LoadToken(ctx, store.KeyAccountRegistry)
 	if err != nil {
 		return nil, err
@@ -146,11 +176,62 @@ func (r *accountRegistry) userConfig(id string) (accountConfig, error) {
 
 // The primary is closed by main, after serving and workers stop.
 func (r *accountRegistry) accounts() []*accountRuntime {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	accounts := make([]*accountRuntime, 0, len(r.users))
 	for _, account := range r.users {
 		accounts = append(accounts, account)
 	}
 	return accounts
+}
+
+func (r *accountRegistry) lookup(id string) *accountRuntime {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.users[id]
+}
+
+func (r *accountRegistry) provision(ctx context.Context, id string) (*reviews.Service, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if a := r.users[id]; a != nil {
+		return a.gateway.Reviews, nil
+	}
+	c, err := r.userConfig(id)
+	if err != nil {
+		return nil, err
+	}
+	// Never overwrite another interrupted creation. Restart replays the intent.
+	pending, err := r.primary.store.LoadToken(ctx, store.KeyAccountProvisioning)
+	if err != nil {
+		return nil, err
+	}
+	if len(pending) > 0 {
+		return nil, errors.New("restart to finish pending customer provisioning")
+	}
+	if err := r.primary.store.SaveToken(ctx, store.KeyAccountProvisioning, []byte(id)); err != nil {
+		return nil, err
+	}
+	a, err := r.open(c)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.save(ctx, append(slices.Collect(maps.Keys(r.users)), id)); err != nil {
+		a.store.Close()
+		return nil, err
+	}
+	r.users[id] = a
+	r.start(a)
+	return a.gateway.Reviews, nil
+}
+
+func (r *accountRegistry) installationOwner(id int64) *reviews.Service {
+	for _, a := range r.accounts() {
+		if a.gateway.Reviews.HasInstallation(githubAppID, id) {
+			return a.gateway.Reviews
+		}
+	}
+	return nil
 }
 
 func (r *accountRegistry) close() {

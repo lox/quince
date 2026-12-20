@@ -13,6 +13,7 @@ import (
 
 	"ampcode.com/lox/quince/internal/browserauth"
 	"ampcode.com/lox/quince/internal/gateway"
+	"ampcode.com/lox/quince/internal/reviews"
 )
 
 type githubTransport func(*http.Request) (*http.Response, error)
@@ -79,7 +80,12 @@ func TestGitHubOwnerLogin(t *testing.T) {
 	})}
 	app := func() http.Handler {
 		mux := http.NewServeMux()
-		auth, err := registerBrowser(mux, cfg, nil, nil, client)
+		invites, err := configuredInvites(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		registry := &accountRegistry{users: map[string]*accountRuntime{cfg.AmpUserID: {gateway: &gateway.Gateway{Reviews: &reviews.Service{}}}}}
+		auth, err := registerBrowser(mux, cfg, registry, invites, client)
 		if err != nil {
 			t.Fatal(err)
 		}

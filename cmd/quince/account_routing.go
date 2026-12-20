@@ -13,8 +13,8 @@ import (
 )
 
 func (r *accountRegistry) browser(w http.ResponseWriter, req *http.Request) {
-	account := r.users[browserauth.Subject(req.Context())]
-	if account == nil {
+	account := r.lookup(browserauth.Subject(req.Context()))
+	if account == nil || account.gateway.Reviews.Deleted() {
 		http.Error(w, "account unavailable", http.StatusForbidden)
 		return
 	}
@@ -22,19 +22,40 @@ func (r *accountRegistry) browser(w http.ResponseWriter, req *http.Request) {
 }
 
 func (r *accountRegistry) reviewWebhook(w http.ResponseWriter, req *http.Request) {
-	var selected *accountRuntime
-	for _, account := range r.users {
-		if account.gateway.Reviews != nil && account.gateway.Reviews.Route() == req.PathValue("owner") {
-			selected = account
-			break
+	r.primary.gateway.Reviews.SharedWebhook(w, req, r.installationOwner)
+}
+
+func (r *accountRegistry) validate(invites map[int64]invitation) error {
+	for _, invite := range invites {
+		if invite.mcp != "" && invite.mcp != invite.subject && r.lookup(invite.mcp) != nil {
+			return fmt.Errorf("MCP identity already owns a ledger")
 		}
 	}
-	if selected == nil {
-		http.NotFound(w, req)
-		return
+	seen := map[int64]bool{}
+	for _, a := range r.accounts() {
+		for _, app := range a.gateway.Reviews.Configuration().Integrations {
+			for _, i := range app.Installations {
+				if seen[i.ID] {
+					return fmt.Errorf("duplicate installation %d", i.ID)
+				}
+				seen[i.ID] = true
+			}
+		}
 	}
-	// The URL only routes; this account verifies its own App signature and ACL.
-	selected.gateway.Reviews.Webhook(w, req)
+	return nil
+}
+
+// The job ID locates a ledger, not a grant. ServeSource rechecks the live
+// binding, thread and scoped actor, including after a process restart.
+func (r *accountRegistry) source(w http.ResponseWriter, req *http.Request, user, thread string) {
+	for _, a := range r.accounts() {
+		s := a.gateway.Reviews
+		if _, err := s.Review(req.Context(), req.PathValue("job")); err == nil {
+			s.ServeSource(w, req, user, thread)
+			return
+		}
+	}
+	w.WriteHeader(403)
 }
 
 func (r *accountRegistry) workload(w http.ResponseWriter, req *http.Request) {
@@ -50,13 +71,16 @@ func (r *accountRegistry) workload(w http.ResponseWriter, req *http.Request) {
 			_ = json.Unmarshal(payload, &hint)
 		}
 	}
-	account := r.users[hint.UserID]
-	if account == nil {
-		w.Header().Set("WWW-Authenticate", "Bearer")
-		http.Error(w, "unauthorized", 401)
-		return
+	if hint.UserID != "" {
+		for _, account := range r.accounts() {
+			if account.mcp == hint.UserID && !account.gateway.Reviews.Deleted() {
+				account.handler.ServeHTTP(w, req)
+				return
+			}
+		}
 	}
-	account.handler.ServeHTTP(w, req)
+	w.Header().Set("WWW-Authenticate", "Bearer")
+	http.Error(w, "unauthorized", 401)
 }
 
 func accountHost(origin string) (string, error) {

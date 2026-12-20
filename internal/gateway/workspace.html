@@ -31,7 +31,7 @@
 {{end}}</form>{{end}}
 {{else if and (eq .Tab "connections") (eq .Action "remove")}}
 <a href="/connections">← Connections</a><h1>Remove {{.Account}}?</h1>
-{{if eq .Default .Account}}<p>Make another account the default first.</p>
+{{if and (eq .Default .Account) (not (and .Beta (eq (len .Accounts) 1)))}}<p>Make another account the default first.</p>
 {{else if index .Overrides .Account}}<p>Reassign these repositories first, including ones with reviews off.</p>
 <div class="ws-list">{{range .Rows}}{{if eq .ExecutionCredential $.Account}}<div class="ws-line"><strong>{{.Name}}</strong><span>{{if .Enabled}}On{{else}}Off{{end}}</span></div>{{end}}{{end}}</div><a class="button" href="/repositories">Manage repositories</a>
 {{else if not .Error}}<p>Quince will remove this connection and keep review history. Revoke the key in Amp only if no other connection or service uses it.</p>
@@ -62,7 +62,11 @@
 <div class="ws-list">{{range .App.Installations}}<div class="ws-line"><div><strong>{{.Owner}}</strong><small>{{len .Repositories}} configured</small></div><div class="actions"><a href="/connections?disconnect={{.Owner}}">Disconnect</a><a class="button" href="/repositories?owner={{.Owner}}">Repositories</a></div></div>{{else}}<p>No accounts approved yet.</p>{{end}}</div>
 <div class="ws-line"><h2>Amp service accounts</h2><a href="/setup/">Connect account</a></div>
 <div class="ws-list">{{range .Accounts}}<div class="ws-line"><div><strong>{{.}}</strong> {{if eq . $.Default}}<span class="badge succeeded">Default</span>{{end}}<small>{{if index $.Projectless .}}Projectless · {{end}}{{index $.Usage .}} enabled · {{index $.Overrides .}} pinned</small></div>
-<div class="actions"><a href="/connections?replace={{.}}">Rotate key</a>{{if ne . $.Default}}<a href="/connections?remove={{.}}">Remove</a><a class="button" href="/connections?default={{.}}">Make default</a>{{end}}</div></div>{{else}}<p>No keys saved yet.</p>{{end}}</div>
+<div class="actions"><a href="/connections?replace={{.}}">Rotate key</a>{{if or (ne . $.Default) (and $.Beta (eq (len $.Accounts) 1))}}<a href="/connections?remove={{.}}">Remove</a>{{end}}{{if ne . $.Default}}<a class="button" href="/connections?default={{.}}">Make default</a>{{end}}</div></div>{{else}}<p>No keys saved yet.</p>{{end}}</div>
+{{if and .Beta (not .Accounts) (not .App.Installations)}}
+<h2>Delete Quince account</h2><p>This permanently deletes your Quince settings and review history. GitHub checks and Amp threads stay with their providers.</p>
+<form method="post" action="/connections"><input type="hidden" name="revision" value="{{.Revision}}"><label>Type DELETE to confirm<input name="delete" required pattern="DELETE" autocomplete="off"></label><button class="danger">Delete account</button></form>
+{{end}}
 {{if .Accounts}}<p class="help">Repositories use the default unless you <a href="/repositories">pin a specific account</a>. Changing the default never turns reviews on.</p>{{end}}
 {{else if eq .Tab "settings"}}
 <h1>Settings</h1><p class="sub">These defaults apply unless a repository has its own rules.</p>

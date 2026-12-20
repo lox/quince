@@ -49,7 +49,7 @@ func (s *Service) SetDefault(ctx context.Context, name string, projects map[stri
 func (s *Service) RemoveServiceKey(ctx context.Context, name, revision string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if revision != s.revision() || s.config.Credentials[name] == "" || name == s.config.DefaultCredential {
+	if revision != s.revision() || s.config.Credentials[name] == "" || name == s.config.DefaultCredential && !(s.scopedOnly && len(s.config.Credentials) == 1) {
 		return errors.New("choose a saved account other than the default and reload")
 	}
 	next := s.config
@@ -87,5 +87,41 @@ func (s *Service) RemoveServiceKey(ctx context.Context, name, revision string) e
 	}
 	next.Credentials = maps.Clone(next.Credentials)
 	delete(next.Credentials, name)
+	if len(next.Credentials) == 0 {
+		next.DefaultCredential = ""
+	}
 	return s.saveConfiguration(ctx, next)
+}
+
+func (s *Service) Deleted() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.deleted
+}
+
+// DeleteCustomer cannot strand a billable run or erase the deployment registry.
+func (s *Service) DeleteCustomer(ctx context.Context, revision string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.scopedOnly || s.deleted || revision != s.revision() || len(s.active) > 0 || len(s.config.Credentials) > 0 {
+		return errors.New("finish reviews and remove all connections first")
+	}
+	for _, app := range s.config.Integrations {
+		if len(app.Installations) > 0 {
+			return errors.New("disconnect GitHub first")
+		}
+	}
+	if err := s.store.VisitOutstandingReviews(ctx, func(store.ReviewRecord) error { return errors.New("resolve pending reviews and cleanup first") }); err != nil {
+		return err
+	}
+	if err := s.store.DeleteCustomer(ctx); err != nil {
+		return err
+	}
+	s.deleted = true
+	s.config = emptyConfiguration()
+	s.pending = pendingState{}
+	if s.stopWorker != nil {
+		s.stopWorker()
+	}
+	return nil
 }
