@@ -104,24 +104,27 @@ func (s *Service) Pending(integration string) []Pending {
 	defer s.mu.Unlock()
 	var out []Pending
 	for _, p := range s.pending.Entries {
-		if p.Integration == integration && !s.config.configured(integration, p.Repository) {
+		if p.Integration == integration && !s.config.configured(integration, p.Repository) &&
+			slices.ContainsFunc(s.config.Integrations[integration].Installations, func(i Installation) bool { return i.ID == p.InstallationID }) {
 			out = append(out, p)
 		}
 	}
 	return out
 }
 
-func (s *Service) dropPending(ctx context.Context, integration, repo string, ignore bool) error {
+// IgnorePending hides a repository until GitHub reports a different ID.
+func (s *Service) IgnorePending(ctx context.Context, integration, repo, revision string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.revision() != revision {
+		return errors.New("pending repositories changed; reload and try again")
+	}
 	next := pendingState{Ignored: slices.Clone(s.pending.Ignored)}
 	found := false
 	for _, p := range s.pending.Entries {
 		if p.Integration == integration && p.Repository == repo {
 			found = true
-			if ignore {
-				next.Ignored = append(next.Ignored, ignoredRepository{integration, p.RepositoryID})
-			}
+			next.Ignored = append(next.Ignored, ignoredRepository{integration, p.RepositoryID})
 			continue
 		}
 		next.Entries = append(next.Entries, p)
@@ -133,60 +136,4 @@ func (s *Service) dropPending(ctx context.Context, integration, repo string, ign
 		next.Ignored = next.Ignored[len(next.Ignored)-maxIgnored:]
 	}
 	return s.savePending(ctx, next)
-}
-
-// IgnorePending hides a repository until it is recreated with a new ID.
-func (s *Service) IgnorePending(ctx context.Context, integration, repo string) error {
-	return s.dropPending(ctx, integration, strings.ToLower(repo), true)
-}
-
-// ApprovePending adds an enabled row for a repository awaiting approval and
-// saves it through the normal path, which verifies its ID with GitHub. Drafts
-// (the demo) save unverified, like the configuration form.
-func (s *Service) ApprovePending(ctx context.Context, integration, repo, project string, draft bool) error {
-	repo = strings.ToLower(repo)
-	s.mu.Lock()
-	var entry *Pending
-	for _, p := range s.pending.Entries {
-		if p.Integration == integration && p.Repository == repo {
-			entry = &p
-			break
-		}
-	}
-	// Copy the stored integration, keys included; json decoding into a fresh
-	// value detaches it from the published configuration. The save is bound to
-	// this snapshot so a concurrent save is never overwritten.
-	raw, err := json.Marshal(s.config.Integrations[integration])
-	base := s.revision()
-	s.mu.Unlock()
-	if entry == nil {
-		return errors.New("repository is not awaiting approval")
-	}
-	if err != nil {
-		return err
-	}
-	var in Integration
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return err
-	}
-	n := slices.IndexFunc(in.Installations, func(i Installation) bool { return i.ID == entry.InstallationID })
-	if n < 0 {
-		return errors.New("the installation that sent this repository is no longer configured")
-	}
-	if project = strings.TrimSpace(project); project == "" {
-		project = repo
-	}
-	in.Installations[n].Repositories = append(in.Installations[n].Repositories, Repository{Name: repo, Project: project, Enabled: true})
-	if draft && in.Enabled {
-		return errors.New("unverified drafts cannot enable reviews")
-	}
-	// Verification must find the repository that sent the pull request, not
-	// a replacement created under the same name since.
-	if err := s.saveIntegration(ctx, in, nil, !draft, &saveGuard{base: base, pending: map[string]int64{repo: entry.RepositoryID}}); err != nil {
-		return err
-	}
-	// The row is saved; Pending already hides configured repositories, so a
-	// failure to prune the entry here is harmless.
-	_ = s.dropPending(ctx, integration, repo, false)
-	return nil
 }

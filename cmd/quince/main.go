@@ -68,6 +68,8 @@ func main() {
 	}
 }
 
+const githubAppID = 4690225
+
 func serve(ctx context.Context, c accountConfig, listen string) error {
 	host, err := accountHost(c.Config.BaseURL)
 	if err != nil {
@@ -110,6 +112,18 @@ func serve(ctx context.Context, c accountConfig, listen string) error {
 		return err
 	}
 	defer registry.close()
+	for _, account := range registry.accounts() {
+		if account != primary && len(account.gateway.Reviews.Configuration().Integrations) != 0 {
+			return errors.New("linked account has a GitHub App; resolve its routing before starting the shared App")
+		}
+	}
+	service := primary.gateway.Reviews
+	if err := service.ProvisionApp(ctx, githubAppID, os.Getenv("QUINCE_GITHUB_PRIVATE_KEY"), os.Getenv("QUINCE_GITHUB_WEBHOOK_SECRET")); err != nil {
+		return err
+	}
+	for id := range service.Configuration().Integrations {
+		slog.Info("GitHub App webhook", "url", c.Config.BaseURL+"/webhooks/reviews/"+service.Route()+"/"+id)
+	}
 	mux := http.NewServeMux()
 	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	auth, err := registerBrowser(mux, c.Config, primary.store, primary.gateway.Reviews, client)
@@ -152,7 +166,7 @@ func registerBrowser(mux *http.ServeMux, cfg gateway.Config, db *store.Store, se
 		return nil, errors.New("owner setup requires a positive GitHub user ID")
 	}
 	b := onboarding.Broker{
-		Origin: cfg.BaseURL, AppID: 4690225, Slug: "quince-reviewbot",
+		Origin: cfg.BaseURL, AppID: githubAppID, Slug: "quince-reviewbot",
 		Store: db, Client: client,
 	}
 	setup := b.OwnerHandler(user, service)

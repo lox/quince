@@ -23,7 +23,8 @@ type assignment struct {
 type workspace struct {
 	Tab, Revision, Error, Account, Action, Owner string
 	App                                          reviews.Integration
-	Apps, Accounts                               []string
+	Accounts                                     []string
+	Pending                                      []reviews.Pending
 	Rows                                         map[string]reviews.Repository
 	Usage                                        map[string]int
 	Enabled                                      int
@@ -41,34 +42,30 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	v := workspace{
 		Tab: strings.TrimPrefix(r.URL.Path, "/"), Revision: rev,
-		Apps: slices.Sorted(maps.Keys(c.Integrations)), Accounts: slices.Sorted(maps.Keys(c.Credentials)),
-		Rows: map[string]reviews.Repository{}, Usage: map[string]int{},
-		Owner: q.Get("owner"), Saved: q.Get("saved") == "1" && r.Method == http.MethodGet,
-	}
-	id := q.Get("app")
-	if id == "" && len(v.Apps) > 0 {
-		id = v.Apps[0]
-	}
-	v.App = c.Integrations[id]
-	if id != "" && v.App.ID == "" {
-		http.NotFound(w, r)
-		return
+		Accounts: slices.Sorted(maps.Keys(c.Credentials)),
+		Rows:     map[string]reviews.Repository{}, Usage: map[string]int{},
+		Saved: q.Get("saved") == "1" && r.Method == http.MethodGet,
 	}
 	for _, app := range c.Integrations {
-		for _, i := range app.Installations {
-			for _, repo := range i.Repositories {
-				repo.ExecutionCredential = repo.Account(i)
-				if repo.Enabled {
-					v.Usage[repo.ExecutionCredential]++
-				}
-				if app.ID == id {
-					v.Rows[repo.Name] = repo
-					if repo.Enabled {
-						v.Enabled++
-					}
-				}
+		v.App = app
+	}
+	id := v.App.ID
+	for _, i := range v.App.Installations {
+		if v.Tab == "connections" && i.Owner == q.Get("disconnect") {
+			v.Owner = i.Owner
+			v.Blocked = v.Blocked || slices.ContainsFunc(i.Repositories, func(r reviews.Repository) bool { return r.Enabled })
+		}
+		for _, repo := range i.Repositories {
+			repo.ExecutionCredential = repo.Account(i)
+			v.Rows[repo.Name] = repo
+			if repo.Enabled {
+				v.Usage[repo.ExecutionCredential]++
+				v.Enabled++
 			}
 		}
+	}
+	if v.Tab == "connections" && slices.Contains(v.Accounts, q.Get("replace")) {
+		v.Account = q.Get("replace")
 	}
 	if r.Method == http.MethodPost {
 		if parseForm(w, r, 1<<20) != nil || id == "" || r.PostForm.Get("revision") != rev {
@@ -77,10 +74,12 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 			v.Error = err.Error()
 			v.Changes = nil
 		} else if len(v.Changes) == 0 {
-			http.Redirect(w, r, r.URL.Path+"?app="+id+"&saved=1", http.StatusSeeOther)
+			http.Redirect(w, r, r.URL.Path+"?saved=1", http.StatusSeeOther)
 			return
 		}
 	} else if v.Tab == "repositories" && id != "" {
+		v.Owner = q.Get("owner")
+		v.Pending = g.Reviews.Pending(id)
 		names, err := g.Reviews.InstallationRepositories(r.Context(), id)
 		if err != nil {
 			v.Error = "GitHub unavailable. Showing saved repositories only."
@@ -105,6 +104,18 @@ func (g *Gateway) changeWorkspace(r *http.Request, v *workspace) error {
 	f := r.PostForm
 	in := &v.App
 	switch v.Tab {
+	case "connections":
+		if v.Owner != "" {
+			if v.Account != "" || f.Get("disconnect") != v.Owner || v.Blocked {
+				return errors.New("check the GitHub account and disable reviews before disconnecting")
+			}
+			in.Installations = slices.DeleteFunc(in.Installations, func(i reviews.Installation) bool { return i.Owner == v.Owner })
+			break
+		}
+		if v.Account == "" || f.Get("billing") != "on" {
+			return errors.New("confirm the account and review costs before replacing its key")
+		}
+		return g.Reviews.ReplaceServiceKey(r.Context(), *in, v.Account, f.Get("key"), v.Revision)
 	case "settings":
 		switch f.Get("action") {
 		case "pause":
@@ -121,6 +132,9 @@ func (g *Gateway) changeWorkspace(r *http.Request, v *workspace) error {
 			return errors.New("unknown settings change")
 		}
 	case "repositories":
+		if repo := f.Get("ignore"); repo != "" {
+			return g.Reviews.IgnorePending(r.Context(), in.ID, repo, v.Revision)
+		}
 		if err := g.assignRepositories(r, v); err != nil {
 			return err
 		}

@@ -143,36 +143,6 @@ type githubInstallation struct {
 	SuspendedAt *string `json:"suspended_at"`
 }
 
-func (g *GitHub) installations(ctx context.Context, in Integration) ([]DiscoveredInstallation, error) {
-	jwt, err := appJWT(App{AppID: in.AppID, PrivateKey: in.PrivateKey})
-	if err != nil {
-		return nil, err
-	}
-	seen := make(map[int64]bool)
-	for _, i := range in.Installations {
-		seen[i.ID] = true
-	}
-	var found []DiscoveredInstallation
-	for page := 1; page <= 10; page++ {
-		var batch []githubInstallation
-		if err := g.request(ctx, jwt, "GET", fmt.Sprintf("/app/installations?per_page=100&page=%d", page), nil, &batch); err != nil {
-			return nil, err
-		}
-		for _, i := range batch {
-			owner := strings.ToLower(i.Account.Login)
-			if seen[i.ID] || i.ID <= 0 || i.AppID != in.AppID || i.SuspendedAt != nil || i.Account.ID <= 0 || !namePattern.MatchString(owner) {
-				continue
-			}
-			seen[i.ID] = true
-			found = append(found, DiscoveredInstallation{ID: i.ID, Owner: owner})
-		}
-		if len(batch) < 100 {
-			break
-		}
-	}
-	return found, nil
-}
-
 func (g *GitHub) verifyInstallation(ctx context.Context, a App) (int64, error) {
 	jwt, err := appJWT(a)
 	if err != nil {

@@ -24,25 +24,26 @@ import (
 
 func TestReviewsBrowserAuthorizationAndSecretRetention(t *testing.T) {
 	g, st := fixture(t)
-	var err error
-	g.Reviews, err = reviews.New(t.Context(), g.cfg.AmpUserID, st, reviews.CLI{Binary: "/nonexistent"}, &reviews.GitHub{}, semaphore.NewWeighted(4))
-	if err != nil {
-		t.Fatal(err)
-	}
-	h, cookie := adminUI(t, g)
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
 	private := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
-	values := url.Values{"id": {"lox"}, "app_id": {"1"}, "private_key": {private}, "webhook_secret": {"short"}, "credential_name": {"reviews-bot"}, "credential_key": {"fake-execution-key"}, "fail_on": {"high"}, "visibility": {"private"}, "timeout": {"30"}, "enabled": {"on"},
-		"installation": {"0", "1"}, "i.0.owner": {"lox"}, "i.0.id": {"11"}, "i.0.credential": {"reviews-bot"},
-		"i.1.owner": {"sporevm"}, "i.1.id": {"22"}, "i.1.credential": {"reviews-bot"},
-		// One blended list: each row belongs to the installation matching its owner prefix.
-		"repository": {"a", "b", "c"}, "r.a.name": {"sporevm/repo"}, "r.a.project": {"sporevm/repo"},
-		"r.b.name": {"lox/repo"}, "r.b.project": {"lox/repo"}, "r.b.enabled": {"on"},
-		"r.c.name": {"acme/repo"}, "r.c.project": {"acme/repo"}}
-	for _, path := range []string{"/integrations/reviews", "/integrations/reviews/unknown/rerun", "/integrations/reviews/unknown/cancel", "/integrations/reviews/unknown/close-check", "/integrations/reviews/unknown/accept", "/integrations/reviews/lox/pending/approve", "/integrations/reviews/lox/pending/ignore"} {
+	in := reviews.Integration{ID: "lox", AppID: 1, PrivateKey: private, WebhookSecret: "long-enough-fake-hook-secret", Settings: reviews.Settings{FailOn: "high", Visibility: "private", TimeoutMinutes: 30}, Installations: []reviews.Installation{{ID: 11, Owner: "lox", ExecutionCredential: "bot", Repositories: []reviews.Repository{{Name: "lox/repo", Project: "lox/repo"}}}}}
+	raw, err := json.Marshal(reviews.Configuration{Version: 3, Integrations: map[string]reviews.Integration{"lox": in}, Credentials: map[string]string{"bot": "fake-execution-key"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveToken(t.Context(), store.KeyReviewsConfig, raw); err != nil {
+		t.Fatal(err)
+	}
+	g.Reviews, err = reviews.New(t.Context(), g.cfg.AmpUserID, st, reviews.CLI{Binary: "/nonexistent"}, &reviews.GitHub{}, semaphore.NewWeighted(4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, cookie := adminUI(t, g)
+	values := url.Values{"private_key": {private}, "app_id": {"2"}}
+	for _, path := range []string{"/connections?replace=bot", "/settings", "/repositories", "/integrations/reviews/unknown/rerun", "/integrations/reviews/unknown/cancel", "/integrations/reviews/unknown/close-check", "/integrations/reviews/unknown/accept", "/integrations/reviews/lox/pending/approve", "/integrations/reviews/lox/pending/ignore"} {
 		if w := formRequest(h, nil, "POST", path, values); w.Code != http.StatusSeeOther {
 			t.Fatalf("anonymous %s: %d", path, w.Code)
 		}
@@ -56,71 +57,8 @@ func TestReviewsBrowserAuthorizationAndSecretRetention(t *testing.T) {
 			t.Fatalf("CSRF %s: %d", path, w.Code)
 		}
 	}
-	// An invalid new integration must remain editable and must not echo secrets.
-	w := formRequest(h, cookie, "POST", "/integrations/reviews", values)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `name="private_key"`) || strings.Contains(w.Body.String(), `name="id" value="lox" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,99}" readonly`) || strings.Contains(w.Body.String(), private) || strings.Contains(w.Body.String(), "fake-execution-key") {
-		t.Fatal("invalid form leaked secrets or locked identity")
-	}
-	values.Set("webhook_secret", "long-enough-fake-hook-secret")
-	// A row whose owner has no installation is rejected, not silently dropped.
-	w = formRequest(h, cookie, "POST", "/integrations/reviews", values)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "no installation for GitHub owner") || !strings.Contains(w.Body.String(), `value="acme/repo"`) || len(g.Reviews.Configuration().Integrations) != 0 {
-		t.Fatal("repository without an installation was not rejected with its row kept")
-	}
-	values["repository"] = []string{"a", "b"}
-	values.Set("r.b.project", "invalid-project")
-	w = formRequest(h, cookie, "POST", "/integrations/reviews", values)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `value="invalid-project"`) || !strings.Contains(w.Body.String(), `value="sporevm/repo"`) {
-		t.Fatal("invalid project mappings were lost instead of remaining editable")
-	}
-	values.Set("r.b.project", "lox/repo")
-	values.Set("webhook_secret", "long-enough-fake-hook-secret")
-	w = formRequest(h, cookie, "POST", "/integrations/reviews", values)
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("save: %d %s", w.Code, w.Body.String())
-	}
-	config := g.Reviews.Configuration()
-	if len(config.Integrations) != 1 || config.Integrations["lox"].Enabled || len(config.Integrations["lox"].Installations) != 2 || len(config.Credentials) != 1 {
-		t.Fatal("demo allowed execution")
-	}
-	for _, i := range config.Integrations["lox"].Installations {
-		if len(i.Repositories) != 1 || i.Repositories[0].Name != i.Owner+"/repo" || i.Repositories[0].Enabled != (i.Owner == "lox") {
-			t.Fatalf("repository rows assigned to the wrong installation: %+v", i)
-		}
-	}
-	// The picker lists names only; the demo offers fake ones and never calls GitHub.
-	if w := formRequest(h, nil, "GET", "/integrations/reviews/lox/repositories", nil); w.Code != http.StatusSeeOther {
-		t.Fatalf("anonymous repository listing: %d", w.Code)
-	}
-	if w := formRequest(h, cookie, "GET", "/integrations/reviews/missing/repositories", nil); w.Code != http.StatusNotFound {
-		t.Fatalf("unknown integration listing: %d", w.Code)
-	}
-	w = formRequest(h, cookie, "GET", "/integrations/reviews/lox/repositories", nil)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"lox/repo"`) || !strings.Contains(w.Body.String(), `"sporevm/fly-mcp"`) {
-		t.Fatalf("demo repository listing: %d %s", w.Code, w.Body.String())
-	}
-	if w := formRequest(h, cookie, "POST", "/integrations/reviews/lox/pending/approve", url.Values{"repository": {"lox/unseen"}}); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "not awaiting approval") || !strings.Contains(w.Body.String(), "Configure lox") {
-		t.Fatalf("approved a repository that was never pending: %d", w.Code)
-	}
-	values.Set("private_key", "")
-	values.Set("webhook_secret", "")
-	values.Set("credential_key", "")
-	values.Set("fail_on", "critical")
-	// An old name can resemble a key. Reject it as a new name without
-	// preventing edits when the browser resubmits an existing read-only name.
-	values.Add("credential_name", "sgamp_production")
-	values.Add("credential_key", "")
-	if w := formRequest(h, cookie, "POST", "/integrations/reviews", values); w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "sgamp_production") {
-		t.Fatal("accepted or echoed a key-like new name")
-	}
-	if err := g.Reviews.SaveDraft(t.Context(), config.Integrations["lox"], map[string]string{"sgamp_production": "fixture"}); err != nil {
-		t.Fatal(err)
-	}
-	if w := formRequest(h, cookie, "POST", "/integrations/reviews", values); w.Code != http.StatusSeeOther {
-		t.Fatal("blank secret fields did not retain credentials")
-	}
-	if w := formRequest(h, cookie, "GET", "/dashboard?app=lox", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Configure lox") {
-		t.Fatalf("dashboard lost the signed-in user's integration: %d", w.Code)
+	if w := formRequest(h, cookie, "POST", "/integrations/reviews", values); w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("legacy credential mutation: %d", w.Code)
 	}
 	for _, query := range []string{"", "?app=lox", "?repo=lox%2Frepo&pr=1"} {
 		legacy := formRequest(h, cookie, "GET", "/integrations/reviews"+query, nil)
@@ -128,12 +66,15 @@ func TestReviewsBrowserAuthorizationAndSecretRetention(t *testing.T) {
 			t.Fatalf("old bookmark %q: %d %s", query, legacy.Code, legacy.Header().Get("Location"))
 		}
 	}
-	w = formRequest(h, cookie, "GET", "/?app=lox", nil)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Configure lox") || strings.Contains(w.Body.String(), "Import amp-reviewbot history") || strings.Contains(w.Body.String(), "fake-execution-key") || strings.Contains(w.Body.String(), private) {
-		t.Fatal("configured page lost state or leaked credentials")
+	for _, path := range []string{"/", "/?new=1", "/dashboard?app=lox", "/?app=lox"} {
+		w := formRequest(h, cookie, "GET", path, nil)
+		body := w.Body.String()
+		if w.Code != http.StatusOK || !strings.Contains(body, "Review history</h2>") || strings.Contains(body, "private_key") || strings.Contains(body, "Add integration") || strings.Contains(body, "fake-execution-key") || strings.Contains(body, private) {
+			t.Fatalf("editor or secrets exposed at %s", path)
+		}
 	}
 	// Filters normalize "#1" to an exact number and ignore unconfigured values.
-	w = formRequest(h, cookie, "GET", "/?repo=LOX/repo&pr=%231&status=bogus", nil)
+	w := formRequest(h, cookie, "GET", "/?repo=LOX/repo&pr=%231&status=bogus", nil)
 	if body := w.Body.String(); w.Code != http.StatusOK || !strings.Contains(body, `<option value="lox/repo" selected>`) || !strings.Contains(body, `name="pr" inputmode="numeric" pattern="#?[0-9]+" placeholder="Exact number" value="1"`) || strings.Contains(body, `<option value="bogus"`) || strings.Contains(body, `" selected>queued`) || !strings.Contains(body, "No reviews match these filters.") {
 		t.Fatal("history filter not parsed")
 	}
@@ -145,23 +86,6 @@ func TestReviewsBrowserAuthorizationAndSecretRetention(t *testing.T) {
 	}
 	if w := formRequest(h, cookie, "POST", "/integrations/reviews/import", nil); w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("history import is still exposed over HTTP: %d", w.Code)
-	}
-	for _, tc := range []struct {
-		path    string
-		editing bool
-	}{
-		{"/", false},
-		{"/?new=1", true},
-		{"/?app=lox", true},
-	} {
-		w := formRequest(h, cookie, "GET", tc.path, nil)
-		body := w.Body.String()
-		if w.Code != http.StatusOK || strings.Contains(body, `name="private_key"`) != tc.editing || strings.Contains(body, "Review history</h2>") == tc.editing {
-			t.Fatalf("overview and setup mixed at %s", tc.path)
-		}
-		if !tc.editing && !strings.Contains(body, `href="/?new=1"`) {
-			t.Fatal("overview has no explicit add action")
-		}
 	}
 }
 

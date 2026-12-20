@@ -169,22 +169,6 @@ func (s *Service) revision() string {
 	return hash([]any{s.config, ids})
 }
 
-type DiscoveredInstallation struct {
-	ID    int64  `json:"id,string"`
-	Owner string `json:"owner"`
-}
-
-// DiscoverInstallations suggests new owners without granting execution access.
-func (s *Service) DiscoverInstallations(ctx context.Context, id string) ([]DiscoveredInstallation, error) {
-	s.mu.Lock()
-	in, ok := s.config.Integrations[id]
-	s.mu.Unlock()
-	if !ok {
-		return nil, errors.New("unknown review integration")
-	}
-	return s.github.installations(ctx, in)
-}
-
 // InstallationRepositories lists repositories visible to an integration's saved
 // installations, sorted by name. Unsaved installations are not listed: their
 // owner has not been verified. Listing approves nothing.
@@ -216,8 +200,7 @@ func ValidServiceKey(key string) bool {
 	return ok && suffix != "" && len(key) <= 4096 && !strings.ContainsAny(key, " \t\r\n\x00")
 }
 
-// AddServiceKey saves an unused credential. Only an explicit integration edit
-// may select it or rotate a key that existing reviews depend on.
+// AddServiceKey saves an unused credential without changing any assignments.
 func (s *Service) AddServiceKey(ctx context.Context, name, key string) error {
 	if !namePattern.MatchString(name) || strings.HasPrefix(name, "sgamp_") || strings.HasPrefix(name, "amp_pat_") {
 		return errors.New("choose a short name like quince, separate from your key")
@@ -228,7 +211,7 @@ func (s *Service) AddServiceKey(ctx context.Context, name, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, exists := s.config.Credentials[name]; exists {
-		return errors.New("that credential name is already in use; choose another name or manage existing keys in Reviews")
+		return errors.New("that name is already in use; choose another name or replace the key in Connections")
 	}
 	if len(s.config.Credentials) >= 20 {
 		return errors.New("at most twenty execution credentials per account")
@@ -242,18 +225,31 @@ func (s *Service) AddServiceKey(ctx context.Context, name, key string) error {
 	return nil
 }
 
+// ProvisionApp runs before serving. Keep the original route and job bindings
+// on upgrades; only the operator can supply a new signing key and secret.
+func (s *Service) ProvisionApp(ctx context.Context, appID int64, key, secret string) error {
+	c := s.Configuration()
+	in := Integration{ID: "quince", AppID: appID, Settings: Settings{FailOn: "high", Visibility: "private", TimeoutMinutes: 30}}
+	for id, saved := range c.Integrations {
+		if len(c.Integrations) != 1 || saved.AppID != appID || saved.ID != id {
+			return errors.New("expected only the deployment GitHub App; check the encrypted configuration")
+		}
+		if key == "" && secret == "" {
+			return nil
+		}
+		in = saved
+	}
+	if key == "" || secret == "" {
+		return errors.New("provision both QUINCE_GITHUB_PRIVATE_KEY and QUINCE_GITHUB_WEBHOOK_SECRET")
+	}
+	in.PrivateKey, in.WebhookSecret = key, secret
+	return s.SaveIntegration(ctx, in, nil)
+}
+
 // SaveIntegration verifies GitHub identities before committing configuration.
 // Blank credentials retain saved values; credentials are shared by explicit name.
 func (s *Service) SaveIntegration(ctx context.Context, in Integration, credentials map[string]string) error {
-	return s.saveIntegration(ctx, in, credentials, true, nil)
-}
-
-// SaveDraft supports the credential-free demo. Unverified drafts cannot execute.
-func (s *Service) SaveDraft(ctx context.Context, in Integration, credentials map[string]string) error {
-	if in.Enabled {
-		return errors.New("unverified drafts cannot enable reviews")
-	}
-	return s.saveIntegration(ctx, in, credentials, false, nil)
+	return s.saveIntegration(ctx, in, credentials, nil)
 }
 
 // ProjectMatches never returns a key to the browser.
@@ -267,13 +263,33 @@ func (s *Service) ProjectMatches(ctx context.Context, account string) (map[strin
 	return s.amp.Projects(ctx, key)
 }
 
+// ReplaceServiceKey checks the existing mappings with the replacement before
+// revoking the previous key. It must never silently change projects.
+func (s *Service) ReplaceServiceKey(ctx context.Context, in Integration, name, key, revision string) error {
+	if !ValidServiceKey(key) {
+		return errors.New("use a service account full-access key starting with sgamp_sa_")
+	}
+	matches, err := s.amp.Projects(ctx, key)
+	if err != nil {
+		return errors.New("could not list Amp projects with the new key")
+	}
+	for _, i := range in.Installations {
+		for _, r := range i.Repositories {
+			if r.Enabled && r.Account(i) == name && !slices.Contains(matches[r.Name], r.Project) {
+				return fmt.Errorf("new key cannot access the assigned project for %s", r.Name)
+			}
+		}
+	}
+	return s.SaveWorkspace(ctx, in, map[string]string{name: key}, revision)
+}
+
 // SaveWorkspace also pins the identities of pending repositories in bulk edits.
 func (s *Service) SaveWorkspace(ctx context.Context, in Integration, credentials map[string]string, revision string) error {
 	guard := &saveGuard{base: revision, pending: map[string]int64{}}
 	for _, p := range s.Pending(in.ID) {
 		guard.pending[p.Repository] = p.RepositoryID
 	}
-	return s.saveIntegration(ctx, in, credentials, true, guard)
+	return s.saveIntegration(ctx, in, credentials, guard)
 }
 
 func validSettings(v Settings, optional bool) bool {
@@ -289,7 +305,7 @@ type saveGuard struct {
 	pending map[string]int64
 }
 
-func (s *Service) saveIntegration(ctx context.Context, in Integration, credentials map[string]string, verify bool, guard *saveGuard) error {
+func (s *Service) saveIntegration(ctx context.Context, in Integration, credentials map[string]string, guard *saveGuard) error {
 	// Detach caller-owned slices before normalization and retaining the config.
 	raw, err := json.Marshal(in)
 	if err != nil {
@@ -309,19 +325,22 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 		return errors.New("review configuration changed; reload and try again")
 	}
 	old, exists := previous.Integrations[in.ID]
+	if guard != nil && (!exists || in.PrivateKey != "" || in.WebhookSecret != "") {
+		return errors.New("GitHub App credentials are managed by the deployment")
+	}
 	if exists && old.AppID != in.AppID {
 		return errors.New("create a new integration for a different GitHub App")
 	}
 	if !exists && len(previous.Integrations) >= 10 {
 		return errors.New("at most ten review Apps per account")
 	}
-	if !namePattern.MatchString(in.ID) || in.AppID <= 0 {
-		return errors.New("invalid App identity")
-	}
 	for id, other := range previous.Integrations {
 		if id != in.ID && other.AppID == in.AppID {
-			return errors.New("add installations to the existing integration for this GitHub App")
+			return errors.New("duplicate GitHub App")
 		}
+	}
+	if !namePattern.MatchString(in.ID) || in.AppID <= 0 {
+		return errors.New("invalid App identity")
 	}
 	if in.PrivateKey == "" {
 		in.PrivateKey = old.PrivateKey
@@ -391,7 +410,7 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 			return errors.New("select a full-access service account key for new or changed bindings")
 		}
 		a := App{AppID: in.AppID, PrivateKey: in.PrivateKey, InstallationID: i.ID, Owner: i.Owner, GitHubOwnerID: i.OwnerID}
-		if verify && (i.OwnerID == 0 || in.PrivateKey != old.PrivateKey) {
+		if i.OwnerID == 0 || in.PrivateKey != old.PrivateKey {
 			if i.OwnerID == 0 {
 				a.GitHubOwnerID = expectedOwner
 			}
@@ -400,8 +419,6 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 				return fmt.Errorf("verify installation %d: %w", i.ID, err)
 			}
 			i.OwnerID, a.GitHubOwnerID = ownerID, ownerID
-		} else if !verify {
-			i.OwnerID = 0
 		}
 		for k := range i.Repositories {
 			r := &i.Repositories[k]
@@ -430,7 +447,7 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 			} else if !validRepository(r.Project) {
 				return errors.New("configure an exact Amp namespace/project mapping")
 			}
-			if verify && (r.ID == 0 || in.PrivateKey != old.PrivateKey) {
+			if r.ID == 0 || in.PrivateKey != old.PrivateKey {
 				a.Projects = map[string]string{r.Name: r.Project}
 				gh, err := s.github.session(ctx, a, r.Name)
 				if err != nil {
@@ -447,10 +464,8 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 					return errors.New("repository identity changed; remove and explicitly approve it again")
 				}
 				r.ID = repository.ID
-			} else if !verify {
-				r.ID = 0
 			}
-			if verify && guard != nil && guard.pending[r.Name] != 0 && r.ID != guard.pending[r.Name] {
+			if guard != nil && guard.pending[r.Name] != 0 && r.ID != guard.pending[r.Name] {
 				return errors.New("this repository was recreated after it sent the pull request; ignore it, or add it from the repository list")
 			}
 		}
