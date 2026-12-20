@@ -330,6 +330,11 @@ func TestProjectlessConfirmation(t *testing.T) {
 	if r := rows[1].Repositories[0]; !r.Enabled || r.ExecutionCredential != "review-bot" || r.Project != reviews.Projectless || rows[0].Repositories[0].Project != "lox/repo" || cfg.DefaultCredential != "old" {
 		t.Fatal("wrong assignment")
 	}
+	_, rev = g.Reviews.Snapshot()
+	form = url.Values{"revision": {rev}, "edit": {"sporevm/cli"}, "account": {cfg.DefaultCredential}}
+	if !strings.Contains(post(200), `value="review-bot" selected`) {
+		t.Fatal("setup link to the default account displaced a saved pin")
+	}
 }
 
 func TestProjectPreview(t *testing.T) {

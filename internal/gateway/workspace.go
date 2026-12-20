@@ -277,7 +277,8 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 	}
 	if initial && v.Account != "" && v.Account == v.Default {
 		v.Account = "" // Inherit rather than pin the default suggested by setup or discovery.
-	} else if initial && v.Account == "" && len(names) == 1 && !v.Rows[names[0]].UseDefault {
+	}
+	if initial && v.Account == "" && len(names) == 1 && !v.Rows[names[0]].UseDefault {
 		v.Account = v.Rows[names[0]].ExecutionCredential
 	}
 	preview := f.Get("step") == "preview" || subset
