@@ -15,10 +15,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -103,8 +105,24 @@ func (g *GitHub) request(ctx context.Context, token, method, path string, input,
 		if method == "PATCH" && ctx.Err() == context.DeadlineExceeded {
 			return errPatchExpired
 		}
+		var connected atomic.Bool
+		transport := client.Transport
+		if transport == nil {
+			transport = http.DefaultTransport
+		}
+		_, standard := transport.(*http.Transport)
+		tracePatch := method == "PATCH" && standard
+		if tracePatch {
+			trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
+			req = req.WithContext(httptrace.WithClientTrace(ctx, trace))
+		}
 		res, err := client.Do(req)
 		if err != nil {
+			// Only the standard transport guarantees GotConn before dispatch.
+			// Once connected, a timeout may conceal a successful GitHub write.
+			if tracePatch && !connected.Load() && ctx.Err() == context.DeadlineExceeded {
+				return errPatchExpired
+			}
 			if method == "GET" && attempt < 2 && sleep(ctx, time.Duration(attempt+1)*time.Second) == nil {
 				continue
 			}

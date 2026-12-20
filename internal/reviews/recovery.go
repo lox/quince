@@ -347,7 +347,8 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 			}
 		}
 		if running { // Confirm on a later pass that the threads stopped.
-			if j.Status == store.ReviewRunning && j.Stopped && confirmed {
+			// Only a fresh acknowledgement buys one confirmation pass.
+			if j.Status == store.ReviewRunning && j.Stopped && archived && confirmed {
 				return errAwaitingStop
 			}
 			return nil

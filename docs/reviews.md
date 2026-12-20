@@ -309,7 +309,9 @@ exact values; a dash means no reported usage, not zero. Refresh to update.
   App, external ID, SHA and conclusion. It never guesses that an uncertain launch
   failed. SIGTERM detaches the pinned CLI from an orb thread, which keeps running
   remotely. A resumed review that reaches its deadline without a confirmed
-  answer stops without publishing. While the PR is still current, recovery
+  answer stops without publishing. After Amp accepts a stop, Quince keeps
+  the slot until the next maintenance pass. If the thread still runs, Quince
+  releases the slot and pauses the account for reconciliation. While the PR is still current, recovery
   waits for the recorded threads to stop, then publishes the
   first reviewer's final answer from `amp threads export` like a live review; a
   thread that ended without valid review JSON fails the job and closes its check.

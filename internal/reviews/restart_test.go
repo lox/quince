@@ -3,6 +3,9 @@ package reviews
 import (
 	"context"
 	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -24,11 +27,45 @@ func TestExpiredPublicationIsDefinitelyUnsent(t *testing.T) {
 	if !errors.Is(err, errPatchExpired) || f.concludes != 0 {
 		t.Fatalf("expired publication: %v, %d conclusions", err, f.concludes)
 	}
+	// Expiry during connection acquisition is still before dispatch.
+	dialing, stop := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer stop()
+	started := make(chan struct{}, 1)
+	gh.Client = &http.Client{Transport: &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+		started <- struct{}{}
+		<-dialing.Done()
+		return nil, dialing.Err()
+	}}}
+	err = session.finish(dialing, Job{CheckID: 101}, "success", "Done")
+	if !errors.Is(err, errPatchExpired) || len(started) != 1 || f.concludes != 0 {
+		t.Fatalf("expiry during dial: %v, %d conclusions", err, f.concludes)
+	}
+	// A server that saw the PATCH but lost its reply must never be retried.
+	dispatched, finish := context.WithTimeout(t.Context(), time.Second)
+	defer finish()
+	received := make(chan struct{})
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		close(received)
+		<-release
+	}))
+	defer server.Close()
+	defer close(release)
+	gh.Client, gh.BaseURL = server.Client(), server.URL
+	err = session.finish(dispatched, Job{CheckID: 101}, "success", "Done")
+	select {
+	case <-received:
+		if err == nil || errors.Is(err, errPatchExpired) {
+			t.Fatalf("dispatched publication should remain ambiguous: %v", err)
+		}
+	default:
+		t.Fatal("server never received publication")
+	}
 }
 
 func TestTwoDeploysDuringReview(t *testing.T) {
 	t.Parallel()
-	for _, outcome := range []string{"complete", "cancel", "timeout", "unreachable", "late"} {
+	for _, outcome := range []string{"complete", "cancel", "stuck", "timeout", "unreachable", "late"} {
 		t.Run(outcome, func(t *testing.T) { twoDeploys(t, outcome) })
 	}
 }
@@ -128,7 +165,7 @@ func twoDeploys(t *testing.T, outcome string) {
 	}
 	want := store.ReviewSucceeded
 	switch outcome {
-	case "cancel":
+	case "cancel", "stuck":
 		if err := s.Cancel(ctx, first.ID, false); err != nil {
 			t.Fatal(err)
 		}
@@ -138,6 +175,16 @@ func twoDeploys(t *testing.T, outcome string) {
 		j, err := s.Review(ctx, first.ID)
 		if err != nil || j.Status != store.ReviewRunning || !j.Stopped || !j.Threads[0].Archived || slots.TryAcquire(3) {
 			t.Fatal("an acknowledged archive must retain its slot without blocking the account")
+		}
+		if outcome == "stuck" {
+			if err := s.Maintain(ctx); err != nil {
+				t.Fatal(err)
+			}
+			blocker, err := s.Blocker(ctx)
+			if err != nil || blocker == nil || blocker.ID != first.ID || !slots.TryAcquire(3) {
+				t.Fatal("a thread still running on the confirmation pass must release capacity for manual reconciliation")
+			}
+			return
 		}
 		want = store.ReviewCancelled
 	case "timeout", "late":
