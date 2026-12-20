@@ -492,6 +492,12 @@ func (g *Gateway) renderReviews(w http.ResponseWriter, r *http.Request, message 
 		selected = a
 	}
 	if values != nil {
+		// A concurrent save during GitHub verification invalidates the submitted
+		// rows. Never give those rows a fresh revision for a retry.
+		if !g.cfg.Demo && r.PostForm.Get("revision") != revision {
+			http.Error(w, "Configuration changed. Reload before editing.", http.StatusConflict)
+			return
+		}
 		selected = *values
 		selected.PrivateKey, selected.WebhookSecret = "", ""
 	}

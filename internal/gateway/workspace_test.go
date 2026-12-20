@@ -6,6 +6,8 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -16,6 +18,48 @@ import (
 	"ampcode.com/lox/quince/internal/store"
 	"golang.org/x/sync/semaphore"
 )
+
+func TestAdvancedSaveDuringPause(t *testing.T) {
+	g, st := fixture(t)
+	g.cfg.Demo = false
+	h, cookie := adminUI(t, g)
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A second tab pauses the App while GitHub verifies the new installation.
+		_, rev := g.Reviews.Snapshot()
+		pause := formRequest(h, cookie, "POST", "/settings?app=shared", url.Values{"action": {"pause"}, "revision": {rev}})
+		if pause.Code != http.StatusSeeOther {
+			t.Errorf("pause: %d", pause.Code)
+		}
+		_, _ = w.Write([]byte(`{"id":11,"app_id":1,"account":{"id":111,"login":"lox"}}`))
+	}))
+	defer gh.Close()
+	var err error
+	g.Reviews, err = reviews.New(t.Context(), g.cfg.AmpUserID, st, reviews.CLI{Binary: "/nonexistent"}, &reviews.GitHub{BaseURL: gh.URL, Client: gh.Client()}, semaphore.NewWeighted(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := reviews.Integration{ID: "shared", AppID: 1, Enabled: true, WebhookSecret: "fixture-webhook-secret",
+		PrivateKey: string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})),
+		Settings:   reviews.Settings{FailOn: "high", Visibility: "private", TimeoutMinutes: 30}}
+	if err := g.Reviews.SaveIntegration(t.Context(), in, nil); err != nil {
+		t.Fatal(err)
+	}
+	_, rev := g.Reviews.Snapshot()
+	form := url.Values{"revision": {rev}, "id": {"shared"}, "app_id": {"1"}, "enabled": {"on"}, "fail_on": {"high"}, "visibility": {"private"}, "timeout": {"30"}, "installation": {"0"}, "i.0.id": {"11"}, "i.0.owner": {"lox"}}
+	for range 2 {
+		w := formRequest(h, cookie, "POST", "/integrations/reviews", form)
+		if w.Code != http.StatusConflict || strings.Contains(w.Body.String(), `name="revision"`) {
+			t.Fatalf("stale editor retry offered: HTTP %d", w.Code)
+		}
+	}
+	if g.Reviews.Configuration().Integrations["shared"].Enabled {
+		t.Fatal("overwrote pause")
+	}
+}
 
 func TestWorkspaceConfirmation(t *testing.T) {
 	g, st := fixture(t)
