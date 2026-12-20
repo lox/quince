@@ -75,29 +75,34 @@
 <div class="ws-line"><button type="reset">Discard</button><button class="primary" name="action" value="defaults">Save defaults</button></div></form>
 {{else}}
 {{if not .App.Enabled}}<p class="note">Reviews are paused. <a href="/settings">Resume in Settings</a>.</p>{{end}}
-{{if .Pending}}<form id="pending-actions" method="post" action="/repositories"><input type="hidden" name="revision" value="{{.Revision}}"></form>{{end}}
+{{if .Pending}}<form id="pending-actions" method="post" action="/repositories"><input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="account" value="{{.Account}}"></form>{{end}}
 <form method="post" action="/repositories">
 <input type="hidden" name="revision" value="{{.Revision}}">
 {{if .Changes}}{{template "assignment" .}}{{else}}
 <input type="hidden" name="account" value="{{.Account}}">
 <div class="ws-line"><div><h1>Repositories</h1><p class="sub">{{.Enabled}} of <span id="total">{{len .Rows}}</span> enabled · {{len .App.Installations}} GitHub accounts{{if .Discover}}<span id="discovery" role="status"> · <a href="/repositories?discover=1&amp;owner={{.Owner}}&amp;account={{.Account}}">Load from GitHub</a></span>{{end}}</p></div><a class="button" href="/connections">Manage connections</a></div>
 {{if .Account}}<p class="note">Choose repositories to assign to <strong>{{.Account}}</strong>. Nothing changes until you confirm.</p>{{end}}
-{{with .Pending}}<section id="pending" class="ws-list"><h2>Awaiting approval</h2>
-{{range .}}<div class="ws-line"><div><strong>{{.Repository}}</strong><small>#{{.Number}} · {{.Title}}</small></div><div class="actions"><button form="pending-actions" name="ignore" value="{{.Repository}}">Ignore</button><button form="pending-actions" name="edit" value="{{.Repository}}">Choose account</button></div></div>{{end}}</section>{{end}}
+{{$public := .Public}}{{with .Pending}}<section id="pending" class="ws-list"><h2>Awaiting approval</h2>
+{{range .}}<div class="ws-line"><div><strong data-repo="{{.Repository}}">{{.Repository}}</strong> {{if index $public .Repository}}{{template "public-badge" .Repository}}{{end}}<small>#{{.Number}} · {{.Title}}</small></div><div class="actions"><button form="pending-actions" name="ignore" value="{{.Repository}}">Ignore</button><button form="pending-actions" name="edit" value="{{.Repository}}">Choose account</button></div></div>{{end}}</section>{{end}}
 {{if or .Rows .App.Installations}}
 <div class="ws-filters"><input id="search" type="search" placeholder="Find a repository…" aria-label="Find a repository"><select id="owner" aria-label="GitHub account"><option value="">All accounts</option>{{range .App.Installations}}<option {{if eq .Owner $.Owner}}selected{{end}}>{{.Owner}}</option>{{end}}</select>
 <select id="state" aria-label="Review status"><option value="">All states</option><option>On</option><option>Off</option></select></div>
 <div class="ws-line"><label><input id="all" type="checkbox">Select visible</label><button id="bulk" disabled>Edit selected</button></div>
-<div class="ws-list">{{template "repository-rows" .Rows}}
+<div class="ws-list">{{template "repository-rows" .}}
 <p class="empty" id="no-results" {{if or .Rows .Discover}}hidden{{end}}>No matching repositories.</p></div>
 <script src="{{workspaceJS}}" defer></script>
 {{else}}<p>Approve a GitHub installation to list its repositories. Reviews stay off until you enable them.</p><a class="button primary" href="/connections">Check connections</a>{{end}}
 {{end}}</form>{{end}}
 </div>{{end}}
 
-{{define "repository-rows"}}{{range .}}
-<div class="ws-repo" data-state="{{if .Enabled}}On{{else}}Off{{end}}"><label><input type="checkbox" name="repository" value="{{.Name}}"><span><strong>{{.Name}}</strong><small>{{or .Project "No project assigned"}}</small></span></label>
-<span>{{if .UseDefault}}Default · {{end}}{{or .ExecutionCredential "No Amp account"}}</span><span class="badge {{if .Enabled}}succeeded">● On{{else}}neutral">Off{{end}}</span><button name="edit" value="{{.Name}}">Edit</button></div>{{end}}{{end}}
+{{define "public-badge"}}<span class="badge queued" data-public="{{.}}" title="Public on GitHub. Pull requests can come from outside contributors.">Public</span>{{end}}
+{{define "repository-discovery"}}
+{{range $name, $_ := .Public}}{{if not (index $.Discovered $name).Name}}{{template "public-badge" $name}}{{end}}{{end}}
+{{template "repository-rows" .}}{{end}}
+
+{{define "repository-rows"}}{{range .Rows}}
+<div class="ws-repo" data-state="{{if .Enabled}}On{{else}}Off{{end}}"><label><input type="checkbox" name="repository" value="{{.Name}}"><span><strong data-repo="{{.Name}}">{{.Name}}</strong> {{if index $.Public .Name}}{{template "public-badge" .Name}}{{end}}<small>{{or .Project "No project assigned"}}</small></span></label>
+<span>{{if .UseDefault}}Default · {{else if and (index $.Discovered .Name).Name .ExecutionCredential}}Suggested · {{end}}{{or .ExecutionCredential "No Amp account"}}</span><span class="badge {{if .Enabled}}succeeded">● On{{else}}neutral">Off{{end}}</span><button name="edit" value="{{.Name}}">Edit</button></div>{{end}}{{end}}
 
 {{define "assignment"}}
 <a href="/repositories">← Repositories</a>
@@ -107,14 +112,17 @@
 <h1>{{if $one}}{{$first.Name}}{{else}}Edit {{len .Changes}} repositories{{end}}</h1>
 <p class="sub">{{.SelectedOn}} on · {{.SelectedOff}} off{{if $one}}{{with $first.Project}} · {{.}}{{end}}{{end}}</p>
 <label>Reviews<select name="action"><option value="assign">Keep current review status</option><option value="enable">Enable reviews</option><option value="disable">Disable reviews</option></select></label>
-<label>Amp service account<select name="account"><option value="">{{if .Default}}Default · {{.Default}}{{if index .Projectless .Default}} · Projectless{{end}}{{else}}Choose an account{{end}}</option>{{range .Accounts}}<option value="{{.}}" {{if eq . $.Account}}selected{{end}}>Pin to {{.}}{{if index $.Projectless .}} · Projectless{{end}}</option>{{end}}</select></label>
+<label>Amp service account<select name="account" {{if .ChooseProjectless}}required{{end}}>
+{{if .ChooseProjectless}}<option value="" disabled selected>Choose a projectless account</option>{{end}}
+{{if .Default}}<option value="">Default · {{.Default}}{{if index .Projectless .Default}} · Projectless{{end}}</option>{{else if not .ChooseProjectless}}<option value="">Choose an account</option>{{end}}
+{{range .Accounts}}<option value="{{.}}" {{if eq . $.Account}}selected{{end}}>Pin to {{.}}{{if index $.Projectless .}} · Projectless{{end}}</option>{{end}}</select></label>
 <p class="help">Pinned repositories keep their account when the default changes. Disabling reviews keeps the current assignment. <a href="/setup/">Connect account</a></p>
 {{if $one}}<details><summary>Review rules</summary>{{template "rules" $first}}</details>{{end}}
 <div class="ws-line"><a class="button" href="/repositories">Cancel</a><button class="primary" name="step" value="preview">Review changes</button></div>
-{{if not $one}}<details class="ws-list"><summary>Selected repositories ({{len .Changes}})</summary>{{range .Changes}}<div class="ws-line"><strong>{{.After.Name}}</strong><span>{{if .Before.Enabled}}On{{else}}Off{{end}} · {{or .Before.ExecutionCredential $.Default "Unassigned"}}</span></div>{{end}}</details>{{end}}
+{{if not $one}}<details class="ws-list"><summary>Selected repositories ({{len .Changes}})</summary>{{range .Changes}}<div class="ws-line"><strong>{{.After.Name}}</strong><span>{{if .Before.Enabled}}On{{else}}Off{{end}} · {{or .Before.ExecutionCredential "Unassigned"}}</span></div>{{end}}</details>{{end}}
 {{else}}
 <input type="hidden" name="action" value="{{.Action}}"><input type="hidden" name="account" value="{{.Account}}">
-{{if $one}}<input type="hidden" name="severity" value="{{$first.FailOn}}"><input type="hidden" name="visibility" value="{{$first.Visibility}}"><input type="hidden" name="minutes" value="{{$first.TimeoutMinutes}}">{{end}}
+{{if $one}}<input type="hidden" name="severity" value="{{$first.FailOn}}"><input type="hidden" name="visibility" value="{{.RequestedVisibility}}"><input type="hidden" name="minutes" value="{{$first.TimeoutMinutes}}">{{end}}
 {{if .NeedsPrivate}}<h1>Private visibility required</h1>{{template "private-required" .}}
 <button name="step" value="back" formnovalidate>Back</button>
 {{else}}

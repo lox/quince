@@ -65,7 +65,17 @@ or different installations can share one credential, or use separate service
 accounts for different trust/billing boundaries. Full-access keys start with `sgamp_sa_`.
 The first connection becomes this owner's default. In **Repositories**, use
 **Keep current review status** to pin an account or return to the default without
-turning reviews on. New repositories follow the default but start off.
+turning reviews on. New repositories start off. When you edit only new repositories,
+Quince suggests the default account if it supports projectless reviews. Otherwise
+it suggests pinning the only scoped account, or asks you to choose if there are
+several. Without a scoped account, Quince keeps the mapped default. An account
+you picked in setup takes precedence. Check the payer before confirming.
+
+The **Public** badge marks repositories GitHub reports as public when the page loads.
+These can receive pull requests from outside contributors. The badge does not change
+which PRs Quince reviews. No badge does not guarantee a private repository, especially
+if GitHub discovery is incomplete.
+
 **Connections → Make default** previews all inherited assignments across GitHub
 accounts, including disabled ones. Resolve missing matches and choose among
 ambiguous projects before confirming the billing change. Pinned accounts and

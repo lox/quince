@@ -111,7 +111,9 @@ func TestWorkspaceDiscovery(t *testing.T) {
 		case "/app/installations/11/access_tokens":
 			_, _ = w.Write([]byte(`{"token":"fixture"}`))
 		case "/installation/repositories":
-			_, _ = w.Write([]byte(`{"repositories":[{"full_name":"lox/repo"},{"full_name":"lox/new"}]}`))
+			_, _ = w.Write([]byte(`{"repositories":[{"full_name":"lox/repo","visibility":"public"},{"full_name":"lox/other","private":true},{"full_name":"lox/new","visibility":"public"},{"full_name":"lox/unknown"}]}`))
+		case "/repos/lox/new":
+			_, _ = w.Write([]byte(`{"id":99,"full_name":"lox/new"}`))
 		default:
 			http.NotFound(w, r) // Second installation is unavailable.
 		}
@@ -143,12 +145,34 @@ func TestWorkspaceDiscovery(t *testing.T) {
 		t.Fatal("stale page triggered discovery")
 	}
 	w := fragment(rev)
-	if w.Code != 200 || w.Header().Get("X-Quince-Incomplete") != "1" || !strings.Contains(w.Body.String(), "lox/new") || strings.Contains(w.Body.String(), "lox/repo") {
+	if w.Code != 200 || w.Header().Get("X-Quince-Incomplete") != "1" || !strings.Contains(w.Body.String(), `value="lox/new"`) || strings.Contains(w.Body.String(), `value="lox/repo"`) {
 		t.Fatal("partial discovery lost a healthy account or duplicated a saved row")
 	}
 	full := formRequest(h, cookie, "GET", path, nil).Body.String()
+	for _, body := range []string{full, w.Body.String()} {
+		if strings.Count(body, ">Public</span>") != 2 || !strings.Contains(body, `data-public="lox/repo"`) || !strings.Contains(body, `data-public="lox/new"`) {
+			t.Fatal("expected public badges only for the public saved and discovered repositories")
+		}
+	}
 	if !strings.Contains(full, "lox/new") || !strings.Contains(full, "sporevm/cli") || !strings.Contains(full, "Some repositories may be missing") {
 		t.Fatal("non-JavaScript discovery did not preserve existing repositories and warning")
+	}
+	if !strings.Contains(w.Body.String(), "Default · old") {
+		t.Fatal("missing mapped fallback")
+	}
+	addScopedAccount(t, g)
+	_, rev = g.Reviews.Snapshot()
+	if !strings.Contains(fragment(rev).Body.String(), "Suggested · review-bot") {
+		t.Fatal("discovery did not suggest the scoped account")
+	}
+	form := url.Values{"revision": {rev}, "repository": {"lox/new"}, "account": {"review-bot"}, "action": {"assign"}, "step": {"confirm"}, "project:lox/new": {reviews.Projectless}, "billing": {"on"}}
+	if w := formRequest(h, cookie, "POST", "/repositories", form); w.Code != 303 {
+		t.Fatalf("save: %d", w.Code)
+	}
+	cfg := g.Reviews.Configuration()
+	rows := cfg.Integrations["shared"].Installations[0].Repositories
+	if r := rows[2]; r.ID != 99 || r.Enabled || r.UseDefault || r.ExecutionCredential != "review-bot" || r.Project != reviews.Projectless || cfg.DefaultCredential != "old" || rows[0].Project != "lox/repo" {
+		t.Fatal("expected one new disabled projectless pin and unchanged defaults")
 	}
 }
 
@@ -163,6 +187,12 @@ func (scopedActor) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func projectlessFixture(t *testing.T) *Gateway {
 	g, _, _ := workspaceFixture(t, &reviews.GitHub{})
+	addScopedAccount(t, g)
+	return g
+}
+
+func addScopedAccount(t *testing.T, g *Gateway) {
+	t.Helper()
 	original := http.DefaultTransport
 	http.DefaultTransport = scopedActor{}
 	t.Cleanup(func() { http.DefaultTransport = original })
@@ -170,7 +200,94 @@ func projectlessFixture(t *testing.T) *Gateway {
 	if err := g.Reviews.AddServiceKey(t.Context(), "review-bot", "amp_pat_fixture"); err != nil {
 		t.Fatal(err)
 	}
-	return g
+}
+
+func TestNewRepositoryVisibility(t *testing.T) {
+	g := projectlessFixture(t)
+	app := g.Reviews.Configuration().Integrations["shared"]
+	app.Visibility = "workspace"
+	if err := g.Reviews.SaveIntegration(t.Context(), app, nil); err != nil {
+		t.Fatal(err)
+	}
+	h, cookie := adminUI(t, g)
+	_, rev := g.Reviews.Snapshot()
+	form := url.Values{"revision": {rev}, "repository": {"sporevm/sporevm"}, "action": {"assign"}}
+	post := func() string { return formRequest(h, cookie, "POST", "/repositories", form).Body.String() }
+	if strings.Contains(post(), `value="private" selected`) {
+		t.Fatal("an account suggestion changed the visibility rule")
+	}
+	form.Set("step", "preview")
+	form.Set("account", "review-bot")
+	if body := post(); !strings.Contains(body, "· private ·") || !strings.Contains(body, `name="visibility" value=""`) {
+		t.Fatal("preview should apply private visibility without changing the Back form")
+	}
+	form.Set("account", "family")
+	if !strings.Contains(post(), "· workspace ·") {
+		t.Fatal("mapped account lost inherited visibility")
+	}
+	form.Set("visibility", "private")
+	if !strings.Contains(post(), "· private ·") {
+		t.Fatal("mapped account lost explicit visibility")
+	}
+}
+
+func TestNewRepositoryAccount(t *testing.T) {
+	g := projectlessFixture(t)
+	h, cookie := adminUI(t, g)
+	_, rev := g.Reviews.Snapshot()
+	form := url.Values{"revision": {rev}, "edit": {"lox/new"}}
+	post := func() string {
+		t.Helper()
+		w := formRequest(h, cookie, "POST", "/repositories", form)
+		if w.Code != 200 {
+			t.Fatalf("status %d", w.Code)
+		}
+		return w.Body.String()
+	}
+	const pin = `value="review-bot" selected`
+	if body := post(); !strings.Contains(body, pin) || !strings.Contains(body, "0 on · 1 off") {
+		t.Fatal("new repository should suggest the scoped account and stay off")
+	}
+	form.Del("edit")
+	form["repository"] = []string{"lox/new", "sporevm/new"}
+	if !strings.Contains(post(), pin) {
+		t.Fatal("missing bulk projectless suggestion")
+	}
+	form.Set("account", "family")
+	if !strings.Contains(post(), `value="family" selected`) {
+		t.Fatal("overrode explicit setup account")
+	}
+	form.Del("account")
+	form.Add("repository", "lox/repo")
+	if strings.Contains(post(), pin) {
+		t.Fatal("suggested switching existing repositories")
+	}
+	form.Set("repository", "lox/new")
+	form.Set("step", "back")
+	form.Set("account", "")
+	if strings.Contains(post(), pin) {
+		t.Fatal("lost explicit default on back")
+	}
+	if _, after := g.Reviews.Snapshot(); after != rev {
+		t.Fatal("editing changed saved assignments")
+	}
+	if err := g.Reviews.AddServiceKey(t.Context(), "another", "amp_pat_fixture"); err != nil {
+		t.Fatal(err)
+	}
+	_, rev = g.Reviews.Snapshot()
+	form = url.Values{"revision": {rev}, "edit": {"lox/new"}}
+	if body := post(); !strings.Contains(body, "Choose a projectless account") || strings.Contains(body, pin) {
+		t.Fatal("multiple scoped accounts require a choice")
+	}
+	projects := map[string]string{"lox/repo": reviews.Projectless, "lox/other": reviews.Projectless, "sporevm/cli": reviews.Projectless}
+	if err := g.Reviews.SetDefault(t.Context(), "review-bot", projects, rev); err != nil {
+		t.Fatal(err)
+	}
+	_, rev = g.Reviews.Snapshot()
+	form.Set("revision", rev)
+	if body := post(); !strings.Contains(body, "Default · review-bot · Projectless") || strings.Contains(body, "Choose a projectless account") || strings.Contains(body, pin) {
+		t.Fatal("a scoped default should be inherited, not pinned")
+	}
 }
 
 func TestProjectlessConfirmation(t *testing.T) {
@@ -212,6 +329,11 @@ func TestProjectlessConfirmation(t *testing.T) {
 	rows := cfg.Integrations["shared"].Installations
 	if r := rows[1].Repositories[0]; !r.Enabled || r.ExecutionCredential != "review-bot" || r.Project != reviews.Projectless || rows[0].Repositories[0].Project != "lox/repo" || cfg.DefaultCredential != "old" {
 		t.Fatal("wrong assignment")
+	}
+	_, rev = g.Reviews.Snapshot()
+	form = url.Values{"revision": {rev}, "edit": {"sporevm/cli"}, "account": {cfg.DefaultCredential}}
+	if !strings.Contains(post(200), `value="review-bot" selected`) {
+		t.Fatal("setup link to the default account displaced a saved pin")
 	}
 }
 

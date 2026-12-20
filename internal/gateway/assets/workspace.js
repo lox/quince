@@ -48,6 +48,11 @@
       if (!response.ok) throw new Error();
       // Append only new rows. Never replace a selection or extend a bulk edit.
       const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const badges = new Map([...page.querySelectorAll('[data-public]')].map(badge => [badge.dataset.public, badge]));
+      for (const name of document.querySelectorAll('[data-repo]')) {
+        const badge = badges.get(name.dataset.repo);
+        if (badge) name.after(' ', badge.cloneNode(true));
+      }
       const added = page.querySelectorAll('.ws-repo');
       empty.before(...added);
       rows.push(...added);

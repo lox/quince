@@ -31,9 +31,13 @@ type workspace struct {
 	NeedsPrivate                                 []string
 	Pending                                      []reviews.Pending
 	Rows                                         map[string]reviews.Repository
+	Discovered                                   map[string]reviews.Repository
+	Public                                       map[string]bool
+	RequestedVisibility                          string
 	Usage                                        map[string]int
 	Overrides                                    map[string]int
-	Default                                      string
+	Default, NewAccount                          string
+	ChooseProjectless                            bool
 	SelectedOn, SelectedOff                      int
 	Enabled                                      int
 	Changes                                      []assignment
@@ -59,8 +63,21 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 		Saved: q.Get("saved") == "1" && r.Method == http.MethodGet,
 	}
 	v.Projectless = map[string]bool{}
+	var scoped []string
 	for _, name := range v.Accounts {
 		v.Projectless[name] = g.Reviews.ProjectlessAccount(name)
+		if v.Projectless[name] {
+			scoped = append(scoped, name)
+		}
+	}
+	// Never choose a payer by alphabetical order.
+	switch {
+	case v.Projectless[v.Default] || len(scoped) == 0:
+		v.NewAccount = v.Default
+	case len(scoped) == 1:
+		v.NewAccount = scoped[0]
+	default:
+		v.ChooseProjectless = true
 	}
 	for _, app := range c.Integrations {
 		v.App = app
@@ -116,23 +133,31 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if v.Tab == "repositories" && id != "" {
 		v.Owner = q.Get("owner")
+		if slices.Contains(v.Accounts, q.Get("account")) {
+			v.Account = q.Get("account")
+		}
 		v.Pending = g.Reviews.Pending(id)
 		if q.Get("discover") == "1" {
-			// The background request needs only new rows. Following the link
-			// without JavaScript still renders the complete repository page.
+			// The background request needs new rows and visibility for saved rows.
 			base := r.Header.Get("X-Quince-Revision")
 			if base != "" && base != rev {
 				http.Error(w, "Settings changed", http.StatusConflict)
 				return
 			}
-			names, err := g.Reviews.InstallationRepositories(r.Context(), id)
+			repos, err := g.Reviews.InstallationRepositories(r.Context(), id)
 			if err != nil {
 				v.Error = "GitHub could not list every account. Some repositories may be missing."
 			}
-			added := map[string]reviews.Repository{}
-			for _, name := range names {
+			v.Discovered = map[string]reviews.Repository{}
+			v.Public = map[string]bool{}
+			account := cmp.Or(v.Account, v.NewAccount)
+			for _, repo := range repos {
+				name := repo.Name
+				if repo.Public {
+					v.Public[name] = true
+				}
 				if _, ok := v.Rows[name]; !ok {
-					added[name] = reviews.Repository{Name: name, ExecutionCredential: v.Default, UseDefault: v.Default != ""}
+					v.Discovered[name] = reviews.Repository{Name: name, ExecutionCredential: account, UseDefault: account != "" && account == v.Default}
 				}
 			}
 			if base != "" {
@@ -140,17 +165,15 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 				if v.Error != "" {
 					w.Header().Set("X-Quince-Incomplete", "1")
 				}
-				if err := page.ExecuteTemplate(w, "repository-rows", added); err != nil {
+				v.Rows = v.Discovered
+				if err := page.ExecuteTemplate(w, "repository-discovery", v); err != nil {
 					slog.Error("render repositories", "error", err)
 				}
 				return
 			}
-			maps.Copy(v.Rows, added)
+			maps.Copy(v.Rows, v.Discovered)
 		} else {
 			v.Discover = len(v.App.Installations) > 0
-		}
-		if q.Get("account") != v.Default && slices.Contains(v.Accounts, q.Get("account")) {
-			v.Account = q.Get("account")
 		}
 	}
 	if v.Error != "" && r.Method == http.MethodPost {
@@ -246,6 +269,18 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 		return errors.New("select repositories to edit")
 	}
 	v.Account = f.Get("account")
+	initial := f.Get("step") == ""
+	suggest := initial && v.Account == "" && !slices.ContainsFunc(names, func(name string) bool { return v.Rows[name].Name != "" })
+	v.ChooseProjectless = suggest && v.ChooseProjectless
+	if suggest {
+		v.Account = v.NewAccount
+	}
+	if initial && v.Account != "" && v.Account == v.Default {
+		v.Account = "" // Inherit rather than pin the default suggested by setup or discovery.
+	}
+	if initial && v.Account == "" && len(names) == 1 && !v.Rows[names[0]].UseDefault {
+		v.Account = v.Rows[names[0]].ExecutionCredential
+	}
 	preview := f.Get("step") == "preview" || subset
 	confirm := f.Get("step") == "confirm"
 	var matches map[string][]string
@@ -315,6 +350,13 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 			after.FailOn, after.Visibility = f.Get("severity"), f.Get("visibility")
 			after.TimeoutMinutes, _ = strconv.Atoi(f.Get("minutes"))
 		}
+		// Back must restore the owner's choice, not a projectless-only override.
+		if len(names) == 1 {
+			v.RequestedVisibility = after.Visibility
+		}
+		if before.Name == "" && after.Project == reviews.Projectless && after.Visibility == "" && v.App.Visibility != "private" {
+			after.Visibility = "private"
+		}
 		if confirm {
 			k := slices.IndexFunc(i.Repositories, func(row reviews.Repository) bool { return row.Name == name })
 			if k < 0 {
@@ -324,9 +366,6 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 			}
 		}
 		v.addChange(before, after, matches[name])
-	}
-	if f.Get("step") == "" && v.Account == "" && len(names) == 1 && !v.Changes[0].Before.UseDefault {
-		v.Account = v.Changes[0].Before.ExecutionCredential
 	}
 	return nil
 }
