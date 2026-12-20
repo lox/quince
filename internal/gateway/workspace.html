@@ -75,7 +75,7 @@
 <div class="ws-line"><button type="reset">Discard</button><button class="primary" name="action" value="defaults">Save defaults</button></div></form>
 {{else}}
 {{if not .App.Enabled}}<p class="note">Reviews are paused. <a href="/settings">Resume in Settings</a>.</p>{{end}}
-{{if .Pending}}<form id="pending-actions" method="post" action="/repositories"><input type="hidden" name="revision" value="{{.Revision}}"></form>{{end}}
+{{if .Pending}}<form id="pending-actions" method="post" action="/repositories"><input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="account" value="{{.Account}}"></form>{{end}}
 <form method="post" action="/repositories">
 <input type="hidden" name="revision" value="{{.Revision}}">
 {{if .Changes}}{{template "assignment" .}}{{else}}
@@ -97,7 +97,7 @@
 
 {{define "repository-rows"}}{{range .}}
 <div class="ws-repo" data-state="{{if .Enabled}}On{{else}}Off{{end}}"><label><input type="checkbox" name="repository" value="{{.Name}}"><span><strong>{{.Name}}</strong><small>{{or .Project "No project assigned"}}</small></span></label>
-<span>{{if .UseDefault}}Default · {{end}}{{or .ExecutionCredential "No Amp account"}}</span><span class="badge {{if .Enabled}}succeeded">● On{{else}}neutral">Off{{end}}</span><button name="edit" value="{{.Name}}">Edit</button></div>{{end}}{{end}}
+<span>{{if .UseDefault}}Default · {{else if and (not .ID) .ExecutionCredential}}Suggested · {{end}}{{or .ExecutionCredential "No Amp account"}}</span><span class="badge {{if .Enabled}}succeeded">● On{{else}}neutral">Off{{end}}</span><button name="edit" value="{{.Name}}">Edit</button></div>{{end}}{{end}}
 
 {{define "assignment"}}
 <a href="/repositories">← Repositories</a>
@@ -107,11 +107,14 @@
 <h1>{{if $one}}{{$first.Name}}{{else}}Edit {{len .Changes}} repositories{{end}}</h1>
 <p class="sub">{{.SelectedOn}} on · {{.SelectedOff}} off{{if $one}}{{with $first.Project}} · {{.}}{{end}}{{end}}</p>
 <label>Reviews<select name="action"><option value="assign">Keep current review status</option><option value="enable">Enable reviews</option><option value="disable">Disable reviews</option></select></label>
-<label>Amp service account<select name="account"><option value="">{{if .Default}}Default · {{.Default}}{{if index .Projectless .Default}} · Projectless{{end}}{{else}}Choose an account{{end}}</option>{{range .Accounts}}<option value="{{.}}" {{if eq . $.Account}}selected{{end}}>Pin to {{.}}{{if index $.Projectless .}} · Projectless{{end}}</option>{{end}}</select></label>
+<label>Amp service account<select name="account" {{if .ChooseProjectless}}required{{end}}>
+{{if .ChooseProjectless}}<option value="" disabled selected>Choose a projectless account</option>{{end}}
+{{if .Default}}<option value="">Default · {{.Default}}{{if index .Projectless .Default}} · Projectless{{end}}</option>{{else if not .ChooseProjectless}}<option value="">Choose an account</option>{{end}}
+{{range .Accounts}}<option value="{{.}}" {{if eq . $.Account}}selected{{end}}>Pin to {{.}}{{if index $.Projectless .}} · Projectless{{end}}</option>{{end}}</select></label>
 <p class="help">Pinned repositories keep their account when the default changes. Disabling reviews keeps the current assignment. <a href="/setup/">Connect account</a></p>
 {{if $one}}<details><summary>Review rules</summary>{{template "rules" $first}}</details>{{end}}
 <div class="ws-line"><a class="button" href="/repositories">Cancel</a><button class="primary" name="step" value="preview">Review changes</button></div>
-{{if not $one}}<details class="ws-list"><summary>Selected repositories ({{len .Changes}})</summary>{{range .Changes}}<div class="ws-line"><strong>{{.After.Name}}</strong><span>{{if .Before.Enabled}}On{{else}}Off{{end}} · {{or .Before.ExecutionCredential $.Default "Unassigned"}}</span></div>{{end}}</details>{{end}}
+{{if not $one}}<details class="ws-list"><summary>Selected repositories ({{len .Changes}})</summary>{{range .Changes}}<div class="ws-line"><strong>{{.After.Name}}</strong><span>{{if .Before.Enabled}}On{{else}}Off{{end}} · {{or .Before.ExecutionCredential "Unassigned"}}</span></div>{{end}}</details>{{end}}
 {{else}}
 <input type="hidden" name="action" value="{{.Action}}"><input type="hidden" name="account" value="{{.Account}}">
 {{if $one}}<input type="hidden" name="severity" value="{{$first.FailOn}}"><input type="hidden" name="visibility" value="{{$first.Visibility}}"><input type="hidden" name="minutes" value="{{$first.TimeoutMinutes}}">{{end}}

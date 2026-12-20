@@ -33,7 +33,8 @@ type workspace struct {
 	Rows                                         map[string]reviews.Repository
 	Usage                                        map[string]int
 	Overrides                                    map[string]int
-	Default                                      string
+	Default, NewAccount                          string
+	ChooseProjectless                            bool
 	SelectedOn, SelectedOff                      int
 	Enabled                                      int
 	Changes                                      []assignment
@@ -59,8 +60,21 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 		Saved: q.Get("saved") == "1" && r.Method == http.MethodGet,
 	}
 	v.Projectless = map[string]bool{}
+	var scoped []string
 	for _, name := range v.Accounts {
 		v.Projectless[name] = g.Reviews.ProjectlessAccount(name)
+		if v.Projectless[name] {
+			scoped = append(scoped, name)
+		}
+	}
+	// Never choose a payer by alphabetical order.
+	switch {
+	case v.Projectless[v.Default] || len(scoped) == 0:
+		v.NewAccount = v.Default
+	case len(scoped) == 1:
+		v.NewAccount = scoped[0]
+	default:
+		v.ChooseProjectless = true
 	}
 	for _, app := range c.Integrations {
 		v.App = app
@@ -116,6 +130,9 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if v.Tab == "repositories" && id != "" {
 		v.Owner = q.Get("owner")
+		if slices.Contains(v.Accounts, q.Get("account")) {
+			v.Account = q.Get("account")
+		}
 		v.Pending = g.Reviews.Pending(id)
 		if q.Get("discover") == "1" {
 			// The background request needs only new rows. Following the link
@@ -130,9 +147,10 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 				v.Error = "GitHub could not list every account. Some repositories may be missing."
 			}
 			added := map[string]reviews.Repository{}
+			account := cmp.Or(v.Account, v.NewAccount)
 			for _, name := range names {
 				if _, ok := v.Rows[name]; !ok {
-					added[name] = reviews.Repository{Name: name, ExecutionCredential: v.Default, UseDefault: v.Default != ""}
+					added[name] = reviews.Repository{Name: name, ExecutionCredential: account, UseDefault: account != "" && account == v.Default}
 				}
 			}
 			if base != "" {
@@ -148,9 +166,6 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 			maps.Copy(v.Rows, added)
 		} else {
 			v.Discover = len(v.App.Installations) > 0
-		}
-		if q.Get("account") != v.Default && slices.Contains(v.Accounts, q.Get("account")) {
-			v.Account = q.Get("account")
 		}
 	}
 	if v.Error != "" && r.Method == http.MethodPost {
@@ -246,6 +261,17 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 		return errors.New("select repositories to edit")
 	}
 	v.Account = f.Get("account")
+	initial := f.Get("step") == ""
+	suggest := initial && v.Account == "" && !slices.ContainsFunc(names, func(name string) bool { return v.Rows[name].Name != "" })
+	v.ChooseProjectless = suggest && v.ChooseProjectless
+	if suggest {
+		v.Account = v.NewAccount
+	}
+	if initial && v.Account != "" && v.Account == v.Default {
+		v.Account = "" // Inherit rather than pin the default suggested by setup or discovery.
+	} else if initial && v.Account == "" && len(names) == 1 && !v.Rows[names[0]].UseDefault {
+		v.Account = v.Rows[names[0]].ExecutionCredential
+	}
 	preview := f.Get("step") == "preview" || subset
 	confirm := f.Get("step") == "confirm"
 	var matches map[string][]string
@@ -293,6 +319,9 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 		before := v.Rows[name]
 		after := before
 		after.Name = name
+		if before.Name == "" && (v.ChooseProjectless || v.Projectless[v.Payer()]) && v.App.Visibility != "private" {
+			after.Visibility = "private"
+		}
 		if preview || confirm {
 			after.Enabled = v.Action == "enable" || v.Action == "assign" && before.Enabled
 			if v.Action != "disable" {
@@ -324,9 +353,6 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 			}
 		}
 		v.addChange(before, after, matches[name])
-	}
-	if f.Get("step") == "" && v.Account == "" && len(names) == 1 && !v.Changes[0].Before.UseDefault {
-		v.Account = v.Changes[0].Before.ExecutionCredential
 	}
 	return nil
 }
