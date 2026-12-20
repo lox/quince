@@ -22,7 +22,7 @@ func TestCustomerIsolation(t *testing.T) {
 	bob, err := db.Customer("github:14")
 	must(err)
 	for _, s := range []*Store{alice, bob} {
-		must(s.InsertReview(ctx, ReviewRecord{ID: "same", Scope: "app", Delivery: "same", Status: ReviewRunning, Payload: []byte(s.customer)}, false))
+		must(s.InsertReview(ctx, ReviewRecord{ID: "same", Scope: "app", Delivery: "same", Status: ReviewRunning, Payload: []byte(s.customer)}, nil))
 	}
 	if _, err := db.ReviewOwner(ctx, "same"); err == nil {
 		t.Fatal("ambiguous source route")

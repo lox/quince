@@ -44,7 +44,7 @@ func TestStandaloneRekey(t *testing.T) {
 			Head:    fmt.Sprintf("%x", sha256.Sum256([]byte(`[12,34,"abc"]`))),
 			Pull:    fmt.Sprintf("%x", sha256.Sum256([]byte(`[12,34]`))),
 			Payload: []byte(fmt.Sprintf(`{"ID":"job","App":"app","OwnerID":%q,"RepositoryID":12,"Number":34,"HeadSHA":"abc","CheckID":56}`, c.Config.AmpUserID)),
-		}, false))
+		}, nil))
 		must(s.Close())
 	}
 	stage := filepath.Join(t.TempDir(), "stage")
@@ -227,7 +227,7 @@ func TestTransferAndRestore(t *testing.T) {
 	for _, status := range []string{store.ReviewRunning, store.ReviewUnknown} {
 		s, err := existing(ctx, src)
 		must(err)
-		must(s.InsertReview(ctx, store.ReviewRecord{ID: status, Status: status, Delivery: status, Head: status, Created: 1, Payload: []byte("{}")}, false))
+		must(s.InsertReview(ctx, store.ReviewRecord{ID: status, Status: status, Delivery: status, Head: status, Created: 1, Payload: []byte("{}")}, nil))
 		must(s.Close())
 		stage := config("partial.db", 3)
 		if err := transfer(ctx, src.Config.Database, src.EncryptionKey, stage, store.ExtractReviews); err == nil || err.Error() != "resolve running and unknown reviews before copying" {

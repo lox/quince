@@ -83,9 +83,10 @@ func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner fu
 		return
 	}
 	var event struct {
-		Action       string             `json:"action"`
-		Number       int                `json:"number"`
-		Installation struct{ ID int64 } `json:"installation"`
+		Action       string                     `json:"action"`
+		Changes      map[string]json.RawMessage `json:"changes"`
+		Number       int                        `json:"number"`
+		Installation struct{ ID int64 }         `json:"installation"`
 		Repository   struct {
 			ID       int64
 			FullName string `json:"full_name"`
@@ -149,9 +150,14 @@ func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner fu
 			http.Error(w, "invalid pull request", 400)
 			return
 		}
-		if slices.Contains([]string{"opened", "reopened", "synchronize", "ready_for_review"}, event.Action) && !event.Pull.Draft {
+		// Some deliveries omit changes. In that case compare the frozen
+		// target in the ledger rather than ignoring a possible retarget.
+		if event.Action == "edited" && event.Changes != nil && event.Changes["base"] == nil {
+			break
+		}
+		if slices.Contains([]string{"opened", "reopened", "synchronize", "ready_for_review", "edited"}, event.Action) && !event.Pull.Draft && event.Pull.State == "open" {
 			j.Event, j.Delivery = "pull_request."+event.Action, delivery
-			err = s.enqueue(r.Context(), a, j, false)
+			err = s.enqueue(r.Context(), a, j)
 		}
 		// Closed/draft/superseded work is cancelled by the worker's live
 		// state check (also while running). Delayed webhooks must not cancel
