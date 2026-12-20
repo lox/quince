@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 
@@ -78,7 +79,7 @@ func (s *Service) RemoveServiceKey(ctx context.Context, name, revision string) e
 		}
 		unresolved := j.Status == store.ReviewQueued || j.Status == store.ReviewRunning || j.Status == store.ReviewUnknown
 		if unresolved || j.needsThreadCleanup() && j.ExecutionBinding == hash(next.Credentials[name]) {
-			return errors.New("wait for this account’s reviews and thread cleanup to finish before removing it")
+			return fmt.Errorf("%s#%d still needs this account for review or thread cleanup. Check its status in Reviews before removing the account", j.Repository, j.Number)
 		}
 		return nil
 	}); err != nil {

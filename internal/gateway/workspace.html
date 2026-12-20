@@ -24,7 +24,7 @@
 <div class="ws-line"><a class="button" href="/repositories">Manage repositories</a><a class="button primary" href="/connections?default={{.Account}}">Check again</a></div>
 {{else}}
 {{template "matches" .}}
-{{if .SelectedOn}}<p class="note">Wait for running reviews to finish and resolve unknown outcomes before switching. Queued reviews on moved repositories will be cancelled.</p>{{end}}
+{{if .SelectedOn}}<p class="note">Wait for open checks to finish and resolve unknown outcomes before switching. Quince cancels queued reviews that haven’t opened a check on moved repositories.</p>{{end}}
 <label><input type="checkbox" name="billing" required>I agree to use {{.Account}} credits for future reviews on the default account.</label>
 <div class="ws-line"><a class="button" href="/connections">Cancel</a><button class="primary">Make default</button></div>
 {{end}}</form>{{end}}
@@ -105,7 +105,7 @@
 {{if not .Action}}
 <h1>{{if $one}}{{$first.Name}}{{else}}Edit {{len .Changes}} repositories{{end}}</h1>
 <p class="sub">{{.SelectedOn}} on · {{.SelectedOff}} off{{if $one}}{{with $first.Project}} · {{.}}{{end}}{{end}}</p>
-<label>Reviews<select name="action"><option value="assign">Keep current review status</option><option value="enable" {{if and $one (not $first.Project)}}selected{{end}}>Enable reviews</option><option value="disable">Disable reviews</option></select></label>
+<label>Reviews<select name="action"><option value="assign">Keep current review status</option><option value="enable">Enable reviews</option><option value="disable">Disable reviews</option></select></label>
 <label>Amp service account<select name="account"><option value="">{{if .Default}}Default · {{.Default}}{{else}}Choose an account{{end}}</option>{{range .Accounts}}<option value="{{.}}" {{if eq . $.Account}}selected{{end}}>Pin to {{.}}</option>{{end}}</select></label>
 <p class="help">Pinned repositories keep their account when the default changes. Disabling reviews keeps the current assignment. <a href="/setup/">Connect account</a></p>
 {{if $one}}<details><summary>Review rules</summary>{{template "rules" $first}}</details>{{end}}

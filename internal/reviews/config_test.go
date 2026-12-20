@@ -154,7 +154,8 @@ func TestRepositoryAccountSwitch(t *testing.T) {
 	r.ExecutionCredential = "family"
 	r.Project = "family/personal"
 	_, rev := s.Snapshot()
-	for _, status := range []string{store.ReviewRunning, store.ReviewUnknown} {
+	queued.CheckID = 77
+	for _, status := range []string{store.ReviewRunning, store.ReviewUnknown, store.ReviewQueued} {
 		queued.Status = status
 		if err := s.update(t.Context(), &queued); err != nil {
 			t.Fatal(err)
@@ -163,7 +164,7 @@ func TestRepositoryAccountSwitch(t *testing.T) {
 			t.Fatalf("switch during %s: %v", status, err)
 		}
 	}
-	queued.Status = store.ReviewQueued
+	queued.CheckID = 0
 	if err := s.update(t.Context(), &queued); err != nil {
 		t.Fatal(err)
 	}

@@ -218,6 +218,14 @@ func TestWorkspaceDefault(t *testing.T) {
 	pin.Set("project:lox/other", "lox/other")
 	post("/repositories", pin, 303)
 	c, rev = g.Reviews.Snapshot()
+	pin.Set("revision", rev)
+	pin.Set("step", "preview")
+	pin.Add("repository", "lox/repo")
+	post("/repositories", pin, 200)
+	edit := formRequest(h, cookie, "POST", "/repositories", url.Values{"revision": {rev}, "repository": {"lox/new"}})
+	if edit.Code != 200 || !strings.Contains(edit.Body.String(), `value="assign"`) || strings.Contains(edit.Body.String(), `value="enable" selected`) {
+		t.Fatal("editing a single new repository should preserve review status")
+	}
 	app := c.Integrations["shared"]
 	rows := app.Installations[0].Repositories
 	rows[0].Enabled = false

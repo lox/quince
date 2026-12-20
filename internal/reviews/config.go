@@ -520,14 +520,16 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 	// verification while admission and worker claims are fenced by s.mu.
 	if guard != nil && len(moving) > 0 {
 		if err := s.store.VisitOutstandingReviews(ctx, func(record store.ReviewRecord) error {
-			if record.Scope != in.ID || record.Status != store.ReviewRunning && record.Status != store.ReviewUnknown {
+			if record.Scope != in.ID {
 				return nil
 			}
 			j, err := s.decode(record)
 			if err != nil {
 				return err
 			}
-			if moving[j.RepositoryID] {
+			// A recovered job may already have an open GitHub check to close.
+			started := j.Status == store.ReviewRunning || j.Status == store.ReviewUnknown || j.Status == store.ReviewQueued && j.CheckID != 0
+			if moving[j.RepositoryID] && started {
 				return fmt.Errorf("wait for or resolve the %s review on %s#%d before switching accounts", j.Status, j.Repository, j.Number)
 			}
 			return nil

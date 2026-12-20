@@ -253,7 +253,7 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 			matches = map[string][]string{}
 			for _, name := range names {
 				row := v.Rows[name]
-				if v.Action == "assign" && row.ExecutionCredential == v.Payer() && row.Project != "" && row.UseDefault != (v.Account == "") {
+				if v.Action == "assign" && row.ExecutionCredential == v.Payer() && row.Project != "" {
 					// Changing inheritance alone keeps the saved binding, even if the project is archived.
 					matches[name] = []string{row.Project}
 				}
