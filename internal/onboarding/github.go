@@ -9,6 +9,8 @@ import (
 	"maps"
 	"net/http"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"ampcode.com/lox/quince/internal/reviews"
@@ -20,6 +22,35 @@ import (
 type claim struct {
 	App, Installation, Account, User int64
 	Login, Destination               string
+}
+
+// Only the local owner can attach confirmed installations to a provisioned App.
+// An empty installation grants no repository approval or spending authority.
+func (b Broker) connectOwners(ctx context.Context, service *reviews.Service, owners []claim) (string, error) {
+	c, revision := service.Snapshot()
+	for _, app := range c.Integrations {
+		if app.AppID != b.AppID {
+			continue
+		}
+		count := len(app.Installations)
+		for _, owner := range owners {
+			if n := slices.IndexFunc(app.Installations, func(i reviews.Installation) bool { return i.ID == owner.Installation }); n >= 0 {
+				if app.Installations[n].OwnerID != owner.Account || !strings.EqualFold(app.Installations[n].Owner, owner.Login) {
+					return "", errors.New("GitHub account changed")
+				}
+				continue
+			}
+			if slices.ContainsFunc(app.Installations, func(i reviews.Installation) bool { return strings.EqualFold(i.Owner, owner.Login) }) {
+				return "", errors.New("remove the old installation in GitHub App settings before reconnecting")
+			}
+			app.Installations = append(app.Installations, reviews.Installation{ID: owner.Installation, Owner: owner.Login, OwnerID: owner.Account})
+		}
+		if len(app.Installations) > count {
+			return app.ID, service.SaveWorkspace(ctx, app, nil, revision)
+		}
+		return app.ID, nil
+	}
+	return "", nil
 }
 
 func (c claim) key() string { return fmt.Sprintf("reserved/%d/%d", c.App, c.Installation) }
@@ -373,13 +404,21 @@ func (b Broker) handler(prefix string, service *reviews.Service, sessions *cache
 			}
 			return
 		}
+		var app string
+		if local {
+			app, err = b.connectOwners(r.Context(), service, owners)
+			if err != nil {
+				render(w, view{Step: "unavailable", Status: 502, Destination: b.Origin + prefix})
+				return
+			}
+		}
 		if local && step != "start" {
 			name := r.PostFormValue("name")
 			if err := service.AddServiceKey(r.Context(), name, r.PostFormValue("token")); err != nil {
 				render(w, view{Step: "connect", Local: true, Status: 400, Ticket: confirmations.put(t), Error: err.Error()})
 				return
 			}
-			render(w, view{Step: "saved", Credential: name})
+			render(w, view{Step: "saved", Credential: name, App: app})
 			return
 		}
 		var next string
@@ -391,7 +430,7 @@ func (b Broker) handler(prefix string, service *reviews.Service, sessions *cache
 			}
 		}
 		if local {
-			render(w, view{Step: "connect", Ticket: next, Local: true})
+			render(w, view{Step: "connect", Ticket: next, Local: true, App: app})
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

@@ -157,7 +157,7 @@ func (s *Service) ApprovePending(ctx context.Context, integration, repo, project
 	// value detaches it from the published configuration. The save is bound to
 	// this snapshot so a concurrent save is never overwritten.
 	raw, err := json.Marshal(s.config.Integrations[integration])
-	base := hash(s.config)
+	base := s.revision()
 	s.mu.Unlock()
 	if entry == nil {
 		return errors.New("repository is not awaiting approval")
@@ -182,7 +182,7 @@ func (s *Service) ApprovePending(ctx context.Context, integration, repo, project
 	}
 	// Verification must find the repository that sent the pull request, not
 	// a replacement created under the same name since.
-	if err := s.saveIntegration(ctx, in, nil, !draft, &saveGuard{base: base, repository: repo, repositoryID: entry.RepositoryID}); err != nil {
+	if err := s.saveIntegration(ctx, in, nil, !draft, &saveGuard{base: base, pending: map[string]int64{repo: entry.RepositoryID}}); err != nil {
 		return err
 	}
 	// The row is saved; Pending already hides configured repositories, so a

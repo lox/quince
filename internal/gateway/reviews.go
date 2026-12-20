@@ -24,6 +24,7 @@ import (
 var reviewsHTML string
 
 var reviewTemplateFuncs = template.FuncMap{
+	"repositoryRules":  func(v any) bool { _, ok := v.(reviews.Repository); return ok },
 	"severities":       func() []string { return []string{"critical", "high", "medium", "low"} },
 	"reviewTime":       func(nanos int64) string { return time.Unix(0, nanos).UTC().Format(time.RFC3339) },
 	"reviewDate":       func(nanos int64) string { return time.Unix(0, nanos).UTC().Format("02 Jan · 15:04 UTC") },
@@ -427,6 +428,10 @@ func (g *Gateway) reviewPending(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch r.PathValue("action") {
 	case "approve":
+		if !g.cfg.Demo {
+			http.Error(w, "Choose an account in Repositories before enabling reviews.", http.StatusConflict)
+			return
+		}
 		err = g.Reviews.ApprovePending(r.Context(), id, repo, r.PostForm.Get("project"), g.cfg.Demo)
 	case "ignore":
 		err = g.Reviews.IgnorePending(r.Context(), id, repo)
@@ -481,12 +486,18 @@ func (g *Gateway) renderReviews(w http.ResponseWriter, r *http.Request, message 
 		http.Error(w, "Reviews unavailable", 503)
 		return
 	}
-	config := g.Reviews.Configuration()
+	config, revision := g.Reviews.Snapshot()
 	selected := reviews.Integration{Settings: reviews.Settings{FailOn: "high", Visibility: "private", TimeoutMinutes: 30}}
 	if a, ok := config.Integrations[r.URL.Query().Get("app")]; ok {
 		selected = a
 	}
 	if values != nil {
+		// A concurrent save during GitHub verification invalidates the submitted
+		// rows. Never give those rows a fresh revision for a retry.
+		if !g.cfg.Demo && r.PostForm.Get("revision") != revision {
+			http.Error(w, "Configuration changed. Reload before editing.", http.StatusConflict)
+			return
+		}
 		selected = *values
 		selected.PrivateKey, selected.WebhookSecret = "", ""
 	}
@@ -496,7 +507,10 @@ func (g *Gateway) renderReviews(w http.ResponseWriter, r *http.Request, message 
 	for n, i := range selected.Installations {
 		installations = append(installations, reviewInstallationView{Index: strconv.Itoa(n), Installation: i})
 		if values == nil {
-			rows = append(rows, i.Repositories...)
+			for _, repo := range i.Repositories {
+				repo.ExecutionCredential = repo.Account(i)
+				rows = append(rows, repo)
+			}
 		}
 	}
 	if values == nil {
@@ -589,7 +603,7 @@ func (g *Gateway) renderReviews(w http.ResponseWriter, r *http.Request, message 
 		w.WriteHeader(http.StatusBadRequest)
 	}
 	g.render(w, r, map[string]any{"Section": "integrations", "ReviewsPage": true, "ReviewApps": config.Integrations, "ReviewApp": selected, "ReviewExisting": existing, "ReviewEditing": editing,
-		"ReviewInstallations": installations, "ReviewRepositories": repositories, "ReviewEnabledRepositories": enabled, "ReviewCredentials": credentials,
+		"Revision": revision, "ReviewInstallations": installations, "ReviewRepositories": repositories, "ReviewEnabledRepositories": enabled, "ReviewCredentials": credentials,
 		"ReviewInstallationTemplate": reviewInstallationView{Index: "__i__"}, "ReviewRepositoryTemplate": reviewRepositoryView{Index: "__r__", Repository: reviews.Repository{Name: "__name__"}},
 		"ReviewPending": g.Reviews.Pending(selected.ID), "ReviewUnsaved": values != nil, "ReviewPendingCounts": pendingCounts,
 		"ReviewJobs": jobs, "ReviewFilter": filter, "ReviewRefresh": template.URL(refreshURL), "ReviewFilterRepositories": filterRepositories, "ReviewStatuses": store.ReviewStatuses, "ReviewUsage": usage, "ReviewWebhook": strings.TrimRight(g.cfg.BaseURL, "/") + "/webhooks/reviews/" + g.Reviews.Route() + "/", "Error": message, "Saved": r.URL.Query().Get("saved") == "1", "ReviewDemo": g.cfg.Demo})
@@ -613,7 +627,12 @@ func (g *Gateway) saveReviews(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	credentials := map[string]string{}
-	saved := g.Reviews.Configuration().Credentials
+	config, revision := g.Reviews.Snapshot()
+	if f.Get("revision") != revision && !g.cfg.Demo {
+		http.Error(w, "Configuration changed. Reload before editing.", http.StatusConflict)
+		return
+	}
+	saved := config.Credentials
 	for n, id := range f["credential_name"] {
 		if _, exists := saved[id]; !exists && (strings.HasPrefix(id, "sgamp_") || strings.HasPrefix(id, "amp_pat_")) {
 			http.Error(w, "Use a credential name separate from your key", 400)
@@ -640,7 +659,7 @@ func (g *Gateway) saveReviews(w http.ResponseWriter, r *http.Request) {
 	var rows []reviews.Repository
 	for _, row := range f["repository"] {
 		p := "r." + row
-		repo := reviews.Repository{Name: f.Get(p + ".name"), Project: f.Get(p + ".project"), Enabled: f.Get(p+".enabled") == "on",
+		repo := reviews.Repository{Name: f.Get(p + ".name"), ExecutionCredential: f.Get(p + ".credential"), Project: f.Get(p + ".project"), Enabled: f.Get(p+".enabled") == "on",
 			Settings: reviews.Settings{FailOn: f.Get(p + ".fail_on"), Visibility: f.Get(p + ".visibility")}}
 		if raw := f.Get(p + ".timeout"); raw != "" {
 			var err error
@@ -677,7 +696,7 @@ func (g *Gateway) saveReviews(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		err = g.Reviews.SaveIntegration(r.Context(), a, credentials)
+		err = g.Reviews.SaveWorkspace(r.Context(), a, credentials, revision)
 	}
 	if err != nil {
 		g.renderReviews(w, r, err.Error(), &a, rows)

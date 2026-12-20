@@ -33,6 +33,7 @@ type Executor interface {
 	Answer(ctx context.Context, key, id string) (string, error)
 	// Project confirms the execution key can launch threads in the project.
 	Project(ctx context.Context, key, project string) error
+	Projects(ctx context.Context, key string) (map[string][]string, error)
 	// Launched lists threads with any of titles updated since. covered reports
 	// whether the listing reaches back to since, so no match proves none exists.
 	Launched(ctx context.Context, key string, titles []string, since time.Time) (threads []listedThread, covered bool, err error)
@@ -345,6 +346,37 @@ func (c CLI) Project(ctx context.Context, key, project string) error {
 	defer cleanup()
 	cmd.Stdout = io.Discard
 	return cmd.Run()
+}
+
+// Projects indexes only primary GitHub checkouts. Secondary remotes and
+// similarly named projects aren't evidence of a repository match.
+func (c CLI) Projects(ctx context.Context, key string) (map[string][]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd, cleanup, err := c.command(ctx, key, "projects", "list", "--json", "--log-file", "/dev/null")
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	output := &boundedBuffer{limit: 4 << 20}
+	cmd.Stdout = output
+	var projects []struct {
+		Namespace, Name, RepositoryURL string
+		Archived                       bool
+	}
+	if cmd.Run() != nil || json.Unmarshal(output.Bytes(), &projects) != nil {
+		return nil, errors.New("could not list Amp projects; check the service account key and project access")
+	}
+	matches := make(map[string][]string)
+	for _, p := range projects {
+		repo, ok := strings.CutPrefix(strings.ToLower(p.RepositoryURL), "https://github.com/")
+		repo = strings.TrimSuffix(strings.TrimSuffix(repo, "/"), ".git")
+		project := p.Namespace + "/" + p.Name
+		if ok && !p.Archived && validRepository(repo) && validRepository(project) {
+			matches[repo] = append(matches[repo], project)
+		}
+	}
+	return matches, nil
 }
 
 func (c CLI) Launched(ctx context.Context, key string, titles []string, since time.Time) ([]listedThread, bool, error) {

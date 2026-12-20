@@ -1,7 +1,11 @@
 package onboarding
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -30,6 +34,45 @@ func database(t *testing.T) *store.Store {
 	}
 	t.Cleanup(func() { s.Close() })
 	return s
+}
+
+func TestOwnerConnectsEmptyInstallation(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/app/installations/55" {
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"app_id":42,"id":55,"account":{"id":7,"login":"orchard"}}`)
+	}))
+	defer server.Close()
+	service, err := reviews.New(t.Context(), "owner", database(t), reviews.CLI{Binary: "/nonexistent"}, &reviews.GitHub{BaseURL: server.URL, Client: server.Client()}, semaphore.NewWeighted(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := reviews.Integration{ID: "shared", AppID: 42, Enabled: true, WebhookSecret: "fixture-webhook-secret",
+		PrivateKey: string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})),
+		Settings:   reviews.Settings{FailOn: "high", Visibility: "private", TimeoutMinutes: 30}}
+	if err := service.SaveIntegration(t.Context(), in, nil); err != nil {
+		t.Fatal(err)
+	}
+	b := Broker{AppID: 42}
+	owners := []claim{{App: 42, Installation: 55, Account: 8, Login: "orchard"}}
+	if _, err := b.connectOwners(t.Context(), service, owners); err == nil {
+		t.Fatal("accepted changed account ID")
+	}
+	owners[0].Account = 7
+	for range 2 {
+		if id, err := b.connectOwners(t.Context(), service, owners); err != nil || id != "shared" {
+			t.Fatalf("connect %q: %v", id, err)
+		}
+	}
+	installed := service.Configuration().Integrations["shared"].Installations
+	if len(installed) != 1 || installed[0].OwnerID != 7 || installed[0].ExecutionCredential != "" || len(installed[0].Repositories) != 0 {
+		t.Fatalf("unexpected grants: %+v", installed)
+	}
 }
 
 func TestExclusiveReservation(t *testing.T) {

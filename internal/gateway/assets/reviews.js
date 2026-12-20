@@ -14,7 +14,7 @@
     const names = [...new Set(Array.from(form.querySelectorAll('[name="credential_name"]'), input => input.value).filter(Boolean))];
     for (const select of form.querySelectorAll('[data-review-credential-select]')) {
       const selected = select.value;
-      const options = [new Option('Choose a credential', ''), ...names.map(name => new Option(name, name))];
+      const options = [new Option(select.name.startsWith('r.') ? 'Installation default' : 'None', ''), ...names.map(name => new Option(name, name))];
       if (selected && !names.includes(selected)) options.push(new Option(`Missing credential: ${selected}`, selected));
       select.replaceChildren(...options);
       select.value = selected;
@@ -103,6 +103,7 @@
     fragment.querySelector('input[type="checkbox"]').checked = enabled;
     const row = fragment.querySelector('[data-review-repository]');
     rows.append(fragment);
+    credentials();
     if (filter) filter.value = '';
     refresh();
     return row;

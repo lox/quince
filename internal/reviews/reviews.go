@@ -466,6 +466,11 @@ func (s *Service) previous(ctx context.Context, j Job) (*Previous, error) {
 	if old.Result == nil || old.HeadSHA == j.HeadSHA || !shaPattern.MatchString(old.HeadSHA) {
 		return nil, nil
 	}
+	// Legacy imports have only the published result. For recorded executions,
+	// don't carry context across account or project changes.
+	if old.ExecutionBinding != "" && old.ExecutionBinding != j.ExecutionBinding || old.Project != "" && old.Project != j.Project {
+		return nil, nil
+	}
 	return &Previous{HeadSHA: old.HeadSHA, Findings: old.Result.Findings}, nil
 }
 

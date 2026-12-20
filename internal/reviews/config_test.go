@@ -29,6 +29,65 @@ func sharedIntegration(t *testing.T) (Integration, App) {
 	return in, a
 }
 
+func TestRepositoryAccountSwitch(t *testing.T) {
+	f, gh := newGitHub(t)
+	f.sharedApp = true
+	amp := &fakeAmp{}
+	s, st, _, _ := fixtureService(t, "admin", amp, gh, semaphore.NewWeighted(2))
+	in, signer := sharedIntegration(t)
+	in.Installations = in.Installations[:1]
+	in.Installations[0].Repositories = append(in.Installations[0].Repositories, Repository{Name: "lox/other", Project: "work/other", ID: 88, Enabled: true})
+	in.Installations[0].OwnerID = 111
+	in.Installations[0].Repositories[0].ID = 44
+	c := emptyConfiguration()
+	c.Integrations[in.ID] = in
+	c.Credentials["bot"], c.Credentials["family"] = "sgamp_sa_original", "sgamp_sa_family"
+	raw, _ := json.Marshal(c)
+	if err := st.SaveToken(t.Context(), store.KeyReviewsConfig, raw); err != nil {
+		t.Fatal(err)
+	}
+	load := func() *Service {
+		s, err := New(t.Context(), "admin", st, amp, gh, semaphore.NewWeighted(2))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s = load()
+	first := fixturePull("lox/repo", 44)
+	first.Number = 8
+	if deliver(t, s, signer, first, "original", "pull_request", "opened", nil) != 202 {
+		t.Fatal("original webhook rejected")
+	}
+	queued := history(t, s)[0]
+	other, _ := s.config.resolve(in.ID, 11, "lox/other")
+	in = s.Configuration().Integrations[in.ID]
+	r := &in.Installations[0].Repositories[0]
+	r.ExecutionCredential = "absent"
+	if err := s.SaveIntegration(t.Context(), in, nil); err == nil {
+		t.Fatal("accepted missing account")
+	}
+	r.ExecutionCredential = "family"
+	r.Project = "family/personal"
+	if err := s.SaveIntegration(t.Context(), in, nil); err != nil {
+		t.Fatal(err)
+	}
+	s = load()
+	if _, ok := s.config.authorizes(queued); ok || history(t, s)[0].ExecutionBinding != hash("sgamp_sa_original") {
+		t.Fatal("pending job inherited replacement account")
+	}
+	if a, _ := s.config.resolve(in.ID, 11, "lox/other"); a.binding() != other.binding() {
+		t.Fatal("changed sibling binding")
+	}
+	if code := deliver(t, s, signer, fixturePull("lox/repo", 44), "switched", "pull_request", "opened", nil); code != 202 {
+		t.Fatalf("webhook: %d", code)
+	}
+	j := history(t, s)[0]
+	if j.ExecutionCredential != "family" || j.ExecutionBinding != hash("sgamp_sa_family") || j.Project != "family/personal" {
+		t.Fatal("queued with wrong identity or project")
+	}
+}
+
 func TestPilotCutover(t *testing.T) {
 	_, st, _, _ := fixtureService(t, "admin", &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
 	in, _ := sharedIntegration(t)
