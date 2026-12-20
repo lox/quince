@@ -10,7 +10,7 @@ Run `mise trust`, `mise install`, then `mise run check`. Build with `mise exec -
 
 Set `PUBLIC_URL` to the HTTPS origin and keep `AMP_OWNER_ID` set to the existing primary Amp user ID. Configure [GitHub sign-in](docs/onboarding.md) before starting. The pinned GitHub user administers that existing account. Amp workspace membership no longer grants dashboard access. Set independent `QUINCE_STORAGE_KEY` and `QUINCE_SESSION_KEY` secrets, each 32 random bytes encoded as standard base64. Do not reuse gateway keys.
 
-`bin/quince -database /data/reviews.db -listen :8080` starts **all** account workers, including reconciliation. Never start on a copy of live data for testing. Use the [cutover procedure](docs/cutover.md) before switching an existing App. `/healthz` checks liveness; `/health` checks worker progress and memory.
+`bin/quince -database /data/reviews.db -listen :8080` starts **all** account workers, including reconciliation. Never start on a copy of live data for testing. Use the [cutover procedure](docs/cutover.md) before switching an existing App. `/health` checks worker progress and memory. `/healthz` reports readiness and returns 503 on shutdown. Quince keeps serving requests for one second so the edge can withdraw it, then allows 30 seconds for active requests to finish.
 
 See [review settings and read-only MCP](docs/reviews.md) and [ReviewBench](docs/reviewbench.md).
 

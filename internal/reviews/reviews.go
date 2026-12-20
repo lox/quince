@@ -191,7 +191,10 @@ func (j Job) Cost() Cost {
 }
 
 // Pause spans Unix nanoseconds; End is 0 while the pause continues.
-type Pause struct{ Start, End int64 }
+type Pause struct {
+	Start, End int64
+	Resumed    bool `json:",omitempty"` // The same attempt kept running remotely.
+}
 
 // trackPause opens a pause when the review is unknown and closes it once
 // resolved. Completed is when the worker or recovery recorded the unknown
@@ -204,6 +207,7 @@ func (j *Job) trackPause(now time.Time, restarted int64) {
 		j.Pauses = append(j.Pauses, Pause{Start: cmp.Or(j.Completed*int64(time.Second), restarted, now.UnixNano())})
 	case j.Status != store.ReviewUnknown && open:
 		j.Pauses[len(j.Pauses)-1].End = now.UnixNano()
+		j.Pauses[len(j.Pauses)-1].Resumed = j.Status == store.ReviewRunning
 	}
 }
 
@@ -235,8 +239,11 @@ func (j Job) Timing(now time.Time) Timing {
 	// stopped when it became unknown. Earlier attempts' pauses closed before
 	// the claim; a current one may start up to a second before it, as
 	// Completed is in whole seconds.
-	if i := slices.IndexFunc(j.Pauses, func(p Pause) bool { return p.End == 0 || p.End > claimed.UnixNano() }); i >= 0 && j.Pauses[i].Start < end.UnixNano() {
-		end = time.Unix(0, j.Pauses[i].Start)
+	for _, p := range j.Pauses {
+		if !p.Resumed && (p.End == 0 || p.End > claimed.UnixNano()) && p.Start < end.UnixNano() {
+			end = time.Unix(0, p.Start)
+			break
+		}
 	}
 	return Timing{Queued: max(0, claimed.Sub(created)), Running: max(0, end.Sub(claimed)), Waited: true, Ran: true}
 }
@@ -316,6 +323,8 @@ type Service struct {
 type activeReview struct {
 	pull   string
 	cancel context.CancelFunc
+	// Remote reviewers still running after a restart, polled by Maintain.
+	remote int64
 }
 
 // New loads an account's configuration and fences interrupted workers. The
@@ -344,6 +353,9 @@ func New(ctx context.Context, owner string, st *store.Store, amp Executor, githu
 	}
 	s.restarted = time.Now().UnixNano()
 	if err := st.RecoverReviews(ctx); err != nil {
+		return nil, err
+	}
+	if err := s.resumeReviews(ctx); err != nil {
 		return nil, err
 	}
 	return s, nil

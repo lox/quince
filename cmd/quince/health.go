@@ -26,7 +26,7 @@ const healthCache = 30 * time.Second
 const healthTimeout = 10 * time.Second
 
 // health answers 503 while reviews stop moving or host memory runs short, so
-// an uptime monitor alerts. /healthz stays a liveness check: Fly routes on it.
+// an uptime monitor alerts. /healthz controls routing independently.
 // lifecycle ends a refresh at shutdown; a probe hanging up does not.
 func health(lifecycle context.Context, accounts func() []*accountRuntime, meminfo string) http.Handler {
 	var mu sync.Mutex

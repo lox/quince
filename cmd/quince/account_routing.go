@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -63,9 +64,13 @@ func accountHost(origin string) (string, error) {
 	return strings.TrimPrefix(canonical, "https://"), err
 }
 
-func accountRouter(expectedHost string, next http.Handler) http.Handler {
+func accountRouter(lifecycle context.Context, expectedHost string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
+			if lifecycle.Err() != nil {
+				http.Error(w, "draining", http.StatusServiceUnavailable)
+				return
+			}
 			fmt.Fprintln(w, "ok")
 			return
 		}

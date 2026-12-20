@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
@@ -17,6 +18,25 @@ import (
 type githubTransport func(*http.Request) (*http.Response, error)
 
 func (f githubTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestDrainWithdrawsReadinessBeforeClosingHTTP(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	h := accountRouter(ctx, "quince.sh", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	check := func(method, path string, want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, "https://quince.sh"+path, nil))
+		if w.Code != want {
+			t.Fatalf("%s %s: got %d, want %d", method, path, w.Code, want)
+		}
+	}
+	check("GET", "/healthz", 200)
+	stop()
+	check("GET", "/healthz", 503)
+	check("POST", "/webhooks/reviews/owner/app", 202)
+}
 
 func TestGitHubOwnerLogin(t *testing.T) {
 	const origin = "https://quince.sh"
@@ -66,7 +86,7 @@ func TestGitHubOwnerLogin(t *testing.T) {
 		auth.RegisterSite(mux, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, browserauth.Subject(r.Context()), "/", browserauth.User(r.Context()).Name)
 		}))
-		return securityHeaders(accountRouter("quince.sh", mux))
+		return securityHeaders(accountRouter(t.Context(), "quince.sh", mux))
 	}
 	h := app()
 	do := func(method, path string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
