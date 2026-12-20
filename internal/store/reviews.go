@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 )
 
@@ -171,6 +172,11 @@ func (s *Store) VisitOutstandingReviews(ctx context.Context, visit func(ReviewRe
 	return s.visitReviews(ctx, visit, `cleanup=1 OR status IN ('queued','running','unknown')`)
 }
 
+// VisitUnapprovedReviews reads all waiting requests, including older history pages.
+func (s *Store) VisitUnapprovedReviews(ctx context.Context, visit func(ReviewRecord) error) error {
+	return s.visitReviews(ctx, visit, `status='unapproved'`)
+}
+
 func (s *Store) visitReviews(ctx context.Context, visit func(ReviewRecord) error, where string, args ...any) error {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+reviewColumns+` FROM reviews WHERE `+where, args...)
 	if err != nil {
@@ -200,7 +206,11 @@ func (s *Store) scanReview(row interface{ Scan(...any) error }) (ReviewRecord, e
 
 // UpdateReview claims or transitions a snapshot only if its revision still owns it.
 func (s *Store) UpdateReview(ctx context.Context, r ReviewRecord) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE reviews SET status=?,revision=revision+1,payload=?,cleanup=?,maintenance_at=? WHERE id=? AND scope=? AND revision=?`, r.Status, s.seal("review:"+r.ID, r.Payload), r.Cleanup, r.MaintenanceAt, r.ID, r.Scope, r.Revision)
+	return s.updateReview(ctx, s.db.ExecContext, r)
+}
+
+func (s *Store) updateReview(ctx context.Context, exec func(context.Context, string, ...any) (sql.Result, error), r ReviewRecord) error {
+	result, err := exec(ctx, `UPDATE reviews SET status=?,revision=revision+1,payload=?,cleanup=?,maintenance_at=? WHERE id=? AND scope=? AND revision=?`, r.Status, s.seal("review:"+r.ID, r.Payload), r.Cleanup, r.MaintenanceAt, r.ID, r.Scope, r.Revision)
 	if err != nil {
 		return err
 	}

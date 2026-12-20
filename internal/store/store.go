@@ -142,6 +142,16 @@ func (s *Store) ReserveAll(ctx context.Context, records map[string][]byte) (bool
 // An explicit transaction ensures cancellation either rolls back before commit
 // or lets Commit finish without reporting a committed write as cancelled.
 func (s *Store) SaveToken(ctx context.Context, id string, b []byte) error {
+	return s.saveToken(ctx, id, b, nil)
+}
+
+// SaveReviewConfiguration commits the policy and retires obsolete approval
+// requests together, so a failed save leaves the original requests usable.
+func (s *Store) SaveReviewConfiguration(ctx context.Context, b []byte, cancelled []ReviewRecord) error {
+	return s.saveToken(ctx, KeyReviewsConfig, b, cancelled)
+}
+
+func (s *Store) saveToken(ctx context.Context, id string, b []byte, cancelled []ReviewRecord) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -149,6 +159,11 @@ func (s *Store) SaveToken(ctx context.Context, id string, b []byte) error {
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, "INSERT INTO tokens VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload", id, s.seal("token:"+id, b)); err != nil {
 		return err
+	}
+	for _, r := range cancelled {
+		if err := s.updateReview(ctx, tx.ExecContext, r); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

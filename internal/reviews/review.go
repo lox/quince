@@ -459,6 +459,13 @@ func (s *Service) finish(ctx context.Context, a App, j *Job, stop *atomic.Bool, 
 	// write gets its own budget: closing the check may have used finishCtx's.
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// A configuration save may have finished after preflight but before
+	// this request appeared in the ledger as waiting for approval.
+	if j.Status == store.ReviewUnapproved {
+		if _, ok := s.authorized(*j); !ok {
+			j.Status, j.Completed, j.Error = store.ReviewCancelled, time.Now().Unix(), "Review configuration changed or authorization revoked"
+		}
+	}
 	saveCtx, cancelSave := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancelSave()
 	return s.update(saveCtx, j)

@@ -707,6 +707,22 @@ func TestExternalApproval(t *testing.T) {
 	if j.HeadSHA != p.Head.SHA || s.Cancel(ctx, j.ID, false) != nil || s.Approve(ctx, j.ID, j.HeadSHA) == nil {
 		t.Fatal("dismissal failed")
 	}
+	deliver(t, s, a, p, "reopen", "pull_request", "reopened", nil)
+	j = step("unapproved", 1)
+	if err := s.Save(ctx, a); err != nil || history(t, s)[0].Status != "unapproved" {
+		t.Fatalf("unchanged policy lost waiting request: %v", err)
+	}
+	a.TimeoutMinutes++
+	if err := s.Save(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if history(t, s)[0].Status != "cancelled" {
+		t.Fatal("stale approval survived a policy change")
+	}
+	deliver(t, s, a, p, "after-change", "pull_request", "reopened", nil)
+	if fresh := step("unapproved", 1); fresh.ID == j.ID || fresh.TimeoutMinutes != a.TimeoutMinutes {
+		t.Fatal("same head did not get a fresh request under the new policy")
+	}
 }
 
 func TestContributorTrust(t *testing.T) {

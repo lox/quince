@@ -29,6 +29,8 @@ Before creating a check or starting either kind of reviewer, Quince reads the li
 
 In **Reviews**, open **reviews awaiting approval**. Inspect the linked comparison and the billing account, then choose **Approve review** or **Dismiss**. Approval covers one frozen review, including any escalation. It grants no future trust. A new head or rerun needs its own approval. Quince checks the assignment and live head again before launch. Waiting reviews do not pause the queue. Approval does not isolate the orb.
 
+Changing the review settings or account cancels requests waiting under the old policy. Use **Re-run frozen review** to request approval under the new settings.
+
 ## Ownership and execution authority
 
 Only the [configured GitHub user](onboarding.md) can access the dashboard,

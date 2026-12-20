@@ -601,7 +601,23 @@ func (s *Service) saveConfiguration(ctx context.Context, next Configuration) err
 	if err != nil {
 		return err
 	}
-	if err := s.store.SaveToken(ctx, store.KeyReviewsConfig, b); err != nil {
+	// Unlike queued jobs, waiting requests won't be claimed again to notice
+	// a revoked binding. Retire them so a new request can use the same head.
+	var cancelled []store.ReviewRecord
+	if err := s.store.VisitUnapprovedReviews(ctx, func(r store.ReviewRecord) error {
+		j, err := s.decode(r)
+		if err != nil {
+			return err
+		}
+		if _, ok := next.authorizes(j); !ok {
+			j.Status, j.Completed, j.Error = store.ReviewCancelled, time.Now().Unix(), "Review configuration changed. Re-run to request approval under the current assignment."
+			cancelled = append(cancelled, j.record())
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := s.store.SaveReviewConfiguration(ctx, b, cancelled); err != nil {
 		return err
 	}
 	s.config = next
