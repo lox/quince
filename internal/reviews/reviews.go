@@ -295,6 +295,7 @@ type Service struct {
 	config  Configuration
 	pending pendingState
 	amp     Executor
+	scoped  httpAmp
 	github  *GitHub
 	slots   *semaphore.Weighted
 	// active holds running reviews by job ID; at most one per pull request.
