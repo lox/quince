@@ -64,6 +64,28 @@ func TestExpiredPublicationIsDefinitelyUnsent(t *testing.T) {
 	}
 }
 
+func TestPublicationAvoidsHTTP2Replay(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "PATCH" && r.ProtoMajor != 1 {
+			t.Errorf("PATCH used %s, which can replay after a stream reset", r.Proto)
+		}
+		if r.Method == "GET" && r.ProtoMajor != 2 {
+			t.Errorf("GET lost HTTP/2: %s", r.Proto)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	defer server.Close()
+	gh := GitHub{Client: server.Client(), BaseURL: server.URL}
+	for _, method := range []string{"GET", "PATCH", "GET"} {
+		if err := gh.request(t.Context(), "token", method, "/", struct{}{}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 type staleConn struct{ net.Conn }
 
 func (c staleConn) Write(p []byte) (int, error) {

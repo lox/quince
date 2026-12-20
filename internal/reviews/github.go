@@ -110,15 +110,21 @@ func (g *GitHub) request(ctx context.Context, token, method, path string, input,
 		if transport == nil {
 			transport = http.DefaultTransport
 		}
-		_, standard := transport.(*http.Transport)
+		baseTransport, standard := transport.(*http.Transport)
 		tracePatch := method == "PATCH" && standard
 		if tracePatch {
-			// With redirects disabled, another GetConn means the transport
-			// knows the PATCH was safe to retry (e.g. a stale idle socket).
-			trace := &httptrace.ClientTrace{
-				GetConn: func(string) { connected.Store(false) },
-				GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
+			// Give each check update one fresh connection. A stale socket or
+			// HTTP/2 stream reset can otherwise trigger a hidden second attempt.
+			patch := baseTransport.Clone()
+			patch.Protocols = new(http.Protocols)
+			patch.Protocols.SetHTTP1(true)
+			if patch.TLSClientConfig != nil {
+				// Clone can inherit h2 negotiation from an earlier GET.
+				patch.TLSClientConfig.NextProtos = []string{"http/1.1"}
 			}
+			patch.DisableKeepAlives = true
+			client.Transport = patch
+			trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
 			req = req.WithContext(httptrace.WithClientTrace(ctx, trace))
 		}
 		res, err := client.Do(req)
