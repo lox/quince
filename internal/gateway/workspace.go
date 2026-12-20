@@ -27,6 +27,8 @@ type workspace struct {
 	Tab, Revision, Error, Account, Action, Owner string
 	App                                          reviews.Integration
 	Accounts                                     []string
+	Projectless                                  map[string]bool
+	NeedsPrivate                                 []string
 	Pending                                      []reviews.Pending
 	Rows                                         map[string]reviews.Repository
 	Usage                                        map[string]int
@@ -55,6 +57,10 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 		Accounts: slices.Sorted(maps.Keys(c.Credentials)),
 		Rows:     map[string]reviews.Repository{}, Usage: map[string]int{},
 		Saved: q.Get("saved") == "1" && r.Method == http.MethodGet,
+	}
+	v.Projectless = map[string]bool{}
+	for _, name := range v.Accounts {
+		v.Projectless[name] = g.Reviews.ProjectlessAccount(name)
 	}
 	for _, app := range c.Integrations {
 		v.App = app
@@ -85,7 +91,7 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if v.Action == "default" && r.Method == http.MethodGet {
-			matches, err := g.Reviews.ProjectMatches(r.Context(), v.Account)
+			matches, err := g.Reviews.ProjectMatches(r.Context(), v.Account, slices.Collect(maps.Keys(v.Rows)))
 			if err != nil {
 				v.Error = err.Error()
 			} else {
@@ -253,13 +259,13 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 			matches = map[string][]string{}
 			for _, name := range names {
 				row := v.Rows[name]
-				if v.Action == "assign" && row.ExecutionCredential == v.Payer() && row.Project != "" {
+				if v.Action == "assign" && row.ExecutionCredential == v.Payer() && row.Project != "" && !v.Projectless[v.Payer()] {
 					// Changing inheritance alone keeps the saved binding, even if the project is archived.
 					matches[name] = []string{row.Project}
 				}
 			}
 			if len(matches) != len(names) {
-				listed, err := g.Reviews.ProjectMatches(r.Context(), v.Payer())
+				listed, err := g.Reviews.ProjectMatches(r.Context(), v.Payer(), names)
 				if err != nil {
 					return err
 				}
@@ -336,6 +342,9 @@ func (v *workspace) addChange(before, after reviews.Repository, matches []string
 		v.SelectedOff++
 	}
 	if v.Action != "" && v.Action != "disable" {
+		if v.Projectless[v.Payer()] && cmp.Or(after.Visibility, v.App.Visibility) != "private" {
+			v.NeedsPrivate = append(v.NeedsPrivate, after.Name)
+		}
 		switch len(matches) {
 		case 0:
 			v.Missing++

@@ -21,6 +21,13 @@ import (
 
 // Executor is the consumed Amp boundary. No GitHub credential enters it.
 type Executor interface {
+	runner
+	// Project confirms the execution key can launch threads in the project.
+	Project(ctx context.Context, key, project string) error
+	Projects(ctx context.Context, key string) (map[string][]string, error)
+}
+
+type runner interface {
 	// Execute reports each thread when the stream names it, and the stream's
 	// own usage for that thread when each CLI call ends.
 	Execute(ctx context.Context, key, mode string, j Job, onThread func(string) error, onUsage func(string, StreamUsage)) (string, error)
@@ -31,9 +38,6 @@ type Executor interface {
 	Stopped(context.Context, string, string) (bool, error)
 	// Answer returns a stopped thread's final answer, or "" if it has none.
 	Answer(ctx context.Context, key, id string) (string, error)
-	// Project confirms the execution key can launch threads in the project.
-	Project(ctx context.Context, key, project string) error
-	Projects(ctx context.Context, key string) (map[string][]string, error)
 	// Launched lists threads with any of titles updated since. covered reports
 	// whether the listing reaches back to since, so no match proves none exists.
 	Launched(ctx context.Context, key string, titles []string, since time.Time) (threads []listedThread, covered bool, err error)

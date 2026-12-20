@@ -154,7 +154,7 @@ func (s *Service) recoverLaunch(ctx context.Context, gh *githubSession, key stri
 		return nil
 	}
 	first, second := launchTitle(*j, ReviewMode), launchTitle(*j, EscalationMode)
-	found, covered, err := s.amp.Launched(ctx, key, []string{first, second}, time.Unix(0, j.Started))
+	found, covered, err := s.executor(key).Launched(ctx, key, []string{first, second}, time.Unix(0, j.Started))
 	if err != nil {
 		return nil
 	}
@@ -215,7 +215,7 @@ func (s *Service) recoverAnswer(ctx context.Context, gh *githubSession, key stri
 	if first < 0 {
 		return true, nil
 	}
-	text, err := s.amp.Answer(ctx, key, j.Threads[first].ID)
+	text, err := s.executor(key).Answer(ctx, key, j.Threads[first].ID)
 	if err != nil {
 		return true, nil
 	}
@@ -223,7 +223,7 @@ func (s *Service) recoverAnswer(ctx context.Context, gh *githubSession, key stri
 	if err != nil {
 		return true, s.recoverClose(ctx, gh, j, store.ReviewFailed, "The review was interrupted, and its thread ended without a valid review. Rerun it.")
 	}
-	changed, err := gh.changed(ctx, *j)
+	changed, err := gh.changed(ctx, j)
 	if err != nil {
 		return true, nil
 	}
@@ -334,8 +334,8 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 		running, archived, confirmed := false, false, true
 		for i := range j.Threads {
 			t := &j.Threads[i]
-			stopped, err := s.amp.Stopped(ctx, key, t.ID)
-			if err == nil && !stopped && !t.Archived && (!answer || expired) && s.amp.Archive(ctx, key, t.ID) == nil {
+			stopped, err := s.executor(key).Stopped(ctx, key, t.ID)
+			if err == nil && !stopped && !t.Archived && (!answer || expired) && s.executor(key).Archive(ctx, key, t.ID) == nil {
 				t.Archived, archived = true, true
 			}
 			running = running || err != nil || !stopped

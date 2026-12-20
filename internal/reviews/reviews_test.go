@@ -1150,6 +1150,56 @@ func TestPullClosedAsReviewEndsPublishesNothing(t *testing.T) {
 	}
 }
 
+func TestSecondReviewerRegistersDuringCheckLink(t *testing.T) {
+	f, gh := newGitHub(t)
+	f.bigFile = earlyEscalationLines
+	linking, registered := make(chan struct{}), make(chan struct{})
+	gh.Client = &http.Client{Transport: reviewTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method == "PATCH" && strings.Contains(r.URL.Path, "/check-runs/") && r.Body != nil {
+			select {
+			case <-linking:
+			default:
+				close(linking)
+				select {
+				case <-registered:
+				case <-time.After(3 * time.Second):
+					t.Error("GitHub link blocked the second reviewer's source grant")
+				}
+			}
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	amp := &fakeAmp{byMode: func(ctx context.Context, mode string, onThread func(string) error) (string, error) {
+		const result = `{"summary":"Reviewed","findings":[]}`
+		if mode == ReviewMode {
+			return result, onThread(testThread)
+		}
+		select {
+		case <-linking:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+		if err := onThread("T-00000000-0000-0000-0000-000000000456"); err != nil {
+			return "", err
+		}
+		close(registered)
+		return result, nil
+	}}
+	s, _, _, _ := fixtureService(t, "user", amp, gh, semaphore.NewWeighted(3))
+	a := fixtureApp(t, "lox")
+	a.TimeoutMinutes = 30
+	if err := s.Save(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	deliver(t, s, a, fixturePull("lox/repo", 44), "first", "pull_request", "opened", nil)
+	if err := s.Step(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if j := history(t, s)[0]; len(j.Threads) != 2 || j.Status != "succeeded" {
+		t.Fatal(j.Status, len(j.Threads))
+	}
+}
+
 // A first reviewer that fails while an early second reviewer still runs
 // stops and waits for it, so the saved outcome includes the second's thread.
 func TestFailedFirstReviewerWaitsForSecond(t *testing.T) {

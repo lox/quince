@@ -91,6 +91,7 @@ type Job struct {
 	Repository                            string
 	Number                                int
 	BaseSHA, HeadSHA, Project             string
+	MergeBase                             string `json:",omitempty"`
 	Context                               Context
 	Event, Delivery, Status, Phase, Error string
 	CheckID                               int64
@@ -306,6 +307,7 @@ type Service struct {
 	config  Configuration
 	pending pendingState
 	amp     Executor
+	scoped  httpAmp
 	github  *GitHub
 	slots   *semaphore.Weighted
 	// active holds running reviews by job ID; at most one per pull request.

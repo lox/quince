@@ -235,6 +235,10 @@ func (g *GitHub) installationRepositories(ctx context.Context, a App) ([]string,
 }
 
 func (g *GitHub) session(ctx context.Context, a App, repo string) (*githubSession, error) {
+	return g.repositorySession(ctx, a, repo, map[string]string{"checks": "write", "contents": "read", "pull_requests": "read"})
+}
+
+func (g *GitHub) repositorySession(ctx context.Context, a App, repo string, permissions map[string]string) (*githubSession, error) {
 	if !a.allows(repo) {
 		return nil, errors.New("repository not approved")
 	}
@@ -249,7 +253,7 @@ func (g *GitHub) session(ctx context.Context, a App, repo string) (*githubSessio
 	_, name, _ := strings.Cut(repo, "/")
 	var token struct{ Token string }
 	// Restrict the installation token to this one approved repository.
-	err = g.request(ctx, jwt, "POST", installationPath+"/access_tokens", map[string]any{"repositories": []string{name}, "permissions": map[string]string{"checks": "write", "contents": "read", "pull_requests": "read"}}, &token)
+	err = g.request(ctx, jwt, "POST", installationPath+"/access_tokens", map[string]any{"repositories": []string{name}, "permissions": permissions}, &token)
 	if err != nil {
 		return nil, err
 	}
@@ -291,9 +295,10 @@ func (g *githubSession) createCheck(ctx context.Context, j Job) (int64, error) {
 	return check.ID, err
 }
 
-func (g *githubSession) changed(ctx context.Context, j Job) (map[string]map[int]bool, error) {
+func (g *githubSession) changed(ctx context.Context, j *Job) (map[string]map[int]bool, error) {
 	var comparison struct {
-		Files []struct{ Filename, Patch string }
+		MergeBase struct{ SHA string } `json:"merge_base_commit"`
+		Files     []struct{ Filename, Patch string }
 	}
 	// Unlike pulls/files this is frozen to the stored base/head pair, even if
 	// the PR base moves between the state check and annotation publication.
@@ -303,6 +308,12 @@ func (g *githubSession) changed(ctx context.Context, j Job) (map[string]map[int]
 	}
 	if len(comparison.Files) >= 300 {
 		return nil, errors.New("comparison reaches GitHub's 300-file limit; review cannot safely annotate it")
+	}
+	if j.Project == Projectless {
+		if !shaPattern.MatchString(comparison.MergeBase.SHA) || j.MergeBase != "" && j.MergeBase != comparison.MergeBase.SHA {
+			return nil, errors.New("GitHub did not confirm the review merge base")
+		}
+		j.MergeBase = comparison.MergeBase.SHA
 	}
 	lines := map[string]map[int]bool{}
 	for _, file := range comparison.Files {
@@ -371,8 +382,8 @@ func (g *githubSession) check(ctx context.Context, a App, j Job) (checkRun, erro
 	return check, nil
 }
 
-func (g *githubSession) link(ctx context.Context, j Job, id string) error {
-	return g.request(ctx, "PATCH", fmt.Sprintf("/check-runs/%d", j.CheckID), map[string]any{"details_url": "https://ampcode.com/threads/" + id}, nil)
+func (g *githubSession) link(ctx context.Context, checkID int64, id string) error {
+	return g.request(ctx, "PATCH", fmt.Sprintf("/check-runs/%d", checkID), map[string]any{"details_url": "https://ampcode.com/threads/" + id}, nil)
 }
 
 func (g *githubSession) openPulls(ctx context.Context) ([]pull, error) {

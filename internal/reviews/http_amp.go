@@ -1,0 +1,263 @@
+package reviews
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Select again for recovery and cleanup using the job's bound credential.
+// Never retry a scoped operation with the host CLI or another credential.
+func (s *Service) executor(key string) runner {
+	if scopedToken(key) {
+		return s.scoped
+	}
+	return s.amp
+}
+
+type httpAmp struct {
+	transport http.RoundTripper
+	sourceURL string
+}
+
+func scopedToken(key string) bool { return strings.HasPrefix(key, "amp_pat_") }
+
+// Projectless cannot collide with a namespace/project or a retired pilot UUID.
+const Projectless = "Projectless"
+
+var errScopedUsage = errors.New("Usage unavailable with a scoped Amp token")
+
+func (a httpAmp) request(ctx context.Context, key, method, path string, body any, want int, out any) error {
+	var data []byte
+	if body != nil {
+		var err error
+		data, err = json.Marshal(body)
+		if err != nil {
+			return err
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "https://ampcode.com/api/v2/"+path, bytes.NewReader(data))
+	if err != nil {
+		return errors.New("invalid Amp request")
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	client := http.Client{Transport: a.transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		return errAmbiguous
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != want {
+		switch resp.StatusCode {
+		case 400, 401, 402, 403, 404, 429:
+			return fmt.Errorf("Amp rejected the request (HTTP %d)", resp.StatusCode)
+		}
+		return errAmbiguous
+	}
+	if out == nil {
+		return nil
+	}
+	const limit = 32 << 20
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || len(b) > limit || json.Unmarshal(b, out) != nil {
+		return errAmbiguous
+	}
+	return nil
+}
+
+func (a httpAmp) actor(ctx context.Context, key string) (string, error) {
+	if a.sourceURL == "" {
+		return "", errors.New("projectless reviews require a source endpoint")
+	}
+	var result struct {
+		Actor struct {
+			ID, Type string
+			Scopes   []string
+		}
+	}
+	if err := a.request(ctx, key, "GET", "actor", nil, 200, &result); err != nil {
+		return "", errors.New("could not verify the scoped Amp token")
+	}
+	actor := result.Actor
+	slices.Sort(actor.Scopes)
+	if actor.Type != "user" || !strings.HasPrefix(actor.ID, "user_sa_") || !slices.Equal(actor.Scopes, []string{"amp.api:threads.contents:read", "amp.api:threads.meta:read", "amp.api:threads.meta:write", "amp.api:threads:write"}) {
+		return "", errors.New("use a service account token with only thread creation, metadata read and write, and contents read")
+	}
+	return actor.ID, nil
+}
+
+func (a httpAmp) Execute(ctx context.Context, key, mode string, j Job, onThread func(string) error, _ func(string, StreamUsage)) (string, error) {
+	if j.Visibility != "private" || j.Project != Projectless || !shaPattern.MatchString(j.MergeBase) {
+		return "", errors.New("projectless reviews require private visibility and a verified merge base")
+	}
+	body := map[string]any{
+		"message": sourcePrompt(j, a.sourceURL), "title": launchTitle(j, mode),
+		"visibility": "private", "orbProvider": "builtin",
+	}
+	var result struct{ Thread struct{ ID string } }
+	// Once dispatched, collect the ID even on cancellation so we can stop
+	// the remote run. The client timeout still bounds the request.
+	if ctx.Err() != nil {
+		return "", errCancelled
+	}
+	if err := a.request(context.WithoutCancel(ctx), key, "POST", "threads", body, 201, &result); err != nil {
+		return "", err
+	}
+	id := result.Thread.ID
+	if !ValidThreadID(id) {
+		return "", errAmbiguous
+	}
+	defer func() {
+		// A credential rotation can leave maintenance without this key.
+		// Shutdown alone must leave the review running for recovery.
+		if errors.Is(context.Cause(ctx), errStopped) || errors.Is(context.Cause(ctx), errTimedOut) {
+			_ = a.Archive(context.WithoutCancel(ctx), key, id)
+		}
+	}()
+	if err := onThread(id); err != nil {
+		if ctx.Err() == nil {
+			_ = a.Archive(context.WithoutCancel(ctx), key, id)
+		}
+		return "", errAmbiguous
+	}
+	for {
+		m, err := a.metadata(ctx, key, id)
+		// Keep the grant active through transient read failures. Never retry creation.
+		if err == nil && m.stopped() {
+			if m.AgentState.State == "error" {
+				return "", errors.New("Amp stopped on an error without completing the review")
+			}
+			return a.answer(ctx, key, m)
+		}
+		if sleep(ctx, 10*time.Second) != nil {
+			return "", errAmbiguous
+		}
+	}
+}
+
+type threadMetadata struct {
+	ID, ProjectID, CreatorUserID string
+	Archived                     bool
+	AgentState                   struct {
+		State     string
+		UpdatedAt time.Time
+	}
+	Stats        *struct{ UserMessageCount int }
+	Repositories []struct{ URL string }
+}
+
+// Amp can retry a failed turn. Allow one minute from the reported error,
+// including across restarts. Cleanup archives the thread after failure.
+func (m threadMetadata) stopped() bool {
+	return m.AgentState.State == "idle" || m.AgentState.State == "error" && (m.Archived || time.Since(m.AgentState.UpdatedAt) >= time.Minute)
+}
+
+func (a httpAmp) metadata(ctx context.Context, key, id string) (threadMetadata, error) {
+	var m threadMetadata
+	if !ValidThreadID(id) {
+		return m, errors.New("invalid Amp thread ID")
+	}
+	if err := a.request(ctx, key, "GET", "threads/"+id+"/metadata", nil, 200, &m); err != nil {
+		return m, err
+	}
+	if m.ID != id {
+		return m, errAmbiguous
+	}
+	return m, nil
+}
+
+func (a httpAmp) Stopped(ctx context.Context, key, id string) (bool, error) {
+	m, err := a.metadata(ctx, key, id)
+	return err == nil && m.stopped(), err
+}
+
+func (a httpAmp) Answer(ctx context.Context, key, id string) (string, error) {
+	m, err := a.metadata(ctx, key, id)
+	if err != nil || !m.stopped() {
+		return "", errAmbiguous
+	}
+	if m.AgentState.State == "error" {
+		return "", nil
+	}
+	return a.answer(ctx, key, m)
+}
+
+func (a httpAmp) answer(ctx context.Context, key string, m threadMetadata) (string, error) {
+	actor, err := a.actor(ctx, key)
+	if err != nil {
+		return "", errAmbiguous
+	}
+	if m.CreatorUserID != actor || m.ProjectID != "" || len(m.Repositories) != 0 || m.Stats != nil && m.Stats.UserMessageCount != 1 {
+		return "", nil
+	}
+	// Messages are oldest first. Only the final page can end the review.
+	path := "threads/" + m.ID + "/messages?limit=100"
+	query := path
+	users := 0
+	for range 20 {
+		var page struct {
+			NextCursor string
+			Messages   []struct {
+				Role    string
+				Content []struct{ Type, Text string }
+				State   *struct{ Type, StopReason string }
+			}
+		}
+		if err := a.request(ctx, key, "GET", query, nil, 200, &page); err != nil {
+			return "", errAmbiguous
+		}
+		for _, msg := range page.Messages {
+			if msg.Role == "user" && slices.ContainsFunc(msg.Content, func(b struct{ Type, Text string }) bool { return b.Type == "text" || b.Type == "image" }) {
+				users++
+			}
+		}
+		if page.NextCursor == "" {
+			if users != 1 || len(page.Messages) == 0 {
+				return "", nil
+			}
+			msg := page.Messages[len(page.Messages)-1]
+			if msg.Role != "assistant" || msg.State != nil && (msg.State.Type != "complete" || msg.State.StopReason != "end_turn") {
+				return "", nil
+			}
+			var text strings.Builder
+			for _, block := range msg.Content {
+				if block.Type == "text" {
+					text.WriteString(block.Text)
+				}
+			}
+			if !validReceipt(text.String(), key, m.ID) {
+				return "", nil
+			}
+			return text.String(), nil
+		}
+		query = path + "&cursor=" + url.QueryEscape(page.NextCursor)
+	}
+	return "", errors.New("Amp review exceeded the message limit")
+}
+
+func (a httpAmp) Archive(ctx context.Context, key, id string) error {
+	if !ValidThreadID(id) {
+		return errors.New("invalid Amp thread ID")
+	}
+	return a.request(ctx, key, "PATCH", "experimental/threads/"+id, map[string]bool{"archived": true}, 204, nil)
+}
+
+func (httpAmp) Usage(context.Context, string, string) (*Usage, error) { return nil, errScopedUsage }
+
+// The PAT listing excludes empty and archived threads. A missing create
+// response therefore requires owner reconciliation, never a replay or a
+// title-only match that could grant another thread source access.
+func (httpAmp) Launched(context.Context, string, []string, time.Time) ([]listedThread, bool, error) {
+	return nil, false, nil
+}

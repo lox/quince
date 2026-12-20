@@ -75,7 +75,7 @@ func (s *Service) prepare(ctx context.Context, a App, j *Job) (outcome, map[stri
 	}
 	// The frozen comparison bounds annotations and sizes the diff. Fetch it
 	// before the launch checkpoint, so a crash here still requeues the job.
-	changed, err := gh.changed(ctx, *j)
+	changed, err := gh.changed(ctx, j)
 	if err != nil {
 		return failed(gh, err.Error()), nil
 	}
@@ -83,7 +83,11 @@ func (s *Service) prepare(ctx context.Context, a App, j *Job) (outcome, map[stri
 	// indistinguishable from a lost one and would pause the account. Nothing
 	// is dispatched yet, so fail definitely instead.
 	// The lookup is a read, so retry it once in case Amp was briefly unreachable.
-	if s.amp.Project(ctx, a.AmpKey, j.Project) != nil && s.amp.Project(ctx, a.AmpKey, j.Project) != nil {
+	if scopedToken(a.AmpKey) {
+		if _, err := s.scoped.actor(ctx, a.AmpKey); err != nil {
+			return failed(gh, "Could not verify the scoped Amp service account. Check its token and four thread permissions."), nil
+		}
+	} else if s.amp.Project(ctx, a.AmpKey, j.Project) != nil && s.amp.Project(ctx, a.AmpKey, j.Project) != nil {
 		return failed(gh, "Could not confirm Amp project "+j.Project+" for the review execution key: it may not exist, or Amp was unreachable. Check the repository's project mapping, then rerun."), nil
 	}
 	if err := s.checkpoint(ctx, j, "starting_thread"); err != nil {
@@ -132,7 +136,7 @@ func (r *reviewRun) run(changed map[string]map[int]bool) outcome {
 		j.Escalation = &Escalation{Early: true}
 		second = r.startSecond(true)
 	}
-	text, err := r.s.amp.Execute(ctx, r.a.AmpKey, ReviewMode, snapshot, r.onThread(false), r.onUsage)
+	text, err := r.s.executor(r.a.AmpKey).Execute(ctx, r.a.AmpKey, ReviewMode, snapshot, r.onThread(false), r.onUsage)
 	if err != nil {
 		o := failed(gh, err.Error())
 		if errors.Is(err, errAmbiguous) {
@@ -250,12 +254,11 @@ func (r *reviewRun) watch() func() {
 // onThread records a reviewer's thread as soon as Amp names it.
 func (r *reviewRun) onThread(second bool) func(string) error {
 	return func(id string) error {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		j := r.j
 		if !threadPattern.MatchString(id) {
 			return errors.New("invalid Amp thread ID")
 		}
+		r.mu.Lock()
+		j := r.j
 		if !slices.ContainsFunc(j.Threads, func(t Thread) bool { return t.ID == id }) {
 			j.Threads = append(j.Threads, Thread{ID: id})
 		}
@@ -268,17 +271,18 @@ func (r *reviewRun) onThread(second bool) func(string) error {
 		}
 		// Persist the thread even if a simultaneous cancellation revokes work.
 		saveCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := r.s.update(saveCtx, j); err != nil {
-			return err
+		err := r.s.update(saveCtx, j)
+		cancel()
+		if err == nil {
+			err = r.s.checkpoint(r.ctx, j, phase)
 		}
-		if err := r.s.checkpoint(r.ctx, j, phase); err != nil {
-			return err
+		checkID := j.CheckID
+		r.mu.Unlock()
+		// A slow GitHub link must not delay the other reviewer's source grant.
+		if err == nil && !second {
+			_ = r.gh.link(r.ctx, checkID, id)
 		}
-		if !second {
-			_ = r.gh.link(r.ctx, *j, id) // Link failure is non-critical and never retried.
-		}
-		return nil
+		return err
 	}
 }
 
@@ -322,13 +326,14 @@ func (r *reviewRun) startSecond(slot bool) *secondReviewer {
 	go func(snapshot Job) {
 		var thread string
 		record := r.onThread(true)
-		text, err := r.s.amp.Execute(ctx, r.a.AmpKey, EscalationMode, snapshot, func(id string) error { thread = id; return record(id) }, r.onUsage)
+		runner := r.s.executor(r.a.AmpKey)
+		text, err := runner.Execute(ctx, r.a.AmpKey, EscalationMode, snapshot, func(id string) error { thread = id; return record(id) }, r.onUsage)
 		// Stopping the CLI leaves the remote thread running; archiving
 		// stops it now rather than after the first review publishes.
 		// Cleanup still archives it if this fails.
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) && r.ctx.Err() == nil && thread != "" {
 			archiveCtx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), 30*time.Second)
-			if r.s.amp.Archive(archiveCtx, r.a.AmpKey, thread) == nil {
+			if runner.Archive(archiveCtx, r.a.AmpKey, thread) == nil {
 				r.mu.Lock()
 				for i := range r.j.Threads {
 					if r.j.Threads[i].ID == thread {

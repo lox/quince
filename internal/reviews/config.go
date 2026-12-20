@@ -218,13 +218,24 @@ func ValidServiceKey(key string) bool {
 	return ok && suffix != "" && len(key) <= 4096 && !strings.ContainsAny(key, " \t\r\n\x00")
 }
 
+func (s *Service) checkKey(ctx context.Context, key string) error {
+	if scopedToken(key) && len(key) <= 4096 && !strings.ContainsAny(key, " \t\r\n\x00") {
+		_, err := s.scoped.actor(ctx, key)
+		return err
+	}
+	if !ValidServiceKey(key) {
+		return errors.New("use an Amp service account token (amp_pat_) or full-access key (sgamp_sa_)")
+	}
+	return nil
+}
+
 // AddServiceKey makes the first connection the default without enabling reviews.
 func (s *Service) AddServiceKey(ctx context.Context, name, key string) error {
 	if !namePattern.MatchString(name) || strings.HasPrefix(name, "sgamp_") || strings.HasPrefix(name, "amp_pat_") {
 		return errors.New("choose a short name like quince, separate from your key")
 	}
-	if !ValidServiceKey(key) {
-		return errors.New("use a service account full-access key starting with sgamp_sa_")
+	if err := s.checkKey(ctx, key); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -275,13 +286,30 @@ func (s *Service) SaveIntegration(ctx context.Context, in Integration, credentia
 	return s.saveIntegration(ctx, in, credentials, nil)
 }
 
+// ProjectlessAccount reports only the execution mode, never the credential.
+func (s *Service) ProjectlessAccount(account string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return scopedToken(s.config.Credentials[account])
+}
+
 // ProjectMatches never returns a key to the browser.
-func (s *Service) ProjectMatches(ctx context.Context, account string) (map[string][]string, error) {
+func (s *Service) ProjectMatches(ctx context.Context, account string, names []string) (map[string][]string, error) {
 	s.mu.Lock()
 	key := s.config.Credentials[account]
 	s.mu.Unlock()
 	if key == "" {
 		return nil, errors.New("choose a saved Amp account")
+	}
+	if scopedToken(key) {
+		if _, err := s.scoped.actor(ctx, key); err != nil {
+			return nil, err
+		}
+		matches := map[string][]string{}
+		for _, name := range names {
+			matches[name] = []string{Projectless}
+		}
+		return matches, nil
 	}
 	return s.amp.Projects(ctx, key)
 }
@@ -289,8 +317,14 @@ func (s *Service) ProjectMatches(ctx context.Context, account string) (map[strin
 // ReplaceServiceKey checks the existing mappings with the replacement before
 // revoking the previous key. It must never silently change projects.
 func (s *Service) ReplaceServiceKey(ctx context.Context, in Integration, name, key, revision string) error {
-	if !ValidServiceKey(key) {
-		return errors.New("use a service account full-access key starting with sgamp_sa_")
+	if scopedToken(key) != s.ProjectlessAccount(name) {
+		return errors.New("connect a separate account and reassign repositories to change execution mode")
+	}
+	if err := s.checkKey(ctx, key); err != nil {
+		return err
+	}
+	if scopedToken(key) {
+		return s.SaveWorkspace(ctx, in, map[string]string{name: key}, revision)
 	}
 	matches, err := s.amp.Projects(ctx, key)
 	if err != nil {
@@ -437,10 +471,6 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 				saved = previous
 			}
 		}
-		scoped := strings.HasPrefix(next.Credentials[i.ExecutionCredential], "amp_pat_")
-		if scoped && (saved.ExecutionCredential != i.ExecutionCredential || previous.Credentials[i.ExecutionCredential] != next.Credentials[i.ExecutionCredential]) {
-			return errors.New("select a full-access service account key for new or changed bindings")
-		}
 		a := App{AppID: in.AppID, PrivateKey: in.PrivateKey, InstallationID: i.ID, Owner: i.Owner, GitHubOwnerID: i.OwnerID}
 		if i.OwnerID == 0 || in.PrivateKey != old.PrivateKey {
 			if i.OwnerID == 0 {
@@ -478,9 +508,12 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 					}
 				}
 			}
-			if strings.HasPrefix(key, "amp_pat_") {
-				if r.Enabled || !unchanged {
-					return fmt.Errorf("%s uses a retired scoped token: select a full-access service account key and replace project UUIDs with namespace/project mappings", i.Owner)
+			if scopedToken(key) {
+				if r.Project != Projectless && (r.Enabled || !unchanged) {
+					return fmt.Errorf("%s requires a projectless assignment or a full-access key for a mapped project", r.Name)
+				}
+				if r.Project == Projectless && cmp.Or(r.Visibility, in.Visibility) != "private" {
+					return fmt.Errorf("choose private visibility for projectless reviews on %s", r.Name)
 				}
 			} else if !validRepository(r.Project) {
 				return errors.New("configure an exact Amp namespace/project mapping")
@@ -604,7 +637,7 @@ func readConfiguration(raw []byte) (Configuration, error) {
 		for _, in := range c.Integrations {
 			for _, i := range in.Installations {
 				for n, r := range i.Repositories {
-					if strings.HasPrefix(c.Credentials[r.Account(i)], "amp_pat_") {
+					if scopedToken(c.Credentials[r.Account(i)]) && r.Project != Projectless {
 						i.Repositories[n].Enabled = false
 					}
 				}
