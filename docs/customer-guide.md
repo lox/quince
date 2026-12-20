@@ -1,0 +1,39 @@
+# Reviewing pull requests with Quince
+
+[Connect GitHub and Amp](https://quince.sh/setup/), then enable reviews in **Repositories**. Saving a token alone starts no reviews. Once you confirm billing, eligible open pull requests updated in the last seven days can spend credits immediately.
+
+## Who pays?
+
+Your Amp service account’s workspace pays. The name in Quince is the label you gave the token. Verify the workspace in [Amp billing](https://ampcode.com/workspace/billing) before you confirm.
+
+The [scoped token](reviews.md#projectless-reviews) lets Quince manage review threads but doesn’t give it access to usage charges. Missing usage doesn’t mean zero cost. A partial total includes only recorded usage. A provider estimate is not an extra charge.
+
+## Why hasn’t a check appeared?
+
+Check that the repository is enabled and the pull request is open and ready for review. In [Reviews](https://quince.sh/dashboard), look for:
+
+- **Awaiting approval.** Only branches in the same repository from owners, members or collaborators qualify for automatic review. For forks and other unverified contributions, Quince creates no GitHub check and starts no Amp work until the Quince account owner approves. Open **reviews awaiting approval**, inspect the comparison and payer, then choose **Approve review** or **Dismiss**. Approval covers one review, including any escalation. A new head commit or rerun needs fresh approval.
+- **Queued.** Each Quince account can run two reviews at once. All accounts share three execution slots. Extra work waits for capacity. Refresh Reviews to see the latest wait time. Requests awaiting approval don’t hold up other reviews.
+- **Unknown outcome.** Quince pauses the account’s queue if it can’t tell whether Amp is still running a review. Check the service account’s threads in Amp before resolving the outcome in Quince.
+
+When the review finishes, the **Quince** check on GitHub brings the findings and suggested fixes together in one review.
+
+## What can Amp read?
+
+New accounts use private Amp threads without an Amp project. Quince reads the repository on GitHub and sends the thread the source at the merge base and pull request head, including files outside the diff. Quince keeps its GitHub token on the server. Amp processes the source and pull request context in a standard orb using the service account’s default model.
+
+**A standard orb is not a sandbox.** The agent can use integrations available to the service account. Use a dedicated account without unrelated integrations, secrets or GitHub access. Inspect external changes before approving them.
+
+## What does Quince keep?
+
+Quince encrypts saved credentials, settings and review payloads in its database. It keeps review history until you delete your Quince account. The 30-day usage chart and latest 100 reviews are display limits. Disconnecting a GitHub account releases the installation and clears its repository settings but keeps review history.
+
+To delete your Quince data:
+
+1. Disable reviews, resolve unknown outcomes and wait for cleanup.
+2. In **Connections**, disconnect GitHub accounts and remove Amp accounts, leaving the default until last. Separately revoke dedicated tokens in Amp and uninstall Quince on GitHub to end access.
+3. Under **Delete Quince account**, type `DELETE` and confirm. Quince erases settings and review history and retains your account ID and a deletion marker to prevent reactivation. Deletion leaves existing backups and provider records, including Amp threads and GitHub checks, unchanged.
+
+## Support
+
+For setup problems or failed reviews, [open a public Quince issue](https://github.com/lox/quince/issues/new). Include the step that failed, the approximate time and time zone, and a redacted error message. Leave out credentials, code, private repository details, thread links and raw logs.

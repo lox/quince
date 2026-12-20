@@ -10,11 +10,13 @@ Anyone can [sign in with GitHub](https://quince.sh/setup/) to create an account.
 
 ## Self-service signup
 
+See the [customer guide](customer-guide.md) for approval waits, queue limits, data handling and support. For the shared GitHub App, subscribe to **Pull request**, **Check run** and **Check suite**. GitHub sends **Re-run all checks** through **Check suite**.
+
 Leave `QUINCE_GITHUB_USER_ID` and `AMP_OWNER_ID` unchanged. They identify the primary owner. All other sign-ins use the numeric GitHub user ID. Set the GitHub App’s installation audience to **Any account** before public rollout. Signing in grants no access to another dashboard or to MCP.
 
 Keep one process on the volume. Credentials, settings and review payloads remain encrypted. Back up the shared database and its SQLite sidecars together. New customers start polling only after connecting Amp. Each customer can run two reviews at once, subject to three shared execution slots.
 
-Customers confirm eligible personal or organisation installations in `/setup/`. Each installation belongs to one customer until disconnected. The shared webhook routes by installation after signature verification. Each customer supplies their own [four-scope service account token](reviews.md#projectless-reviews). New accounts support private projectless reviews in standard orbs only. The agent can use integrations available to that account. Quince shows review and thread counts; check actual charges in Amp. New customers start with no approved repositories. Confirming billing and enabling repositories can start reviews immediately.
+Customers confirm eligible personal or organisation installations in `/setup/`. Each installation belongs to one customer until disconnected. The shared webhook routes by installation after signature verification. Each customer supplies their own [four-scope service account token](reviews.md#projectless-reviews). New accounts support private projectless reviews in standard orbs only. The agent can use integrations available to that account. The token allows thread access but cannot read charges. Check [Amp billing](https://ampcode.com/workspace/billing). New customers start with no approved repositories. Confirming billing and enabling repositories can start reviews immediately.
 
 To leave, disable reviews, resolve unknown outcomes and wait for cleanup. In **Connections**, disconnect GitHub accounts and remove Amp accounts, default last. Disconnecting preserves history and releases the installation. Revoke dedicated tokens in Amp and uninstall the App on GitHub if no longer needed. Type `DELETE` in **Delete Quince account** to erase settings and review history. Quince retains the account ID and deletion marker to prevent reactivation. Provider records and existing backups are unaffected.
 

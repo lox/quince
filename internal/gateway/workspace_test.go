@@ -308,8 +308,12 @@ func TestProjectlessConfirmation(t *testing.T) {
 		t.Fatal("offered billing for incompatible visibility")
 	}
 	form.Set("visibility", "private")
-	if body := post(200); !strings.Contains(body, "No Amp project is required") || !strings.Contains(body, `name="project:sporevm/cli" value="Projectless"`) {
+	body := post(200)
+	if !strings.Contains(body, "No Amp project is required") || !strings.Contains(body, `name="project:sporevm/cli" value="Projectless"`) {
 		t.Fatal("missing projectless confirmation")
+	}
+	if !strings.Contains(body, "scoped token") || !strings.Contains(body, `href="https://ampcode.com/workspace/billing"`) || !strings.Contains(body, `name="billing" required`) {
+		t.Fatal("missing scoped billing guidance or consent")
 	}
 	form.Set("step", "confirm")
 	form.Set("project:sporevm/cli", reviews.Projectless)

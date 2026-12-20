@@ -48,11 +48,12 @@ CSS moves Dashboard to the first row, but it’s still the last link in the HTML
 <p>Install Quince on GitHub, then add an <a href="https://ampcode.com/workspace/service-accounts">Amp service account</a> token in Quince. Reviews stay off until you enable them.</p>
 <a class="install" href="/setup/">Sign in with GitHub →</a></section>
 <section><h2>Choose your repositories</h2>
-<p>In <b>Repositories</b>, choose where to enable reviews and confirm which Amp account pays.</p>
-<p><b>Reviews can spend Amp credits immediately.</b> Quince also checks eligible open pull requests updated in the last seven days.</p></section>
+<p>In <b>Repositories</b>, choose where to enable reviews and which account pays. <b>Reviews can spend Amp credits immediately</b> on eligible open pull requests updated in the last seven days.</p>
+<p>Scoped tokens let Quince run reviews but don’t let it read charges. Check your workspace’s <a href="https://ampcode.com/workspace/billing">Amp billing</a>.</p></section>
 <section><h2>Open a pull request</h2>
-<p>Quince reads the surrounding code and flags issues on lines you changed. Look for the <b>Quince</b> check on GitHub to see the findings and suggested fixes.</p>
-<p>Push a new commit and Quince reviews it automatically.</p></section></div>
+<p>Look for the <b>Quince</b> check on GitHub. It brings the findings and suggested fixes together in one review.</p>
+<p>For forks and other unverified contributions, the Quince account owner must approve each new commit or rerun in <b>Reviews</b> before the check appears.</p>
+<a class="more" href="https://github.com/lox/quince/blob/main/docs/customer-guide.md">Queue times, data handling and support →</a></section></div>
 {{else}}
 <div class="wrap research"><div class="kicker">ReviewBench · December 2026</div><h1>What did Quince <em>catch?</em></h1>
 <p class="lead">{{.Full.Model}} averaged <b>{{.Standard.Recall}}% recall</b> on high-severity bugs across our {{.Standard.Usable}}-PR standard set. Including the four stress cases brought recall to <b>{{.Full.Recall}}%</b>.</p>

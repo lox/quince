@@ -6,18 +6,21 @@
 <nav class="review-nav" aria-label="Reviews">
 {{with .ReviewUsage}}<a href="#review-usage-heading">Usage</a>{{end}}
 {{if .Unapproved}}<a href="/?status=unapproved#review-history">{{.Unapproved}} review{{if ne .Unapproved 1}}s{{end}} awaiting approval</a>{{end}}
-{{if .Pending}}<a href="/repositories#pending">{{.Pending}} awaiting approval</a>{{end}}
+{{if .Pending}}<a href="/repositories#pending">{{.Pending}} {{if eq .Pending 1}}repository{{else}}repositories{{end}} awaiting approval</a>{{end}}
 </nav>
 {{end}}
 {{if not .ReviewDemo}}<a class="button primary" href="/repositories">Manage repositories</a>{{end}}
 </div>
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
 {{if .ReviewDemo}}<p class="note">Read-only demo. No reviews run.</p>{{end}}
+{{if .Unapproved}}<p class="note">For forks and other unverified contributions, Quince waits for your approval before creating a GitHub check. New commits and reruns need fresh approval.</p>{{end}}
 {{template "review-history" .}}
+<p class="help">Each account can run up to two reviews at once. Quince shares three execution slots across accounts. Extra reviews wait in the queue. <a href="https://github.com/lox/quince/blob/main/docs/customer-guide.md#support">Get help with a failed review</a>.</p>
 {{with .ReviewUsage}}{{$usage := reviewUsage .}}
 <section class="card review-usage" aria-labelledby="review-usage-heading">
 <div class="heading"><div><h2 id="review-usage-heading">Last 30 days</h2><p class="sub">{{$usage.From}} – {{$usage.To}} · UTC · today so far</p></div></div>
 {{if $usage.Active}}
+<p class="help">Scoped tokens can’t read charges. Missing usage doesn’t mean a review was free. Check <a href="https://ampcode.com/workspace/billing">Amp billing</a>.</p>
 <div class="review-totals">
 <div><span class="help">Reviews requested</span><strong>{{$usage.Count}}</strong></div>
 <div><span class="help">Amp credits · USD</span><strong>{{$usage.Credits}}</strong><span class="help">Usage recorded for {{$usage.Known}} / {{$usage.Threads}} attempts</span></div>
