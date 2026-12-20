@@ -369,12 +369,24 @@ func (c CLI) Projects(ctx context.Context, key string) (map[string][]string, err
 	}
 	matches := make(map[string][]string)
 	for _, p := range projects {
-		repo, ok := strings.CutPrefix(strings.ToLower(p.RepositoryURL), "https://github.com/")
-		repo = strings.TrimSuffix(strings.TrimSuffix(repo, "/"), ".git")
 		project := p.Namespace + "/" + p.Name
-		if ok && !p.Archived && validRepository(repo) && validRepository(project) {
-			matches[repo] = append(matches[repo], project)
+		if p.Archived || !validRepository(project) {
+			continue
 		}
+		url := strings.ToLower(strings.TrimSpace(p.RepositoryURL))
+		for _, prefix := range []string{"https://github.com/", "git@github.com:", "ssh://git@github.com/", "ssh://git@ssh.github.com:443/"} {
+			if repo, ok := strings.CutPrefix(url, prefix); ok {
+				repo = strings.TrimSuffix(strings.TrimSuffix(repo, "/"), ".git")
+				if validRepository(repo) {
+					matches[repo] = append(matches[repo], project)
+				}
+				break
+			}
+		}
+	}
+	for repo, projects := range matches {
+		slices.Sort(projects)
+		matches[repo] = slices.Compact(projects)
 	}
 	return matches, nil
 }

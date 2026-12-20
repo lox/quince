@@ -31,6 +31,8 @@ type workspace struct {
 	Usage                                        map[string]int
 	Enabled                                      int
 	Changes                                      []assignment
+	Matched, Ambiguous, Missing, Indexed         int
+	TurningOn                                    int
 	Blocked, Saved, Discover                     bool
 }
 
@@ -182,6 +184,11 @@ func (g *Gateway) changeWorkspace(r *http.Request, v *workspace) error {
 func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 	f := r.PostForm
 	names := f["repository"]
+	// Preview only the rows offered last time, even if project access changed.
+	subset := f.Get("step") == "matched"
+	if subset {
+		names = f["matched"]
+	}
 	if name := f.Get("edit"); name != "" {
 		names = []string{name}
 	}
@@ -189,7 +196,7 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 		return errors.New("select repositories to edit")
 	}
 	v.Account = f.Get("account")
-	preview := f.Get("step") == "preview"
+	preview := f.Get("step") == "preview" || subset
 	confirm := f.Get("step") == "confirm"
 	var matches map[string][]string
 	if preview || confirm {
@@ -204,6 +211,7 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 			if err != nil {
 				return err
 			}
+			v.Indexed = len(matches)
 		case "disable":
 		default:
 			return errors.New("choose whether to enable reviews")
@@ -224,22 +232,28 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 		if preview || confirm {
 			after.Enabled = v.Action == "enable"
 			if after.Enabled {
+				if !before.Enabled {
+					v.TurningOn++
+				}
 				after.ExecutionCredential = v.Account
 				after.Project = f.Get("project:" + name)
-				if preview && len(matches[name]) == 1 {
-					after.Project = matches[name][0]
-				}
 				if confirm && !slices.Contains(matches[name], after.Project) {
 					return errors.New("Amp project match changed. Review your selection again")
 				}
-				if len(matches[name]) == 0 {
-					v.Blocked = true
+				switch len(matches[name]) {
+				case 0:
+					v.Missing++
+				case 1:
+					v.Matched++
+					after.Project = matches[name][0]
+				default:
+					v.Ambiguous++
 				}
 			} else if before.Name == "" {
 				return errors.New("unconfigured repositories are already off")
 			}
 		}
-		if len(names) == 1 && (preview || confirm || f.Get("step") == "back") {
+		if len(names) == 1 && !subset && (preview || confirm || f.Get("step") == "back") {
 			after.FailOn, after.Visibility = f.Get("severity"), f.Get("visibility")
 			after.TimeoutMinutes, _ = strconv.Atoi(f.Get("minutes"))
 		}
@@ -258,3 +272,5 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 	}
 	return nil
 }
+
+func (v workspace) Available() int { return v.Matched + v.Ambiguous }

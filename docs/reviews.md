@@ -96,9 +96,12 @@ credentials are retained even when no installation currently selects them.
    The footer shows server render time, excluding background requests.
    Select one or more repositories, choose a service
    account and **Review changes**. Quince runs `amp projects list --json` with that
-   key and matches primary HTTPS GitHub URLs, excluding archived projects. Choose
-   between multiple matches. Missing matches block the entire batch. Confirm the
-   account and costs to save.
+   key and matches primary HTTPS or SSH GitHub URLs across Amp namespaces.
+   Archived projects, secondary remotes and name-only matches do not qualify.
+   For missing matches, check project access and retry, change accounts, or
+   review just the repositories with matches. Excluded repositories keep their
+   assignments. Choose between multiple matches and confirm the account and
+   costs to save. Quince checks project access again when you confirm.
    The mapped project must contain that repository, grant the execution
    account access and allow fetching the exact PR commits, including fork heads.
    Each review confirms the project exists for the execution key before launching;
