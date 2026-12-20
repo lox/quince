@@ -88,6 +88,7 @@ type Auth struct {
 
 	mu     sync.Mutex
 	states map[string]pendingState
+	grants map[string]bool
 	now    func() time.Time
 }
 
@@ -100,6 +101,7 @@ type pendingState struct {
 }
 
 type cookieValue struct {
+	Grant   string   `json:"g,omitempty"`
 	Subject string   `json:"s"`
 	State   string   `json:"t,omitempty"`
 	Expires int64    `json:"e"`
@@ -125,6 +127,7 @@ func New(c Config) (*Auth, error) {
 		owner:          c.AmpUserID,
 		clientIPHeader: c.TrustedClientIPHeader,
 		states:         make(map[string]pendingState),
+		grants:         make(map[string]bool),
 		now:            time.Now,
 	}
 	configured := c.ClientID != "" || c.ClientSecret != "" || c.Setup != nil || c.Client != nil
@@ -270,6 +273,14 @@ func (a *Auth) session(r *http.Request) (cookieValue, bool) {
 	value, ok := a.readSignedCookie(r, sessionCookie)
 	if !ok || value.Subject == "" || value.State != "" {
 		return cookieValue{}, false
+	}
+	if a.setup != nil {
+		a.mu.Lock()
+		active := a.grants[value.Grant]
+		a.mu.Unlock()
+		if !active {
+			return cookieValue{}, false
+		}
 	}
 	return value, true
 }
@@ -422,7 +433,7 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
-	_, signedIn := a.session(r)
+	previous, _ := a.session(r)
 	cv, ok := a.readSignedCookie(r, stateCookie)
 	if !ok || cv.State == "" || len(r.URL.Query()["state"]) != 1 || r.URL.Query().Get("state") != cv.State {
 		http.Error(w, "invalid authentication state", http.StatusBadRequest)
@@ -478,11 +489,12 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		failed(http.StatusTooManyRequests)
 		return
 	}
-	// A setup refresh must never restore a dashboard cookie that another
-	// tab cleared while this response was in transit.
-	if !signedIn {
-		a.setSignedCookie(w, sessionCookie, cookieValue{Subject: a.owner, Profile: &Profile{Name: login.Name}, Expires: a.now().Add(sessionTTL).Unix()}, sessionTTL)
-	}
+	// Logout can identify both grants by state even before this response
+	// reaches the browser. The signed cookie is still required for access.
+	delete(a.grants, previous.Grant)
+	a.grants[cv.State] = true
+	time.AfterFunc(sessionTTL, func() { a.mu.Lock(); delete(a.grants, cv.State); a.mu.Unlock() })
+	a.setSignedCookie(w, sessionCookie, cookieValue{Grant: cv.State, Subject: a.owner, Profile: &Profile{Name: login.Name}, Expires: a.now().Add(sessionTTL).Unix()}, sessionTTL)
 	a.mu.Unlock()
 	target := "/" + pending.dashboardQuery
 	if pending.dashboardQuery == "?setup=1" {
@@ -497,12 +509,13 @@ func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.setup != nil {
-		cv, ok := a.readSignedCookie(r, stateCookie)
-		if ok {
-			a.mu.Lock()
-			delete(a.states, cv.State)
-			a.mu.Unlock()
-		}
+		cv, _ := a.readSignedCookie(r, stateCookie)
+		current, _ := a.readSignedCookie(r, sessionCookie)
+		a.mu.Lock()
+		delete(a.states, cv.State)
+		delete(a.grants, cv.State)
+		delete(a.grants, current.Grant)
+		a.mu.Unlock()
 		a.setup.Logout(w, r, cv.State)
 		a.clearCookie(w, stateCookie)
 	}

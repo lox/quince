@@ -136,7 +136,8 @@ func TestGitHubOwnerLogin(t *testing.T) {
 	if w := do("GET", "/setup/", cookies...); !strings.Contains(w.Body.String(), "Install Quince on GitHub") || exchanges != 1 {
 		t.Fatal("setup required another login")
 	}
-	for _, scenario := range []string{"cancel", "sign out during lookup", "late response"} {
+	for _, scenario := range []string{"cancel", "sign out during lookup", "late response", "expired dashboard"} {
+		cookies = login("?setup=1")
 		start := do("GET", "/auth/github/login?setup=1", cookies...).Result()
 		u, err := start.Location()
 		if err != nil {
@@ -152,17 +153,33 @@ func TestGitHubOwnerLogin(t *testing.T) {
 			}
 			continue
 		}
-		if scenario == "late response" {
+		if scenario == "late response" || scenario == "expired dashboard" {
+			if scenario == "expired dashboard" {
+				browser = start.Cookies()
+			}
 			// The callback has returned on the server, but the browser still
 			// sends the old cookies and applies the sign-out response first.
 			late := do("GET", path+"&code=test", browser...)
-			if late.Code != 303 || do("POST", "/logout", browser...).Code != 303 {
+			if late.Code != 303 || do("GET", "/dashboard", late.Result().Cookies()...).Code != 200 {
+				t.Error("successful callback did not issue a fresh dashboard session")
+			}
+			if do("POST", "/logout", browser...).Code != 303 {
 				t.Fatal("refresh or logout failed")
 			}
 			if do("GET", "/dashboard", late.Result().Cookies()...).Code != 303 {
 				t.Error("late response restored dashboard access")
 			}
-			combined := append(late.Result().Cookies(), cookies...)
+			var combined []*http.Cookie
+			for _, c := range login("?setup=1") {
+				if c.Name == "__Host-quince-session" {
+					combined = append(combined, c)
+				}
+			}
+			for _, c := range late.Result().Cookies() {
+				if c.Name == "__Host-quince-join" {
+					combined = append(combined, c)
+				}
+			}
 			if w := do("GET", "/setup/", combined...); !strings.Contains(w.Body.String(), "Continue with GitHub") {
 				t.Error("late setup grant still active")
 			}

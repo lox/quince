@@ -30,7 +30,7 @@ enabled row through the same verified save, and **Ignore** hides it until the
 repository is recreated with a new ID. All installations of an App use its one webhook
 URL; the account segment routes to an isolated service account, never grants access.
 
-Browser login is **not an execution credential**. The dashboard session lasts 12 hours. Setup can reuse the GitHub access token in server memory for ten minutes to verify installations. Signing out clears both cookies and drops the setup grant.
+Browser login is **not an execution credential**. The dashboard session lasts up to 12 hours. Setup can reuse the GitHub access token in server memory for ten minutes to verify installations. Signing out or restarting Quince ends both grants.
 Use an [Amp service account](https://ampcode.com/docs/collaborate/workspaces#service-accounts)
 API key, authorised to launch orbs in the mapped projects. A workspace admin creates
 it under **Workspace Settings → Service Accounts → Generate an API Key**. This
