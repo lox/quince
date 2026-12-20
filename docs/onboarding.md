@@ -14,7 +14,7 @@ An upgrade reuses the encrypted credentials and webhook URL for `quince-reviewbo
 
 For an empty deployment or a planned rotation, supply **both** `QUINCE_GITHUB_PRIVATE_KEY` (RSA PEM) and `QUINCE_GITHUB_WEBHOOK_SECRET` (16–1024 bytes) through the deployment secret store. Drain work and snapshot before rotation. Quince saves the pair in the encrypted ledger, so remove both overrides after provisioning. Set the webhook URL from the startup log in GitHub, use the matching secret, and check a signed ping. All installations share that URL. A new deployment starts paused; review the assignments before resuming in **Settings**.
 
-To rotate an Amp service key, wait for reviews and cleanup to finish, then use **Connections → Replace key**. Quince checks that the new key can list matching projects for every enabled repository assigned to that account. This does not prove the identity of the payer. Confirm the workspace in Amp before saving.
+To switch Amp accounts, use **Connections → Make default** and check the affected repositories before confirming. Pinned repositories keep their account. To rotate a key for the same account, wait for reviews and cleanup to finish, then use **Connections → Rotate key**. Quince checks that the new key can list matching projects for every enabled repository assigned to that account. This does not prove the identity of the payer. Confirm the workspace in Amp before saving.
 
 # Shared App staging pilot
 

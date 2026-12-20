@@ -29,6 +29,58 @@ func sharedIntegration(t *testing.T) (Integration, App) {
 	return in, a
 }
 
+func TestDefaultAndRemovalAreOwnerLocal(t *testing.T) {
+	ctx := t.Context()
+	s, st, _, _ := fixtureService(t, "owner", &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
+	other, _, _, _ := fixtureService(t, "other", &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
+	for _, pair := range []struct {
+		service *Service
+		name    string
+	}{{s, "first"}, {s, "second"}, {other, "second"}} {
+		if err := pair.service.AddServiceKey(ctx, pair.name, "sgamp_sa_"+pair.name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, rev := s.Snapshot()
+	if c.DefaultCredential != "first" || other.Configuration().DefaultCredential != "second" {
+		t.Fatal("adding a key changed another default")
+	}
+	j := Job{ID: "review", App: "shared", OwnerID: "owner", ExecutionCredential: "second", Status: store.ReviewQueued, Revision: 1}
+	if err := st.InsertReview(ctx, j.record(), false); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{store.ReviewQueued, store.ReviewRunning, store.ReviewUnknown, store.ReviewSucceeded} {
+		j.Status = status
+		if status == store.ReviewSucceeded {
+			j.Threads = []Thread{{ID: testThread, Archived: true}} // Usage still pending.
+		}
+		if err := st.UpdateReview(ctx, j.record()); err != nil {
+			t.Fatal(err)
+		}
+		j.Revision++
+		if err := s.RemoveServiceKey(ctx, "second", rev); err == nil {
+			t.Fatalf("removed key during %s", status)
+		}
+	}
+	j.Threads[0].UsageError = "unavailable"
+	if err := st.UpdateReview(ctx, j.record()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemoveServiceKey(ctx, "second", rev); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := New(ctx, "owner", st, &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := loaded.Configuration().Credentials["second"]; exists || loaded.Configuration().DefaultCredential != "first" || len(other.Configuration().Credentials) != 1 {
+		t.Fatal("removal affected the wrong account or did not persist")
+	}
+	if got, err := loaded.Review(ctx, j.ID); err != nil || got.ExecutionCredential != "second" {
+		t.Fatal("lost historical review identity")
+	}
+}
+
 func TestProvisionApp(t *testing.T) {
 	s, _, _, _ := fixtureService(t, "admin", &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
 	in, _ := sharedIntegration(t)

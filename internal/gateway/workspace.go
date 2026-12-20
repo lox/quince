@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"cmp"
 	_ "embed"
 	"errors"
 	"log/slog"
@@ -29,6 +30,9 @@ type workspace struct {
 	Pending                                      []reviews.Pending
 	Rows                                         map[string]reviews.Repository
 	Usage                                        map[string]int
+	Overrides                                    map[string]int
+	Default                                      string
+	SelectedOn, SelectedOff                      int
 	Enabled                                      int
 	Changes                                      []assignment
 	Matched, Ambiguous, Missing, Indexed         int
@@ -46,6 +50,7 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 	c, rev := g.Reviews.Snapshot()
 	q := r.URL.Query()
 	v := workspace{
+		Default: c.DefaultCredential, Overrides: map[string]int{},
 		Tab: strings.TrimPrefix(r.URL.Path, "/"), Revision: rev,
 		Accounts: slices.Sorted(maps.Keys(c.Credentials)),
 		Rows:     map[string]reviews.Repository{}, Usage: map[string]int{},
@@ -63,14 +68,35 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 		for _, repo := range i.Repositories {
 			repo.ExecutionCredential = repo.Account(i)
 			v.Rows[repo.Name] = repo
+			if !repo.UseDefault {
+				v.Overrides[repo.ExecutionCredential]++
+			}
 			if repo.Enabled {
 				v.Usage[repo.ExecutionCredential]++
 				v.Enabled++
 			}
 		}
 	}
-	if v.Tab == "connections" && slices.Contains(v.Accounts, q.Get("replace")) {
-		v.Account = q.Get("replace")
+	if v.Tab == "connections" {
+		for _, action := range []string{"default", "remove", "replace"} {
+			if slices.Contains(v.Accounts, q.Get(action)) {
+				v.Action, v.Account = action, q.Get(action)
+				break
+			}
+		}
+		if v.Action == "default" && r.Method == http.MethodGet {
+			matches, err := g.Reviews.ProjectMatches(r.Context(), v.Account)
+			if err != nil {
+				v.Error = err.Error()
+			} else {
+				for _, name := range slices.Sorted(maps.Keys(v.Rows)) {
+					row := v.Rows[name]
+					if row.UseDefault {
+						v.addChange(row, row, matches[name])
+					}
+				}
+			}
+		}
 	}
 	if r.Method == http.MethodPost {
 		if parseForm(w, r, 1<<20) != nil || id == "" || r.PostForm.Get("revision") != rev {
@@ -100,7 +126,7 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 			added := map[string]reviews.Repository{}
 			for _, name := range names {
 				if _, ok := v.Rows[name]; !ok {
-					added[name] = reviews.Repository{Name: name}
+					added[name] = reviews.Repository{Name: name, ExecutionCredential: v.Default, UseDefault: v.Default != ""}
 				}
 			}
 			if base != "" {
@@ -117,7 +143,7 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 		} else {
 			v.Discover = len(v.App.Installations) > 0
 		}
-		if slices.Contains(v.Accounts, q.Get("account")) {
+		if q.Get("account") != v.Default && slices.Contains(v.Accounts, q.Get("account")) {
 			v.Account = q.Get("account")
 		}
 	}
@@ -133,6 +159,24 @@ func (g *Gateway) changeWorkspace(r *http.Request, v *workspace) error {
 	in := &v.App
 	switch v.Tab {
 	case "connections":
+		switch v.Action {
+		case "default":
+			if f.Get("billing") != "on" {
+				return errors.New("confirm the new default account and review costs")
+			}
+			projects := map[string]string{}
+			for name, row := range v.Rows {
+				if row.UseDefault {
+					projects[name] = f.Get("project:" + name)
+				}
+			}
+			return g.Reviews.SetDefault(r.Context(), v.Account, projects, v.Revision)
+		case "remove":
+			if f.Get("remove") != v.Account {
+				return errors.New("confirm which account to remove")
+			}
+			return g.Reviews.RemoveServiceKey(r.Context(), v.Account, v.Revision)
+		}
 		if v.Owner != "" {
 			if v.Account != "" || f.Get("disconnect") != v.Owner || v.Blocked {
 				return errors.New("check the GitHub account and disable reviews before disconnecting")
@@ -202,12 +246,12 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 	if preview || confirm {
 		v.Action = f.Get("action")
 		switch v.Action {
-		case "enable":
+		case "enable", "assign":
 			if confirm && f.Get("billing") != "on" {
 				return errors.New("confirm review charges before saving")
 			}
 			var err error
-			matches, err = g.Reviews.ProjectMatches(r.Context(), v.Account)
+			matches, err = g.Reviews.ProjectMatches(r.Context(), v.Payer())
 			if err != nil {
 				return err
 			}
@@ -230,24 +274,18 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 		after := before
 		after.Name = name
 		if preview || confirm {
-			after.Enabled = v.Action == "enable"
-			if after.Enabled {
-				if !before.Enabled {
+			after.Enabled = v.Action == "enable" || v.Action == "assign" && before.Enabled
+			if v.Action != "disable" {
+				if after.Enabled && !before.Enabled {
 					v.TurningOn++
 				}
-				after.ExecutionCredential = v.Account
+				after.ExecutionCredential, after.UseDefault = v.Payer(), v.Account == ""
 				after.Project = f.Get("project:" + name)
 				if confirm && !slices.Contains(matches[name], after.Project) {
 					return errors.New("Amp project match changed. Review your selection again")
 				}
-				switch len(matches[name]) {
-				case 0:
-					v.Missing++
-				case 1:
-					v.Matched++
+				if len(matches[name]) == 1 {
 					after.Project = matches[name][0]
-				default:
-					v.Ambiguous++
 				}
 			} else if before.Name == "" {
 				return errors.New("unconfigured repositories are already off")
@@ -265,12 +303,33 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 				i.Repositories[k] = after
 			}
 		}
-		v.Changes = append(v.Changes, assignment{Before: before, After: after, Matches: matches[name]})
+		v.addChange(before, after, matches[name])
 	}
-	if !preview && !confirm && v.Account == "" && len(names) == 1 {
+	if f.Get("step") == "" && v.Account == "" && len(names) == 1 && !v.Changes[0].Before.UseDefault {
 		v.Account = v.Changes[0].Before.ExecutionCredential
 	}
 	return nil
 }
 
 func (v workspace) Available() int { return v.Matched + v.Ambiguous }
+
+func (v workspace) Payer() string { return cmp.Or(v.Account, v.Default) }
+
+func (v *workspace) addChange(before, after reviews.Repository, matches []string) {
+	if before.Enabled {
+		v.SelectedOn++
+	} else {
+		v.SelectedOff++
+	}
+	if v.Action != "" && v.Action != "disable" {
+		switch len(matches) {
+		case 0:
+			v.Missing++
+		case 1:
+			v.Matched++
+		default:
+			v.Ambiguous++
+		}
+	}
+	v.Changes = append(v.Changes, assignment{Before: before, After: after, Matches: matches})
+}

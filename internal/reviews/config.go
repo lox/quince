@@ -18,9 +18,10 @@ import (
 // Configuration is the sole persisted source of review policy and credentials.
 // It belongs to one gateway user, even when an execution key is workspace-owned.
 type Configuration struct {
-	Version      int
-	Integrations map[string]Integration
-	Credentials  map[string]string
+	Version           int
+	DefaultCredential string `json:",omitempty"`
+	Integrations      map[string]Integration
+	Credentials       map[string]string
 }
 
 type Settings struct {
@@ -50,6 +51,7 @@ type Repository struct {
 	ID                  int64
 	Name, Project       string
 	ExecutionCredential string `json:",omitempty"`
+	UseDefault          bool   `json:",omitempty"`
 	Enabled             bool
 	Settings
 }
@@ -150,6 +152,7 @@ func (s *Service) Snapshot() (Configuration, string) {
 	defer s.mu.Unlock()
 	c := emptyConfiguration()
 	c.Version = s.config.Version
+	c.DefaultCredential = s.config.DefaultCredential
 	for id, in := range s.config.Integrations {
 		in.PrivateKey, in.WebhookSecret = "", ""
 		in.Installations = slices.Clone(in.Installations)
@@ -215,7 +218,7 @@ func ValidServiceKey(key string) bool {
 	return ok && suffix != "" && len(key) <= 4096 && !strings.ContainsAny(key, " \t\r\n\x00")
 }
 
-// AddServiceKey saves an unused credential without changing any assignments.
+// AddServiceKey makes the first connection the default without enabling reviews.
 func (s *Service) AddServiceKey(ctx context.Context, name, key string) error {
 	if !namePattern.MatchString(name) || strings.HasPrefix(name, "sgamp_") || strings.HasPrefix(name, "amp_pat_") {
 		return errors.New("choose a short name like quince, separate from your key")
@@ -226,7 +229,7 @@ func (s *Service) AddServiceKey(ctx context.Context, name, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, exists := s.config.Credentials[name]; exists {
-		return errors.New("that name is already in use; choose another name or replace the key in Connections")
+		return errors.New("that name is already in use; choose another name or rotate the key in Connections")
 	}
 	if len(s.config.Credentials) >= 20 {
 		return errors.New("at most twenty execution credentials per account")
@@ -234,6 +237,9 @@ func (s *Service) AddServiceKey(ctx context.Context, name, key string) error {
 	next := s.config
 	next.Credentials = maps.Clone(next.Credentials)
 	next.Credentials[name] = key
+	if len(next.Credentials) == 1 {
+		next.DefaultCredential = name
+	}
 	if err := s.saveConfiguration(ctx, next); err != nil {
 		return errors.New("could not save the key; try again")
 	}
@@ -300,11 +306,15 @@ func (s *Service) ReplaceServiceKey(ctx context.Context, in Integration, name, k
 
 // SaveWorkspace also pins the identities of pending repositories in bulk edits.
 func (s *Service) SaveWorkspace(ctx context.Context, in Integration, credentials map[string]string, revision string) error {
+	return s.saveIntegration(ctx, in, credentials, s.workspaceGuard(in.ID, revision))
+}
+
+func (s *Service) workspaceGuard(id, revision string) *saveGuard {
 	guard := &saveGuard{base: revision, pending: map[string]int64{}}
-	for _, p := range s.Pending(in.ID) {
+	for _, p := range s.Pending(id) {
 		guard.pending[p.Repository] = p.RepositoryID
 	}
-	return s.saveIntegration(ctx, in, credentials, guard)
+	return guard
 }
 
 func validSettings(v Settings, optional bool) bool {
@@ -316,8 +326,9 @@ func validSettings(v Settings, optional bool) bool {
 // saveGuard binds a save to the configuration it was derived from and,
 // when verifying, to the repository ID a pending approval was recorded with.
 type saveGuard struct {
-	base    string
-	pending map[string]int64
+	base       string
+	pending    map[string]int64
+	newDefault string
 }
 
 func (s *Service) saveIntegration(ctx context.Context, in Integration, credentials map[string]string, guard *saveGuard) error {
@@ -374,7 +385,10 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 	}
 	// Older workers must refuse this file rather than charge an installation's
 	// fallback account for a repository whose assignment they cannot read.
-	next := Configuration{Version: 3, Integrations: maps.Clone(previous.Integrations), Credentials: maps.Clone(previous.Credentials)}
+	next := Configuration{Version: 4, DefaultCredential: previous.DefaultCredential, Integrations: maps.Clone(previous.Integrations), Credentials: maps.Clone(previous.Credentials)}
+	if guard != nil && guard.newDefault != "" {
+		next.DefaultCredential = guard.newDefault
+	}
 	for id, key := range credentials {
 		if !namePattern.MatchString(id) || len(key) > 4096 {
 			return errors.New("invalid execution credential name or key")
@@ -444,6 +458,9 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 			seenRepositories[r.Name] = true
 			r.ID = 0
 			r.ExecutionCredential = r.Account(*i)
+			if r.UseDefault && r.ExecutionCredential != next.DefaultCredential {
+				r.UseDefault = false
+			}
 			key := next.Credentials[r.ExecutionCredential]
 			if key == "" {
 				return fmt.Errorf("choose a saved Amp account for %s", r.Name)
@@ -517,6 +534,9 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 
 // Caller holds s.mu.
 func (s *Service) saveConfiguration(ctx context.Context, next Configuration) error {
+	if next.DefaultCredential != "" {
+		next.Version = 4
+	}
 	b, err := json.Marshal(next)
 	if err != nil {
 		return err
@@ -540,7 +560,7 @@ func readConfiguration(raw []byte) (Configuration, error) {
 		return c, err
 	}
 	if marker.Version != 0 {
-		if marker.Version != 2 && marker.Version != 3 {
+		if marker.Version < 2 || marker.Version > 4 {
 			return c, errors.New("unsupported review configuration version")
 		}
 		if err := json.Unmarshal(raw, &c); err != nil {
@@ -548,6 +568,9 @@ func readConfiguration(raw []byte) (Configuration, error) {
 		}
 		if c.Integrations == nil || c.Credentials == nil {
 			return c, errors.New("invalid review configuration")
+		}
+		if marker.Version < 4 {
+			c.inferDefault()
 		}
 		// Pilot UUIDs and scoped tokens cannot run on the CLI. Require explicit
 		// approval after remapping, without pausing unrelated installations.
@@ -586,5 +609,46 @@ func readConfiguration(raw []byte) (Configuration, error) {
 		c.Integrations[id] = Integration{ID: id, AppID: old.AppID, PrivateKey: old.PrivateKey, WebhookSecret: old.WebhookSecret,
 			Settings: Settings{FailOn: old.FailOn, Visibility: old.Visibility, TimeoutMinutes: old.TimeoutMinutes}, Installations: []Installation{i}}
 	}
+	c.inferDefault()
 	return c, nil
+}
+
+// Older configurations copied the installation account onto every saved row.
+// Only infer an unambiguous original payer. Never pick by map order.
+func (c *Configuration) inferDefault() {
+	installed, used := map[string]bool{}, map[string]bool{}
+	for _, in := range c.Integrations {
+		for _, i := range in.Installations {
+			if i.ExecutionCredential != "" {
+				installed[i.ExecutionCredential] = true
+			}
+			for _, r := range i.Repositories {
+				used[r.Account(i)] = true
+			}
+		}
+	}
+	if len(installed) == 0 {
+		installed = used
+	}
+	if len(installed) == 0 && len(c.Credentials) == 1 {
+		for name := range c.Credentials {
+			installed[name] = true
+		}
+	}
+	if len(installed) != 1 {
+		return
+	}
+	for name := range installed {
+		if !ValidServiceKey(c.Credentials[name]) {
+			return
+		}
+		c.DefaultCredential = name
+	}
+	for _, in := range c.Integrations {
+		for _, i := range in.Installations {
+			for n, r := range i.Repositories {
+				i.Repositories[n].UseDefault = r.Account(i) == c.DefaultCredential
+			}
+		}
+	}
 }
