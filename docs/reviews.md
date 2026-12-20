@@ -2,6 +2,14 @@
 
 Quince runs one Go process with a separate encrypted SQLite ledger per Amp user. The owner approves repositories in the browser. Agents can only [read review state](#inspect-reviews-from-an-agent).
 
+## Before upgrading from the scoped HTTP pilot
+
+If you ran reviews with `amp_pat_` tokens, **drain them on the old release before upgrading**. The CLI cannot recover or archive those threads. An unresolved review can block the entire account queue.
+
+1. Stop webhook intake and manual reruns. Leave the old worker running with its original credentials. Resolve unknown outcomes there and verify in Amp that all pilot threads have stopped and been archived.
+2. Run `SELECT count(*) FROM reviews WHERE status IN ('queued','running','unknown') OR cleanup = 1;` on each account database. Require zero before stopping the old worker. If anything remains, keep the old release and credentials until recovery and cleanup finish.
+3. Snapshot the drained volume, then upgrade. Quince disables repositories bound to scoped tokens. In **Configure**, select a full-access service account credential, replace project UUIDs with `namespace/project`, then explicitly enable the desired repositories. Resume intake and revoke the retired tokens.
+
 ## Ownership and execution authority
 
 Only the [configured GitHub user](onboarding.md) can access the dashboard,

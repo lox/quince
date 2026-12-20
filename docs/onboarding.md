@@ -2,7 +2,7 @@
 
 The existing Quince process runs setup for its primary owner only. Setup adds a named key to the encrypted review configuration. It cannot replace a key, change a payer, enable a repository or start a review. Do not collect other customers’ keys on this deployment.
 
-1. Check for active reviews and take a restorable volume snapshot. No database conversion or second service is needed.
+1. [Drain any scoped pilot reviews](reviews.md#before-upgrading-from-the-scoped-http-pilot) before upgrading and take a restorable volume snapshot. No database conversion or second service is needed.
 2. On the existing `quince-reviewbot` App, add `https://quince.sh/setup/callback` as an OAuth callback. Set the Setup URL to `https://quince.sh/setup/`, enable **Redirect on update**, and leave automatic OAuth on installation off. Keep the existing webhook URL and signing secret. Verify **Members: read** and approve permission changes for each organisation before testing.
 3. Set `QUINCE_GITHUB_USER_ID` to the numeric GitHub user ID of the administrator, not an organisation or installation ID. This grants full dashboard control of the existing `AMP_OWNER_ID` account. Supply `QUINCE_GITHUB_CLIENT_ID` and `QUINCE_GITHUB_CLIENT_SECRET` from the App’s OAuth settings. Owner setup no longer reads `QUINCE_AMP_SERVICE_ACCOUNT_ID`.
 4. Deploy Quince. Open `/setup/`, sign in with GitHub and confirm the installations. Give the dedicated Amp service account’s full-access key a new name and save it. Expect **Key saved**. Setup checks only the format. Never paste the key into a PR, log or chat.

@@ -324,6 +324,9 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 		if next.Credentials[i.ExecutionCredential] == "" {
 			return errors.New("select a saved execution credential for each installation")
 		}
+		if strings.HasPrefix(next.Credentials[i.ExecutionCredential], "amp_pat_") {
+			return fmt.Errorf("%s uses a retired scoped token: select a full-access service account key and replace project UUIDs with namespace/project mappings", i.Owner)
+		}
 		if len(i.Repositories) > 100 {
 			return errors.New("at most one hundred repositories per installation")
 		}
@@ -453,6 +456,17 @@ func readConfiguration(raw []byte) (Configuration, error) {
 		}
 		if c.Integrations == nil || c.Credentials == nil {
 			return c, errors.New("invalid review configuration")
+		}
+		// Pilot UUIDs and scoped tokens cannot run on the CLI. Require explicit
+		// approval after remapping, without pausing unrelated installations.
+		for _, in := range c.Integrations {
+			for _, i := range in.Installations {
+				if strings.HasPrefix(c.Credentials[i.ExecutionCredential], "amp_pat_") {
+					for n := range i.Repositories {
+						i.Repositories[n].Enabled = false
+					}
+				}
+			}
 		}
 		return c, nil
 	}
