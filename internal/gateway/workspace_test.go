@@ -83,6 +83,10 @@ func workspaceFixture(t *testing.T, gh *reviews.GitHub) (*Gateway, *store.Store,
 test "$1:$2:$3" = projects:list:--json || exit 1
 case "$AMP_API_KEY" in sgamp_sa_new|sgamp_sa_rotated) ;; *) exit 1;; esac
 echo '[{"name":"personal","namespace":"family","repositoryURL":"https://github.com/Lox/repo.git"},
+{"name":"sporevm","namespace":"lox","repositoryURL":"git@github.com:SporeVM/sporevm.git"},
+{"name":"tools","namespace":"team","repositoryURL":"ssh://git@github.com/lox/tools.git"},
+{"name":"tools","namespace":"family","repositoryURL":"https://github.com/lox/tools/"},
+{"name":"tools","namespace":"family","repositoryURL":"https://github.com/lox/tools"},
 {"name":"cli","namespace":"family","repositoryURL":"https://github.com/sporevm/cli"},
 {"name":"archived","namespace":"family","repositoryURL":"https://github.com/lox/repo","archived":true},
 {"name":"other","namespace":"family","repositoryURL":"https://example.com/lox/other","remoteURLs":["https://github.com/lox/other"]}]'
@@ -144,6 +148,45 @@ func TestWorkspaceDiscovery(t *testing.T) {
 	full := formRequest(h, cookie, "GET", path, nil).Body.String()
 	if !strings.Contains(full, "lox/new") || !strings.Contains(full, "sporevm/cli") || !strings.Contains(full, "Some repositories may be missing") {
 		t.Fatal("non-JavaScript discovery did not preserve existing repositories and warning")
+	}
+}
+
+func TestProjectPreview(t *testing.T) {
+	g, _, _ := workspaceFixture(t, &reviews.GitHub{})
+	h, cookie := adminUI(t, g)
+	_, rev := g.Reviews.Snapshot()
+	form := url.Values{"step": {"preview"}, "revision": {rev}, "account": {"family"}, "repository": {"sporevm/sporevm", "lox/other", "lox/tools"}, "action": {"enable"}}
+	post := func() *httptest.ResponseRecorder { return formRequest(h, cookie, "POST", "/repositories", form) }
+	body := post().Body.String()
+	for _, want := range []string{"Matched · lox/sporevm", "1 matched · 1 to choose · 1 missing", "family/tools, team/tools", "Review 2 with matches"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if strings.Contains(body, `name="billing"`) {
+		t.Fatal("blocked preview offered billing consent")
+	}
+	form.Set("step", "matched")
+	form["matched"] = []string{"sporevm/sporevm", "lox/tools"}
+	body = post().Body.String()
+	if strings.Contains(body, "lox/other") || !strings.Contains(body, `name="billing"`) || !strings.Contains(body, "2 selected") {
+		t.Fatal("expected a fresh preview of only the matched repositories")
+	}
+	if !strings.Contains(body, `<option value="">Choose a project</option><option>family/tools</option><option>team/tools</option></select>`) {
+		t.Fatal("expected one option per project and no default choice")
+	}
+	if !strings.Contains(body, "turn on reviews for 2 repositories") {
+		t.Fatal("missing new enablement warning")
+	}
+	form.Set("step", "confirm")
+	form["repository"] = form["matched"]
+	form.Set("billing", "on")
+	form.Set("project:sporevm/sporevm", "lox/sporevm")
+	if post().Code != 400 {
+		t.Fatal("accepted ambiguous project without a choice")
+	}
+	if _, now := g.Reviews.Snapshot(); now != rev {
+		t.Fatal("preview or invalid choice changed configuration")
 	}
 }
 

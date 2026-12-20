@@ -81,22 +81,33 @@
 {{range .Changes}}<p class="sub">{{if not $one}}{{.After.Name}} · {{end}}Reviews {{if .Before.Enabled}}on{{else}}off{{end}}{{with .Before.ExecutionCredential}} · {{.}}{{end}}{{with .Before.Project}} · {{.}}{{end}}</p>{{end}}
 <label>Reviews<select name="action"><option value="enable">Enable reviews</option><option value="disable">Disable reviews</option></select></label>
 <label>Amp service account<select name="account"><option value="">Choose an account to enable reviews</option>{{range .Accounts}}<option {{if eq . $.Account}}selected{{end}}>{{.}}</option>{{end}}</select></label>
-<p class="help">Quince matches the primary GitHub URL in Amp before you confirm. Disabling keeps existing assignments. <a href="/setup/">Connect account</a></p>
+<p class="help">Quince checks the primary GitHub URL of projects this account can access. The Amp namespace can differ from the GitHub owner. Disabling keeps existing assignments. <a href="/setup/">Connect account</a></p>
 {{if $one}}<details><summary>Review rules</summary>{{template "rules" $first}}</details>{{end}}
 <div class="ws-line"><a class="button" href="/repositories">Cancel</a><button class="primary" name="step" value="preview">Review changes</button></div>
 {{else}}
-<h1>Confirm changes</h1><p class="sub">{{len .Changes}} selected · All other repositories stay unchanged.</p>
+<h1>{{if .Missing}}Review project matches{{else}}Confirm changes{{end}}</h1><p class="sub">{{len .Changes}} selected · All other repositories stay unchanged.</p>
 <input type="hidden" name="action" value="{{.Action}}"><input type="hidden" name="account" value="{{.Account}}">
-{{range .Changes}}<h2>{{.After.Name}}</h2><div class="ws-pair"><div class="ws-list"><small>Now · {{if .Before.Enabled}}On{{else}}Off{{end}}</small><strong>{{or .Before.ExecutionCredential "Unassigned"}}</strong><small>{{.Before.Project}}</small></div>
+{{if $first.Enabled}}<h2>{{.Account}} · {{.Matched}} matched · {{.Ambiguous}} to choose · {{.Missing}} missing</h2>{{end}}
+{{if .Missing}}
+<p>No matching project for {{.Missing}} {{if eq .Missing 1}}repository{{else}}repositories{{end}}. Quince found {{.Indexed}} distinct primary GitHub {{if eq .Indexed 1}}URL{{else}}URLs{{end}} across active projects visible to <strong>{{.Account}}</strong>. Check project access and URLs in Amp, or go back to choose another account.</p>
+<details class="ws-list" {{if le .Missing 5}}open{{end}}><summary>View missing matches ({{.Missing}}) · Current assignments stay unchanged</summary>
+{{range .Changes}}{{if .Matches}}<input type="hidden" name="matched" value="{{.After.Name}}">{{else}}<div class="ws-line"><strong>{{.After.Name}}</strong><span>{{if .Before.Enabled}}On{{else}}Off{{end}} · {{or .Before.ExecutionCredential "Unassigned"}}{{with .Before.Project}} · {{.}}{{end}}</span></div>{{end}}{{end}}</details>
+<div class="ws-line"><button name="step" value="back" formnovalidate>Back</button><button name="step" value="preview" formnovalidate>Check again</button>{{if .Available}}<button class="primary" name="step" value="matched" formnovalidate>Review {{.Available}} with matches</button>{{end}}</div>
+{{end}}
+{{range .Changes}}{{if and .After.Enabled (not .Matches)}}{{continue}}{{end}}<h2>{{.After.Name}}</h2><div class="ws-pair"><div class="ws-list"><small>Now · {{if .Before.Enabled}}On{{else}}Off{{end}}</small><strong>{{or .Before.ExecutionCredential "Unassigned"}}</strong><small>{{.Before.Project}}</small></div>
 <div class="ws-list"><small>After confirmation · {{if .After.Enabled}}On{{else}}Off{{end}}</small><strong>{{.After.ExecutionCredential}}</strong>
-{{if not .After.Enabled}}<small>{{.After.Project}}</small>{{else if not .Matches}}<p class="error">No matching project. Check the primary GitHub URL and access in Amp.</p>
+{{if not .After.Enabled}}<small>{{.After.Project}}</small>
 {{else if eq (len .Matches) 1}}<small>Matched · {{.After.Project}}</small><input type="hidden" name="project:{{.After.Name}}" value="{{.After.Project}}">
+{{else if $.Missing}}<small>Choose on the next step: {{range $i, $project := .Matches}}{{if $i}}, {{end}}{{$project}}{{end}}</small>
 {{else}}<label>Multiple matches<select required name="project:{{.After.Name}}"><option value="">Choose a project</option>{{range .Matches}}<option>{{.}}</option>{{end}}</select></label>{{end}}</div></div>{{end}}
 {{if $one}}<input type="hidden" name="severity" value="{{$first.FailOn}}"><input type="hidden" name="visibility" value="{{$first.Visibility}}"><input type="hidden" name="minutes" value="{{$first.TimeoutMinutes}}">
 <p>Fail on {{or $first.FailOn .App.FailOn}} or above · {{or $first.Visibility .App.Visibility}} · {{or $first.TimeoutMinutes .App.TimeoutMinutes}} min</p>{{end}}
+{{if not .Missing}}
+{{if .TurningOn}}<p><strong>This will turn on reviews for {{.TurningOn}} {{if eq .TurningOn 1}}repository{{else}}repositories{{end}}.</strong> To change accounts only, select repositories filtered to On.</p>{{end}}
 <p class="note">Changing assignments or rules can stop active and queued reviews. Completed reviews keep their original account.</p>
-{{if and $first.Enabled (not .Blocked)}}<label><input type="checkbox" name="billing" required>I agree to use credits through <strong>{{.Account}}</strong>. This is a saved key label. Check billing in Amp. Open PRs updated in the last seven days can trigger charges as soon as reviews are on.</label>{{end}}
-<div class="ws-line"><button name="step" value="back" formnovalidate>Back</button><button class="primary" name="step" value="confirm" {{if .Blocked}}disabled{{end}}>Update {{len .Changes}} {{if $one}}repository{{else}}repositories{{end}}</button></div>
+{{if $first.Enabled}}<label><input type="checkbox" name="billing" required>I agree to use credits through <strong>{{.Account}}</strong>. This is a saved key label. Check billing in Amp. Open PRs updated in the last seven days can trigger charges as soon as reviews are on.</label>{{end}}
+<div class="ws-line"><button name="step" value="back" formnovalidate>Back</button><button class="primary" name="step" value="confirm">Update {{len .Changes}} {{if $one}}repository{{else}}repositories{{end}}</button></div>
+{{end}}
 {{end}}{{end}}
 
 {{define "rules"}}
