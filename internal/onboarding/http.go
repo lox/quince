@@ -124,7 +124,7 @@ func deny(w http.ResponseWriter) { render(w, view{Status: 403, Step: "denied"}) 
 
 type view struct {
 	Step, Slug, Ticket, Destination, Actor string
-	Error, Credential, App                 string
+	Error, Credential                      string
 	Status                                 int
 	Owners                                 []claim
 	Unavailable                            bool
@@ -171,8 +171,8 @@ var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
 <label for="name">Credential name</label><input id="name" name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,99}" placeholder="quince" spellcheck="false">
 <label for="token">Service account full-access key</label><input type="password" name="token" id="token" required autocomplete="new-password" aria-describedby="token-help"><p id="token-help">Starts with <code>sgamp_sa_</code>. Quince stores it encrypted.</p>
 <button>Save key</button></form>
-<a class="button setup-secondary" href="/repositories?app={{.App}}">Use a saved account</a>
-{{else if eq .Step "saved"}}<h1>Key saved</h1><p>Quince saved <strong>{{.Credential}}</strong> without changing any active reviews. Choose repositories and confirm their Amp projects before spending credits.</p><a class="button primary" href="/repositories?app={{.App}}&amp;account={{.Credential}}">Choose repositories</a>
+<a class="button setup-secondary" href="/repositories">Use a saved account</a>
+{{else if eq .Step "saved"}}<h1>Key saved</h1><p>Quince saved <strong>{{.Credential}}</strong> without changing any active reviews. Choose repositories and confirm their Amp projects before spending credits.</p><a class="button primary" href="/repositories?account={{.Credential}}">Choose repositories</a>
 {{else if eq .Step "connect"}}<h1>Connect Amp</h1>
 {{if eq .Status 502}}<p role="alert">GitHub couldn’t confirm ownership. We didn’t save your token. Enter it again to retry.</p>{{end}}
 <p>Only an Amp workspace admin can create this token. Setup won’t start reviews or spend credits.</p>

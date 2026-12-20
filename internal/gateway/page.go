@@ -23,7 +23,7 @@ type Gateway struct {
 	Reviews *reviews.Service
 }
 
-//go:embed assets/reviews.js assets/workspace.js
+//go:embed assets/workspace.js
 var assets embed.FS
 
 var page = template.Must(template.New("page").Funcs(reviewTemplateFuncs).Funcs(template.FuncMap{
@@ -48,7 +48,6 @@ func parseForm(w http.ResponseWriter, r *http.Request, limit int64) error {
 
 func (g *Gateway) UI() http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("GET /assets/reviews.js", http.FileServerFS(assets))
 	mux.Handle("GET /assets/workspace.js", http.FileServerFS(assets))
 	for _, path := range []string{"/repositories", "/connections", "/settings"} {
 		mux.HandleFunc("GET "+path, g.workspacePage)

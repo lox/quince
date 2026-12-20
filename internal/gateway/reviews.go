@@ -3,7 +3,6 @@ package gateway
 import (
 	"crypto/rand"
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -303,10 +302,6 @@ func (g *Gateway) registerReviews(mux *http.ServeMux) {
 		target := url.URL{Path: "/", RawQuery: r.URL.RawQuery}
 		http.Redirect(w, r, target.String(), http.StatusPermanentRedirect)
 	})
-	mux.HandleFunc("POST /integrations/reviews", g.saveReviews)
-	mux.HandleFunc("GET /integrations/reviews/{id}/repositories", g.reviewInstallationRepositories)
-	mux.HandleFunc("GET /integrations/reviews/{id}/installations", g.reviewInstallations)
-	mux.HandleFunc("POST /integrations/reviews/{id}/pending/{action}", g.reviewPending)
 	mux.HandleFunc("POST /integrations/reviews/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
 		if g.Reviews == nil {
 			http.Error(w, "Reviews unavailable", 503)
@@ -345,7 +340,7 @@ func (g *Gateway) registerReviews(mux *http.ServeMux) {
 			return
 		}
 		if err != nil {
-			g.renderReviews(w, r, message, nil, nil)
+			g.renderReviews(w, r, message)
 			return
 		}
 		destination := "/"
@@ -358,186 +353,19 @@ func (g *Gateway) registerReviews(mux *http.ServeMux) {
 	})
 }
 
-func (g *Gateway) reviewInstallations(w http.ResponseWriter, r *http.Request) {
-	if g.Reviews == nil || g.cfg.Demo {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "application/json")
-	found, err := g.Reviews.DiscoverInstallations(r.Context(), r.PathValue("id"))
-	if err != nil {
-		w.WriteHeader(http.StatusBadGateway)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
-		return
-	}
-	_ = json.NewEncoder(w).Encode(map[string][]reviews.DiscoveredInstallation{"installations": found})
-}
-
-// reviewInstallationRepositories feeds the "Add from GitHub" picker. It only
-// lists names; adding a row still needs an explicit save that verifies it.
-func (g *Gateway) reviewInstallationRepositories(w http.ResponseWriter, r *http.Request) {
-	if g.Reviews == nil {
-		http.Error(w, "Reviews unavailable", 503)
-		return
-	}
-	id := r.PathValue("id")
-	var names []string
-	var err error
-	if g.cfg.Demo {
-		// The demo never calls GitHub: offer fixed fake names per installation.
-		in, ok := g.Reviews.Configuration().Integrations[id]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		for _, i := range in.Installations {
-			for _, repo := range i.Repositories {
-				names = append(names, repo.Name)
-			}
-			for _, name := range []string{"fly-mcp", "gh-review-bot", "pinned-models", "website"} {
-				names = append(names, i.Owner+"/"+name)
-			}
-		}
-		slices.Sort(names)
-		names = slices.Compact(names)
-	} else {
-		names, err = g.Reviews.InstallationRepositories(r.Context(), id)
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if err != nil {
-		w.WriteHeader(http.StatusBadGateway)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
-		return
-	}
-	_ = json.NewEncoder(w).Encode(map[string][]string{"repositories": names})
-}
-
-// reviewPending approves or ignores a repository awaiting approval. Approval
-// saves an enabled row through the normal verified save.
-func (g *Gateway) reviewPending(w http.ResponseWriter, r *http.Request) {
-	if g.Reviews == nil {
-		http.Error(w, "Reviews unavailable", 503)
-		return
-	}
-	if parseForm(w, r, 4096) != nil {
-		http.Error(w, "Invalid form", 400)
-		return
-	}
-	id, repo := r.PathValue("id"), r.PostForm.Get("repository")
-	var err error
-	switch r.PathValue("action") {
-	case "approve":
-		if !g.cfg.Demo {
-			http.Error(w, "Choose an account in Repositories before enabling reviews.", http.StatusConflict)
-			return
-		}
-		err = g.Reviews.ApprovePending(r.Context(), id, repo, r.PostForm.Get("project"), g.cfg.Demo)
-	case "ignore":
-		err = g.Reviews.IgnorePending(r.Context(), id, repo)
-	default:
-		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
-		r.URL.RawQuery = url.Values{"app": {id}}.Encode()
-		g.renderReviews(w, r, err.Error(), nil, nil)
-		return
-	}
-	http.Redirect(w, r, "/?"+url.Values{"saved": {"1"}, "app": {id}}.Encode(), http.StatusSeeOther)
-}
-
 func (g *Gateway) reviewsPage(w http.ResponseWriter, r *http.Request) {
-	g.renderReviews(w, r, "", nil, nil)
+	g.renderReviews(w, r, "")
 }
 
-type reviewInstallationView struct {
-	Index string
-	reviews.Installation
-}
-
-type reviewRepositoryView struct {
-	Index string
-	reviews.Repository
-}
-
-// Overrides summarises a row's non-default settings for its compact chip.
-func (r reviewRepositoryView) Overrides() string {
-	var parts []string
-	if r.FailOn != "" {
-		parts = append(parts, "fail on "+r.FailOn)
-	}
-	if r.Visibility != "" {
-		parts = append(parts, r.Visibility)
-	}
-	if r.TimeoutMinutes != 0 {
-		parts = append(parts, strconv.Itoa(r.TimeoutMinutes)+" min")
-	}
-	if len(parts) == 0 {
-		return "Defaults"
-	}
-	return strings.Join(parts, " · ")
-}
-
-// renderReviews shows one repository list across installations. A rejected
-// form passes its submitted rows, including any that matched no installation.
-func (g *Gateway) renderReviews(w http.ResponseWriter, r *http.Request, message string, values *reviews.Integration, rows []reviews.Repository) {
+func (g *Gateway) renderReviews(w http.ResponseWriter, r *http.Request, message string) {
 	if g.Reviews == nil {
 		http.Error(w, "Reviews unavailable", 503)
 		return
 	}
-	config, revision := g.Reviews.Snapshot()
-	selected := reviews.Integration{Settings: reviews.Settings{FailOn: "high", Visibility: "private", TimeoutMinutes: 30}}
-	if a, ok := config.Integrations[r.URL.Query().Get("app")]; ok {
-		selected = a
-	}
-	if values != nil {
-		// A concurrent save during GitHub verification invalidates the submitted
-		// rows. Never give those rows a fresh revision for a retry.
-		if !g.cfg.Demo && r.PostForm.Get("revision") != revision {
-			http.Error(w, "Configuration changed. Reload before editing.", http.StatusConflict)
-			return
-		}
-		selected = *values
-		selected.PrivateKey, selected.WebhookSecret = "", ""
-	}
-	_, existing := config.Integrations[selected.ID]
-	editing := existing || values != nil || r.URL.Query().Get("new") == "1"
-	var installations []reviewInstallationView
-	for n, i := range selected.Installations {
-		installations = append(installations, reviewInstallationView{Index: strconv.Itoa(n), Installation: i})
-		if values == nil {
-			for _, repo := range i.Repositories {
-				repo.ExecutionCredential = repo.Account(i)
-				rows = append(rows, repo)
-			}
-		}
-	}
-	if values == nil {
-		slices.SortFunc(rows, func(a, b reviews.Repository) int { return strings.Compare(a.Name, b.Name) })
-	}
-	var repositories []reviewRepositoryView
-	enabled := 0
-	for n, repo := range rows {
-		repositories = append(repositories, reviewRepositoryView{Index: strconv.Itoa(n), Repository: repo})
-		if repo.Enabled {
-			enabled++
-		}
-	}
-	pendingCounts := map[string]int{}
+	config := g.Reviews.Configuration()
+	pending := 0
 	for id := range config.Integrations {
-		pendingCounts[id] = len(g.Reviews.Pending(id))
-	}
-	credentials := map[string]bool{}
-	for id := range config.Credentials {
-		credentials[id] = true
-	}
-	if values != nil {
-		for _, id := range r.PostForm["credential_name"] {
-			if _, exists := credentials[id]; !exists {
-				credentials[id] = false
-			}
-		}
+		pending += len(g.Reviews.Pending(id))
 	}
 	// Filter options come from configuration; unknown values are ignored.
 	var filterRepositories []string
@@ -590,117 +418,18 @@ func (g *Gateway) renderReviews(w http.ResponseWriter, r *http.Request, message 
 		http.Error(w, "Review history unavailable", 503)
 		return
 	}
-	var usage []reviews.DailyUsage
-	if !editing {
-		usage, err = g.Reviews.UsageSummary(r.Context(), time.Now())
-		if err != nil {
-			http.Error(w, "Review usage unavailable", 503)
-			return
-		}
+	usage, err := g.Reviews.UsageSummary(r.Context(), time.Now())
+	if err != nil {
+		http.Error(w, "Review usage unavailable", 503)
+		return
 	}
 	if message != "" {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusBadRequest)
 	}
-	g.render(w, r, map[string]any{"Section": "integrations", "ReviewsPage": true, "ReviewApps": config.Integrations, "ReviewApp": selected, "ReviewExisting": existing, "ReviewEditing": editing,
-		"Revision": revision, "ReviewInstallations": installations, "ReviewRepositories": repositories, "ReviewEnabledRepositories": enabled, "ReviewCredentials": credentials,
-		"ReviewInstallationTemplate": reviewInstallationView{Index: "__i__"}, "ReviewRepositoryTemplate": reviewRepositoryView{Index: "__r__", Repository: reviews.Repository{Name: "__name__"}},
-		"ReviewPending": g.Reviews.Pending(selected.ID), "ReviewUnsaved": values != nil, "ReviewPendingCounts": pendingCounts,
-		"ReviewJobs": jobs, "ReviewFilter": filter, "ReviewRefresh": template.URL(refreshURL), "ReviewFilterRepositories": filterRepositories, "ReviewStatuses": store.ReviewStatuses, "ReviewUsage": usage, "ReviewWebhook": strings.TrimRight(g.cfg.BaseURL, "/") + "/webhooks/reviews/" + g.Reviews.Route() + "/", "Error": message, "Saved": r.URL.Query().Get("saved") == "1", "ReviewDemo": g.cfg.Demo})
-}
-
-func (g *Gateway) saveReviews(w http.ResponseWriter, r *http.Request) {
-	if g.Reviews == nil {
-		http.Error(w, "Reviews unavailable", 503)
-		return
-	}
-	if parseForm(w, r, 128<<10) != nil {
-		http.Error(w, "Invalid form", 400)
-		return
-	}
-	f := r.PostForm
-	a := reviews.Integration{ID: strings.TrimSpace(f.Get("id")), PrivateKey: f.Get("private_key"), WebhookSecret: f.Get("webhook_secret"), Enabled: f.Get("enabled") == "on", Settings: reviews.Settings{FailOn: f.Get("fail_on"), Visibility: f.Get("visibility")}}
-	a.AppID, _ = strconv.ParseInt(f.Get("app_id"), 10, 64)
-	a.TimeoutMinutes, _ = strconv.Atoi(f.Get("timeout"))
-	if len(f["installation"]) > 20 || len(f["credential_name"]) > 20 || len(f["credential_name"]) != len(f["credential_key"]) {
-		http.Error(w, "Invalid configuration size", 400)
-		return
-	}
-	credentials := map[string]string{}
-	config, revision := g.Reviews.Snapshot()
-	if f.Get("revision") != revision && !g.cfg.Demo {
-		http.Error(w, "Configuration changed. Reload before editing.", http.StatusConflict)
-		return
-	}
-	saved := config.Credentials
-	for n, id := range f["credential_name"] {
-		if _, exists := saved[id]; !exists && (strings.HasPrefix(id, "sgamp_") || strings.HasPrefix(id, "amp_pat_")) {
-			http.Error(w, "Use a credential name separate from your key", 400)
-			return
-		}
-		if _, duplicate := credentials[id]; duplicate {
-			http.Error(w, "Duplicate credential name", 400)
-			return
-		}
-		credentials[id] = f["credential_key"][n]
-	}
-	installations := map[string]int{}
-	for _, token := range f["installation"] {
-		prefix := "i." + token
-		i := reviews.Installation{Owner: f.Get(prefix + ".owner"), ExecutionCredential: f.Get(prefix + ".credential")}
-		i.ID, _ = strconv.ParseInt(f.Get(prefix+".id"), 10, 64)
-		installations[strings.ToLower(strings.TrimSpace(i.Owner))] = len(a.Installations)
-		a.Installations = append(a.Installations, i)
-	}
-	if len(f["repository"]) > 20*100 {
-		http.Error(w, "Too many repositories", 400)
-		return
-	}
-	var rows []reviews.Repository
-	for _, row := range f["repository"] {
-		p := "r." + row
-		repo := reviews.Repository{Name: f.Get(p + ".name"), ExecutionCredential: f.Get(p + ".credential"), Project: f.Get(p + ".project"), Enabled: f.Get(p+".enabled") == "on",
-			Settings: reviews.Settings{FailOn: f.Get(p + ".fail_on"), Visibility: f.Get(p + ".visibility")}}
-		if raw := f.Get(p + ".timeout"); raw != "" {
-			var err error
-			repo.TimeoutMinutes, err = strconv.Atoi(raw)
-			if err != nil || repo.TimeoutMinutes == 0 {
-				repo.TimeoutMinutes = -1
-			}
-		}
-		rows = append(rows, repo)
-	}
-	// The owner/ prefix assigns each row to its installation. Owners must be
-	// distinct so the assignment is unambiguous; unmatched rows are never dropped.
-	if len(installations) != len(a.Installations) {
-		g.renderReviews(w, r, "each installation needs a distinct GitHub owner", &a, rows)
-		return
-	}
-	for _, repo := range rows {
-		owner, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(repo.Name)), "/")
-		n, ok := installations[owner]
-		if !ok {
-			g.renderReviews(w, r, fmt.Sprintf("no installation for GitHub owner %q (repository %s); add the installation or remove the repository", owner, repo.Name), &a, rows)
-			return
-		}
-		a.Installations[n].Repositories = append(a.Installations[n].Repositories, repo)
-	}
-	var err error
-	if g.cfg.Demo {
-		a.Enabled = false
-		err = g.Reviews.SaveDraft(r.Context(), a, credentials)
-	} else {
-		for _, key := range credentials {
-			if key != "" && !reviews.ValidServiceKey(key) {
-				g.renderReviews(w, r, "Use a dedicated Amp service account full-access key starting with sgamp_sa_.", &a, rows)
-				return
-			}
-		}
-		err = g.Reviews.SaveWorkspace(r.Context(), a, credentials, revision)
-	}
-	if err != nil {
-		g.renderReviews(w, r, err.Error(), &a, rows)
-		return
-	}
-	http.Redirect(w, r, "/?saved=1&app="+a.ID, http.StatusSeeOther)
+	g.render(w, r, map[string]any{
+		"ReviewJobs": jobs, "ReviewFilter": filter, "ReviewRefresh": template.URL(refreshURL),
+		"ReviewFilterRepositories": filterRepositories, "ReviewStatuses": store.ReviewStatuses,
+		"ReviewUsage": usage, "Pending": pending, "Error": message, "ReviewDemo": g.cfg.Demo,
+	})
 }

@@ -404,9 +404,9 @@ func (b Broker) handler(prefix string, service *reviews.Service, sessions *cache
 			}
 			return
 		}
-		var app string
+
 		if local {
-			app, err = b.connectOwners(r.Context(), service, owners)
+			_, err = b.connectOwners(r.Context(), service, owners)
 			if err != nil {
 				render(w, view{Step: "unavailable", Status: 502, Destination: b.Origin + prefix})
 				return
@@ -418,7 +418,7 @@ func (b Broker) handler(prefix string, service *reviews.Service, sessions *cache
 				render(w, view{Step: "connect", Local: true, Status: 400, Ticket: confirmations.put(t), Error: err.Error()})
 				return
 			}
-			render(w, view{Step: "saved", Credential: name, App: app})
+			render(w, view{Step: "saved", Credential: name})
 			return
 		}
 		var next string
@@ -430,7 +430,7 @@ func (b Broker) handler(prefix string, service *reviews.Service, sessions *cache
 			}
 		}
 		if local {
-			render(w, view{Step: "connect", Ticket: next, Local: true, App: app})
+			render(w, view{Step: "connect", Ticket: next, Local: true})
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

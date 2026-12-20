@@ -29,7 +29,8 @@ func TestUnmappedRepositoriesAwaitApproval(t *testing.T) {
 	if len(pending) != 2 || pending[0].Repository != "lox/ignored" || pending[1].Repository != "lox/repo" || pending[1].RepositoryID != 44 || pending[1].Number != p.Number || pending[1].InstallationID != 11 {
 		t.Fatalf("pending: %+v", pending)
 	}
-	if err := s.IgnorePending(t.Context(), "lox", "lox/ignored"); err != nil {
+	_, rev := s.Snapshot()
+	if err := s.IgnorePending(t.Context(), "lox", "lox/ignored", rev); err != nil {
 		t.Fatal(err)
 	}
 	// Both lists are persisted; an ignored repository stays hidden on new deliveries.
@@ -41,17 +42,27 @@ func TestUnmappedRepositoriesAwaitApproval(t *testing.T) {
 	if pending := s.Pending("lox"); len(pending) != 1 || pending[0].Repository != "lox/repo" {
 		t.Fatalf("ignored repository returned or state was lost: %+v", pending)
 	}
-	if err := s.ApprovePending(t.Context(), "lox", "lox/stranger", "", false); err == nil {
-		t.Fatal("approved a repository that was never awaiting approval")
+	approve := func() error {
+		c, revision := s.Snapshot()
+		in := c.Integrations["lox"]
+		in.Installations[0].Repositories = []Repository{{Name: "lox/repo", Project: "work/reviewed", Enabled: true}}
+		return s.SaveWorkspace(t.Context(), in, nil, revision)
+	}
+	_, rev = s.Snapshot()
+	if err := s.IgnorePending(t.Context(), "lox", "lox/stranger", rev); err == nil {
+		t.Fatal("ignored a repository that was never pending")
 	}
 	// A same-name repository with another ID (recreated since GitHub sent the
 	// event) must not be approved in its place.
 	deliver(t, s, a, p, "d6", "pull_request", "synchronize", func(m map[string]any) { m["repository"].(map[string]any)["id"] = 999 })
-	if err := s.ApprovePending(t.Context(), "lox", "lox/repo", "work/reviewed", false); err == nil || len(s.Configuration().Integrations["lox"].Installations[0].Repositories) != 0 {
+	if err := s.IgnorePending(t.Context(), "lox", "lox/repo", rev); err == nil {
+		t.Fatal("stale ignore hid the replacement repository")
+	}
+	if err := approve(); err == nil || len(s.Configuration().Integrations["lox"].Installations[0].Repositories) != 0 {
 		t.Fatalf("approved a recreated repository: %v", err)
 	}
 	deliver(t, s, a, p, "d7", "pull_request", "synchronize", nil)
-	if err := s.ApprovePending(t.Context(), "lox", "lox/repo", "work/reviewed", false); err != nil {
+	if err := approve(); err != nil {
 		t.Fatal(err)
 	}
 	row := s.Configuration().Integrations["lox"].Installations[0].Repositories

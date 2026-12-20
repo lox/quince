@@ -1,27 +1,44 @@
 {{define "tabs"}}
 <nav class="workspace-tabs" aria-label="Workspace">
 <a href="/" {{if not .Tab}}aria-current="page"{{end}}>Reviews</a>
-<a href="/repositories?app={{.Workspace.App.ID}}" {{if eq .Tab "repositories"}}aria-current="page"{{end}}>Repositories</a>
-<a href="/connections?app={{.Workspace.App.ID}}" {{if eq .Tab "connections"}}aria-current="page"{{end}}>Connections</a>
-<a href="/settings?app={{.Workspace.App.ID}}" {{if eq .Tab "settings"}}aria-current="page"{{end}}>Settings</a>
+<a href="/repositories" {{if eq .Tab "repositories"}}aria-current="page"{{end}}>Repositories</a>
+<a href="/connections" {{if eq .Tab "connections"}}aria-current="page"{{end}}>Connections</a>
+<a href="/settings" {{if eq .Tab "settings"}}aria-current="page"{{end}}>Settings</a>
 </nav>
 {{end}}
 
 {{define "workspace"}}
 <div class="workspace">
-{{if gt (len .Apps) 1}}<nav class="actions">GitHub App: {{range .Apps}}{{if eq . $.App.ID}}<strong>{{.}}</strong>{{else}}<a href="/{{$.Tab}}?app={{.}}">{{.}}</a>{{end}}{{end}}</nav>{{end}}
-{{if .Error}}<p class="error" role="alert">{{.Error}} <a href="/{{.Tab}}?app={{.App.ID}}">Reload</a></p>{{else if .Saved}}<p class="success" role="status">Changes saved.</p>{{end}}
-{{if not .App.ID}}<h1>Connect GitHub</h1><p>Set up a GitHub App before choosing repositories.</p><a class="button primary" href="/?new=1">Add integration</a>
+{{if .Error}}<p class="error" role="alert">{{.Error}} <a href="/{{.Tab}}">Reload</a></p>{{else if .Saved}}<p class="success" role="status">Changes saved.</p>{{end}}
+{{if not .App.ID}}<h1>GitHub unavailable</h1><p>Ask the deployment owner to configure Quince’s GitHub App.</p>
+{{else if and (eq .Tab "connections") .Account}}
+<a href="/connections">← Connections</a>
+<h1>Replace key for {{.Account}}</h1>
+<p class="sub">Use a new full-access key from the same Amp service account. To change accounts, reassign repositories instead.</p>
+<form method="post" action="/connections?replace={{.Account}}" autocomplete="off">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<div class="ws-list">
+<h2>Enabled repositories · {{index .Usage .Account}}</h2>
+{{range .Rows}}{{if and .Enabled (eq .ExecutionCredential $.Account)}}<div class="ws-line"><strong>{{.Name}}</strong><span>{{.Project}}</span></div>{{end}}{{end}}
+</div>
+<p class="note">Wait for reviews and thread cleanup to finish. Replacing the key stops affected work and can leave old threads unarchived.</p>
+<label>New full-access key<input name="key" type="password" autocomplete="new-password" placeholder="sgamp_sa_…" required></label>
+<div class="ws-line"><label><input type="checkbox" name="billing" required>I confirm this account will pay for future reviews.</label></div>
+<div class="ws-line"><a class="button" href="/connections">Cancel</a><button class="primary">Replace key</button></div></form>
+{{else if and (eq .Tab "connections") .Owner}}
+<a href="/connections">← Connections</a>
+<h1>Disconnect {{.Owner}}?</h1>
+{{if .Blocked}}<p>Turn off reviews for all repositories in {{.Owner}} before disconnecting.</p><a class="button" href="/repositories?owner={{.Owner}}">Manage repositories</a>
+{{else}}<p>Quince will forget the repository settings for {{.Owner}} and keep review history. To revoke access, uninstall Quince on GitHub.</p>
+<form class="ws-line" method="post" action="/connections?disconnect={{.Owner}}"><input type="hidden" name="revision" value="{{.Revision}}"><a class="button" href="/connections">Cancel</a><button class="danger" name="disconnect" value="{{.Owner}}">Disconnect {{.Owner}}</button></form>{{end}}
 {{else if eq .Tab "connections"}}
 <h1>Connections</h1><p class="sub">GitHub controls repository access. Amp service accounts run reviews and use credits.</p>
 <div class="ws-line"><h2>GitHub accounts</h2><a href="/setup/">Connect GitHub</a></div>
-<div class="ws-list">{{range .App.Installations}}<div class="ws-line"><div><strong>{{.Owner}}</strong><small>{{len .Repositories}} configured</small></div><a class="button" href="/repositories?app={{$.App.ID}}&amp;owner={{.Owner}}">Repositories</a></div>{{else}}<p>No accounts approved yet.</p>{{end}}</div>
+<div class="ws-list">{{range .App.Installations}}<div class="ws-line"><div><strong>{{.Owner}}</strong><small>{{len .Repositories}} configured</small></div><div class="actions"><a href="/connections?disconnect={{.Owner}}">Disconnect</a><a class="button" href="/repositories?owner={{.Owner}}">Repositories</a></div></div>{{else}}<p>No accounts approved yet.</p>{{end}}</div>
 <div class="ws-line"><h2>Amp service accounts</h2><a href="/setup/">Connect account</a></div>
-<div class="ws-list">{{range .Accounts}}<div class="ws-line"><div><strong>{{.}}</strong><small>{{index $.Usage .}} enabled across all Apps</small></div><a class="button" href="/repositories?app={{$.App.ID}}&amp;account={{.}}">Assign repositories</a></div>{{else}}<p>No keys saved yet.</p>{{end}}</div>
-<p class="sub">Saving a key doesn’t move repositories. Rotating a key affects every repository using it.</p>
-<div class="ws-line"><a href="/?app={{.App.ID}}">Manage keys and GitHub App settings →</a><a href="/?new=1">Add integration</a></div>
+<div class="ws-list">{{range .Accounts}}<div class="ws-line"><div><strong>{{.}}</strong><small>{{index $.Usage .}} enabled</small></div><div class="actions"><a href="/connections?replace={{.}}">Replace key</a><a class="button" href="/repositories?account={{.}}">Assign repositories</a></div></div>{{else}}<p>No keys saved yet.</p>{{end}}</div>
 {{else if eq .Tab "settings"}}
-<h1>Settings</h1><p class="sub">Defaults for {{.App.ID}}. Repository rules take precedence.</p>
+<h1>Settings</h1><p class="sub">These defaults apply unless a repository has its own rules.</p>
 <form method="post" class="ws-list"><input type="hidden" name="revision" value="{{.Revision}}">
 <div class="ws-line"><div><strong>Automatic reviews · {{if .App.Enabled}}On{{else}}Paused{{end}}</strong><small>{{.Enabled}} repositories enabled</small></div>
 {{if .App.Enabled}}<button name="action" value="pause">Pause all</button>{{else}}<label><input type="checkbox" required name="billing">I agree to charges for eligible open PRs.</label><button name="action" value="resume">Resume all</button>{{end}}</div></form>
@@ -30,13 +47,16 @@
 <p class="help">Pausing or changing effective rules can stop queued and running reviews.</p>
 <div class="ws-line"><button type="reset">Discard</button><button class="primary" name="action" value="defaults">Save defaults</button></div></form>
 {{else}}
-{{if not .App.Enabled}}<p class="note">Reviews are paused for {{.App.ID}}. <a href="/settings?app={{.App.ID}}">Resume in Settings</a>.</p>{{end}}
-<form method="post" action="/repositories?app={{.App.ID}}">
+{{if not .App.Enabled}}<p class="note">Reviews are paused. <a href="/settings">Resume in Settings</a>.</p>{{end}}
+{{if .Pending}}<form id="pending-actions" method="post" action="/repositories"><input type="hidden" name="revision" value="{{.Revision}}"></form>{{end}}
+<form method="post" action="/repositories">
 <input type="hidden" name="revision" value="{{.Revision}}">
 {{if .Changes}}{{template "assignment" .}}{{else}}
 <input type="hidden" name="account" value="{{.Account}}">
-<div class="ws-line"><div><h1>Repositories</h1><p class="sub">{{.Enabled}} of {{len .Rows}} enabled · {{len .App.Installations}} GitHub accounts</p></div><a class="button" href="/connections?app={{.App.ID}}">Manage connections</a></div>
+<div class="ws-line"><div><h1>Repositories</h1><p class="sub">{{.Enabled}} of {{len .Rows}} enabled · {{len .App.Installations}} GitHub accounts</p></div><a class="button" href="/connections">Manage connections</a></div>
 {{if .Account}}<p class="note">Choose repositories to assign to <strong>{{.Account}}</strong>. Nothing changes until you confirm.</p>{{end}}
+{{with .Pending}}<section id="pending" class="ws-list"><h2>Awaiting approval</h2>
+{{range .}}<div class="ws-line"><div><strong>{{.Repository}}</strong><small>#{{.Number}} · {{.Title}}</small></div><div class="actions"><button form="pending-actions" name="ignore" value="{{.Repository}}">Ignore</button><button form="pending-actions" name="edit" value="{{.Repository}}">Choose account</button></div></div>{{end}}</section>{{end}}
 {{if .Rows}}
 <div class="ws-filters"><input id="search" type="search" placeholder="Find a repository…" aria-label="Find a repository"><select id="owner" aria-label="GitHub account"><option value="">All accounts</option>{{range .App.Installations}}<option {{if eq .Owner $.Owner}}selected{{end}}>{{.Owner}}</option>{{end}}</select>
 <select id="state" aria-label="Review status"><option value="">All states</option><option>On</option><option>Off</option></select></div>
@@ -46,12 +66,12 @@
 <span>{{or .ExecutionCredential "No Amp account"}}</span><span class="badge {{if .Enabled}}succeeded">● On{{else}}neutral">Off{{end}}</span><button name="edit" value="{{.Name}}">Edit</button></div>{{end}}
 <p class="empty" id="no-results" hidden>No matching repositories.</p></div>
 <script src="/assets/workspace.js" defer></script>
-{{else}}<p>Approve a GitHub installation to list its repositories. Reviews stay off until you enable them.</p><a class="button primary" href="/connections?app={{.App.ID}}">Check connections</a>{{end}}
+{{else}}<p>Approve a GitHub installation to list its repositories. Reviews stay off until you enable them.</p><a class="button primary" href="/connections">Check connections</a>{{end}}
 {{end}}</form>{{end}}
 </div>{{end}}
 
 {{define "assignment"}}
-<a href="/repositories?app={{.App.ID}}">← Repositories</a>
+<a href="/repositories">← Repositories</a>
 {{$one := eq (len .Changes) 1}}{{$first := (index .Changes 0).After}}
 {{range .Changes}}<input type="hidden" name="repository" value="{{.After.Name}}">{{end}}
 {{if not .Action}}
@@ -61,7 +81,7 @@
 <label>Amp service account<select name="account"><option value="">Choose an account to enable reviews</option>{{range .Accounts}}<option {{if eq . $.Account}}selected{{end}}>{{.}}</option>{{end}}</select></label>
 <p class="help">Quince matches the primary GitHub URL in Amp before you confirm. Disabling keeps existing assignments. <a href="/setup/">Connect account</a></p>
 {{if $one}}<details><summary>Review rules</summary>{{template "rules" $first}}</details>{{end}}
-<div class="ws-line"><a class="button" href="/repositories?app={{.App.ID}}">Cancel</a><button class="primary" name="step" value="preview">Review changes</button></div>
+<div class="ws-line"><a class="button" href="/repositories">Cancel</a><button class="primary" name="step" value="preview">Review changes</button></div>
 {{else}}
 <h1>Confirm changes</h1><p class="sub">{{len .Changes}} selected · All other repositories stay unchanged.</p>
 <input type="hidden" name="action" value="{{.Action}}"><input type="hidden" name="account" value="{{.Account}}">

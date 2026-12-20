@@ -48,12 +48,11 @@ CSS moves Dashboard to the first row, but it’s still the last link in the HTML
 <p><b>Installing Quince?</b> Select the repositories you want reviewed on GitHub. Send each repository name (<code>owner/repo</code>) and its Amp project (<code>namespace/project</code>) to the person who manages Quince for your team. Installation alone doesn’t start reviews.</p>
 {{template "install"}}</section>
 <section><h2>Enable reviews for a repository</h2>
-<p><b>Managing Quince?</b> Sign in to the <a href="/dashboard">dashboard</a> with the integration owner’s account in the configured Amp workspace. Choose <b>Configure</b>. Signing in doesn’t authorise Quince to spend Amp credits.</p>
+<p><b>Managing Quince?</b> Sign in to the <a href="/dashboard">dashboard</a> with the owner’s GitHub account. In <b>Connections</b>, choose <b>Connect GitHub</b> and confirm the accounts you manage. This doesn’t start reviews.</p>
 <p>Use an <a href="https://ampcode.com/workspace/service-accounts">Amp service account</a> with the review plugin installed. It needs permission to launch Orbs in the project and its own GitHub access to clone the repository.</p>
-<p>Under <b>Amp execution</b>, give the service account’s API key a name and save it. Under <b>GitHub installations</b>, add the installation, select that credential and save.</p>
-<p>Under <b>Repositories</b>, add the repository and check the Amp project name. <b>Enabling reviews can spend Amp credits immediately.</b> Quince also checks eligible open pull requests updated in the last seven days.</p>
-<p>When you’re ready, enable the repository and the integration, then save. Look for the <b>Quince</b> check on GitHub.</p>
-<a class="more" href="https://github.com/lox/quince/blob/main/docs/reviews.md#configure-a-review-integration">First-time integration setup ↗</a></section>
+<p>Save a named service account key or choose an existing account. In <b>Repositories</b>, select the repositories, choose who pays and check each matched Amp project before confirming.</p>
+<p><b>Enabling reviews can spend Amp credits immediately.</b> Quince checks eligible open pull requests updated in the last seven days. If reviews are paused, resume them in <b>Settings</b> when ready. Look for the <b>Quince</b> check on GitHub.</p>
+<a class="more" href="https://github.com/lox/quince/blob/main/docs/reviews.md#configure-a-review-integration">First-time setup ↗</a></section>
 <section><h2>Review the change in an Amp Orb</h2><p>When you open or reopen a pull request, mark a draft ready or push a commit, Quince starts a review in an <a href="https://ampcode.com/docs/orbs">Amp Orb</a>. An Orb is an isolated cloud environment with a checkout of your repository.</p>
 <p>Inside the Orb, <a href="https://ampcode.com">Amp</a> can trace how other parts of the code use a changed function. Quince only reports findings on lines you added or modified.</p></section>
 <section><h2>Get a second opinion when it matters</h2><p>Two or more high or critical findings trigger an independent review if time permits. On large changes of at least 1,000 added or modified lines, Quince can start that pass early and stop it if it isn’t needed.</p>

@@ -1,4 +1,4 @@
-# Reviews integration
+# Reviews
 
 Quince runs one Go process with a separate encrypted SQLite ledger per Amp user. The owner approves repositories in the browser. Agents can only [read review state](#inspect-reviews-from-an-agent).
 
@@ -9,19 +9,19 @@ If you ran reviews with `amp_pat_` tokens, **drain them on the old release befor
 1. Stop webhook intake and manual reruns. Leave the old worker running with its original credentials. Resolve unknown outcomes there and verify in Amp that all pilot threads have stopped and been archived.
 2. Run `SELECT count(*) FROM reviews WHERE status IN ('queued','running','unknown') OR cleanup = 1;` on each account database. When all counts reach zero, stop all old workers and prevent automatic restarts.
 3. **Repeat the query on every database after shutdown.** The old worker checks open PRs every five minutes and can start a review between the first count and shutdown. If any count is nonzero, restart the old release with its original credentials and repeat the drain. Do not upgrade until every stopped database reports zero and Amp confirms no pilot threads remain active.
-4. Snapshot the drained volume, then upgrade. Quince disables repositories bound to scoped tokens. In **Configure**, select a full-access service account credential, replace project UUIDs with `namespace/project`, then explicitly enable the desired repositories. Resume intake and revoke the retired tokens.
+4. Snapshot the drained volume, then upgrade. Quince disables repositories bound to scoped tokens. In **Repositories**, select a full-access service account credential, replace project UUIDs with `namespace/project`, then explicitly enable the desired repositories. Resume intake and revoke the retired tokens.
 
 ## Ownership and execution authority
 
 Only the [configured GitHub user](onboarding.md) can access the dashboard,
-configure integrations, cancel reviews or request manual reruns. Their numeric
+manage connections, cancel reviews or request manual reruns. Their numeric
 GitHub ID maps to the primary account. An installation or organisation role
 alone grants no dashboard access. Linked accounts retain their workers and MCP
 routing, but have no browser access on this single-owner deployment.
 
 Use **one public GitHub App**, with separate explicitly approved installations for
 `lox` and `sporevm`. Private Apps still work, but can only be installed on their
-owning account. Each integration stores one App ID, private key, webhook secret
+owning account. The deployment owns the App ID, private key, webhook secret
 and webhook URL. Each repository selects a named Amp account and project.
 Enabling a row is the repository approval: there is no
 second allowlist, owner-wide approval or automatic enrolment.
@@ -34,7 +34,7 @@ owner again and uses a token restricted to that repository. Repository recreatio
 or transfer does not inherit approval. Unknown installations and repositories are
 rejected without creating jobs. A pull request event from a configured
 installation's repository with no row is still rejected, but the repository is
-listed under **Awaiting approval** on the configure page; **Choose account** opens
+listed under **Awaiting approval** in **Repositories**; **Choose account** opens
 the repository confirmation flow, and **Ignore** hides it until the
 repository is recreated with a new ID. All installations of an App use its one webhook
 URL; the account segment routes to an isolated service account, never grants access.
@@ -51,7 +51,7 @@ that access. Ensure the execution account loads the pinned review-mode plugin.
 Store the key once under a name such as `reviews-bot`. Repositories on the same
 or different installations can share one credential, or use separate service
 accounts for different trust/billing boundaries. New keys must start with `sgamp_sa_`.
-Leave a saved key blank to retain it. Scoped tokens cannot run the CLI.
+Use **Connections → Replace key** to rotate a key after cleanup. Scoped tokens cannot run the CLI.
 The service does not prove the key's owner or introspect its scopes before launch.
 Keep **Members Can Drive Threads** off unless workspace members should be able to
 use the account's connected access. When enabled, new service-account orb threads
@@ -60,15 +60,15 @@ setting overrides Amp workspace policy.
 
 All configuration and credentials have one source of truth: the encrypted
 `reviews/config/v1` record in the owner's database. Version 2 rows inherit their
-installation's account until saved. Saving an integration writes version 3 with
-explicit assignments for that integration. Earlier binaries reject this version
+installation's account until saved. Saving repository settings writes version 3 with
+explicit repository assignments. Earlier binaries reject this version
 to avoid charging the wrong account. Snapshot before upgrading and roll forward
 after edits rather than starting an older worker on the updated database. App keys
-live on integrations; execution keys live in the account's named credential map,
+live in the encrypted App record; execution keys live in the account's named credential map,
 never duplicated per installation. Job snapshots contain settings, identity and
-execution-credential bindings and PR context, never keys. No reviews environment
-configuration or second management app exists. Blank secret fields retain values.
-Settings default at integration level, with optional repository overrides.
+execution-credential bindings and PR context, never keys. [Operator setup](onboarding.md)
+explains how to provision or rotate the GitHub App credentials.
+Settings apply to all repositories unless overridden.
 Changes fence only affected queued/running jobs; a shared key change fences all
 jobs using that key. Committed revocation does not depend on the browser remaining
 connected. GitHub identity verification does not hold the execution mutex; a
@@ -85,22 +85,17 @@ credentials are retained even when no installation currently selects them.
 1. Install the GitHub App on selected repositories. Required repository permissions: **Checks: read/write**,
    **Contents: read**, **Pull requests: read** (plus GitHub's mandatory metadata
    read). Subscribe to **Pull request** and **Check run** events.
-2. In **Connections**, choose **Add integration**. The overview
-   shows existing integrations and review history; **Configure** opens an existing
-   integration. Store the App ID, PEM private key and webhook secret once. Add a
-   named Amp execution credential and save. Open **Configure → GitHub installations**.
-   When you open Configure, Quince checks the App's first 1,000 installations
-   for new active owners. It skips suspended installations.
-   Choose an owner, click **Add selected** and save to verify
-   the installation. **Add manually** also accepts an owner and installation ID.
-   Neither discovery nor saving an installation enables any repositories.
+2. In **Connections → Connect GitHub**, confirm the accounts you administer.
+   Choose a saved Amp service account or save a new key. Neither action
+   enables reviews. To reconnect after reinstalling the App, disable reviews
+   for that owner, then **Disconnect** the old connection in Quince. This
+   clears its repository settings but keeps history. Revoke access on GitHub.
 3. **Repositories** lists saved rows and repositories visible through verified
    installations using metadata-only tokens. Select one or more, choose a service
    account and **Review changes**. Quince runs `amp projects list --json` with that
    key and matches primary HTTPS GitHub URLs, excluding archived projects. Choose
    between multiple matches. Missing matches block the entire batch. Confirm the
-   account and costs to save. The advanced editor still accepts manual mappings;
-   its installation default only fills blank assignments on save.
+   account and costs to save.
    The mapped project must contain that repository, grant the execution
    account access and allow fetching the exact PR commits, including fork heads.
    Each review confirms the project exists for the execution key before launching;
@@ -116,11 +111,10 @@ credentials are retained even when no installation currently selects them.
    [Escalation](#escalation)). Plugin provisioning is a separate operator step;
    this feature never changes global plugins, so deploying a model change here does
    nothing until the updated file is reinstalled in that repository.
-5. Copy the account/App-specific webhook URL displayed after saving into the App
-   settings. A signed ping verifies delivery even while paused, but does not
-   authorise repositories. Select default severity threshold, private/workspace
-   visibility and a 5–120 minute timeout, then enable the integration. Repository
-   rows may override these defaults.
+5. In **Settings**, set the default severity, visibility and timeout (5–120 minutes).
+   A fresh deployment starts paused. Choose **Resume all** when ready to pay
+   for reviews on enabled repositories. A signed webhook ping verifies delivery
+   even while paused and never authorises spending.
 
 Enabling also scans **all approved, mapped repositories**, not only repositories
 already seen in webhooks. Review project setup runs before the prompt: keep setup,
@@ -240,9 +234,9 @@ exact values; a dash means no reported usage, not zero. Refresh to update.
   account, oldest queued first, and never two for one pull request: a newer head
   waits until its running review notices it is superseded and stops. Three host
   slots with FIFO waiters leave one for another account or an early second
-  reviewer. At most 100 queued/running jobs and ten Apps per account. Each App
+  reviewer. At most 100 queued/running jobs per account. The shared App
   supports twenty installations, each with at most one hundred repository rows;
-  an account stores at most twenty execution keys. Apps and installations in one
+  an account stores at most twenty execution keys. Installations in one
   account share its two active reviews. No replicas: the
   service's existing process/volume lock remains required.
 - Live PR state is checked before launch, every ten seconds during execution and
@@ -280,7 +274,7 @@ exact values; a dash means no reported usage, not zero. Refresh to update.
   turns the check `neutral`, which passes a required check, and its title and
   summary name who accepted the findings and why. The findings stay annotated on
   their lines. A new commit gets a normal review, which must be accepted again if
-  it still blocks, and a rerun starts unaccepted. Only the integration's owner
+  it still blocks, and a rerun starts unaccepted. Only the dashboard owner
   can accept, as with reruns. The acceptance is saved as pending before GitHub
   is updated, and the update is sent once, even if the browser disconnects. If
   GitHub rejects it, the review can be accepted again. If GitHub's answer is

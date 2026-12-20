@@ -29,6 +29,34 @@ func sharedIntegration(t *testing.T) (Integration, App) {
 	return in, a
 }
 
+func TestProvisionApp(t *testing.T) {
+	s, _, _, _ := fixtureService(t, "admin", &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
+	in, _ := sharedIntegration(t)
+	ctx := t.Context()
+	if s.ProvisionApp(ctx, in.AppID, in.PrivateKey, "") == nil || s.ProvisionApp(ctx, in.AppID, "", "") == nil {
+		t.Fatal("provisioned without both secrets")
+	}
+	if err := s.ProvisionApp(ctx, in.AppID, in.PrivateKey, in.WebhookSecret); err != nil {
+		t.Fatal(err)
+	}
+	c, rev := s.Snapshot()
+	app := c.Integrations["quince"]
+	if app.AppID != in.AppID || app.Enabled || len(app.Installations) != 0 || app.PrivateKey != "" || app.WebhookSecret != "" {
+		t.Fatal("new App must be paused, empty and redacted")
+	}
+	app.WebhookSecret = "replacement-webhook-secret"
+	if s.SaveWorkspace(ctx, app, nil, rev) == nil || s.ProvisionApp(ctx, in.AppID+1, "", "") == nil || s.ProvisionApp(ctx, in.AppID, "", in.WebhookSecret) == nil {
+		t.Fatal("accepted a workspace credential edit, wrong App or incomplete rotation")
+	}
+	if _, now := s.Snapshot(); now != rev {
+		t.Fatal("rejected changes modified the saved App")
+	}
+	s.config.Integrations[in.ID] = in
+	if s.ProvisionApp(ctx, in.AppID, "", "") == nil {
+		t.Fatal("silently selected one of two saved Apps")
+	}
+}
+
 func TestRepositoryAccountSwitch(t *testing.T) {
 	f, gh := newGitHub(t)
 	f.sharedApp = true
@@ -203,6 +231,15 @@ func TestSharedAppInstallationAuthorizationAndLifecycle(t *testing.T) {
 	restarted, err := New(t.Context(), "admin", st, amp, gh, semaphore.NewWeighted(4))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := restarted.ProvisionApp(t.Context(), in.AppID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if restarted.Route() != s.Route() || !reflect.DeepEqual(restarted.Configuration(), s.Configuration()) || len(history(t, restarted)) != 2 {
+		t.Fatal("provisioning changed the webhook route, repository assignments or history")
+	}
+	if code := deliver(t, restarted, signer, fixturePull("lox/repo", 44), "upgrade", "ping", "", nil); code != http.StatusAccepted {
+		t.Fatalf("original signed webhook after restart: %d", code)
 	}
 	s = restarted
 	for range 2 {
@@ -419,36 +456,12 @@ func TestDiscoveryDoesNotAuthorizeReviews(t *testing.T) {
 	if err := s.SaveIntegration(t.Context(), in, map[string]string{"bot": "fake-service-account"}); err != nil {
 		t.Fatal(err)
 	}
-	transport := gh.Client.Transport
-	gh.Client.Transport = reviewTransport(func(r *http.Request) (*http.Response, error) {
-		if r.Method != "GET" || r.URL.Path != "/app/installations" || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
-			t.Fatalf("unexpected discovery request: %s %s", r.Method, r.URL)
-		}
-		w := httptest.NewRecorder()
-		switch r.URL.Query().Get("page") {
-		case "1":
-			_, _ = w.WriteString(`[` + strings.Repeat(`{},`, 98) + `{"id":11,"app_id":1,"account":{"login":"lox","id":111}},{"id":33,"app_id":1,"account":{"login":"paused","id":133},"suspended_at":"today"}]`)
-		case "2":
-			_, _ = w.WriteString(`[{"id":22,"app_id":1,"account":{"login":"SporeVM","id":122}},{"id":44,"app_id":2,"account":{"login":"other","id":144}}]`)
-		default:
-			t.Fatal("unexpected page")
-		}
-		return w.Result(), nil
-	})
-	if _, err := s.DiscoverInstallations(t.Context(), "missing"); err == nil {
-		t.Fatal("listed an unknown integration")
-	}
-	found, err := s.DiscoverInstallations(t.Context(), in.ID)
-	if err != nil || !slices.Equal(found, []DiscoveredInstallation{{ID: 22, Owner: "sporevm"}}) {
-		t.Fatalf("discovered %v: %v", found, err)
-	}
-	gh.Client.Transport = transport
-	signer.InstallationID = found[0].ID
+	signer.InstallationID = second.ID
 	pull := fixturePull("sporevm/repo", 55)
 	if len(s.Configuration().Integrations[in.ID].Installations) != 1 || deliver(t, s, signer, pull, "discovered", "pull_request", "opened", nil) != 403 || len(history(t, s)) != 0 {
 		t.Fatal("discovery approved an installation or queued work")
 	}
-	in.Installations = append(in.Installations, Installation{ID: found[0].ID, Owner: found[0].Owner, ExecutionCredential: "bot"})
+	in.Installations = append(in.Installations, Installation{ID: second.ID, Owner: second.Owner, ExecutionCredential: "bot"})
 	if err := s.SaveIntegration(t.Context(), in, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -473,9 +486,8 @@ func TestInstallationRepositoriesUseMetadataOnlyTokens(t *testing.T) {
 	// Drafts are never verified, so they list nothing and call no GitHub API.
 	draft := in
 	draft.Enabled = false
-	if err := s.SaveDraft(t.Context(), draft, map[string]string{"bot": "fake-service-account"}); err != nil {
-		t.Fatal(err)
-	}
+	s.config.Integrations[in.ID] = draft
+	s.config.Credentials["bot"] = "fake-service-account"
 	transport := gh.Client.Transport
 	calls := 0
 	gh.Client.Transport = reviewTransport(func(r *http.Request) (*http.Response, error) {

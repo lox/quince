@@ -41,7 +41,7 @@ func TestPublicSiteKeepsDashboardPrivate(t *testing.T) {
 	}
 	for path, login := range map[string]string{
 		"/dashboard": "/login", "/dashboard?pr=42": "/login?pr=42",
-		"/?app=private": "/login?app=private", "/assets/reviews.js": "/login",
+		"/?app=private": "/login?app=private", "/assets/workspace.js": "/login",
 		"/integrations/reviews?status=failed": "/login?status=failed",
 	} {
 		w := httptest.NewRecorder()
@@ -60,7 +60,7 @@ func TestPublicStylesheetDoesNotExposeAuthenticatedRoutes(t *testing.T) {
 		t.Fatal("unauthenticated request reached protected handler")
 	})))
 	public := map[string]string{"/assets/ui.css": "text/css", "/assets/quince-logo-dark.svg": "image/svg+xml", "/assets/quince-mark.svg": "image/svg+xml", "/favicon.ico": "image/"}
-	for _, path := range []string{"/assets/ui.css", "/assets/quince-logo-dark.svg", "/assets/quince-mark.svg", "/favicon.ico", "/assets/reviews.js", "/assets/quince-logo.svg", "/approvals"} {
+	for _, path := range []string{"/assets/ui.css", "/assets/quince-logo-dark.svg", "/assets/quince-mark.svg", "/favicon.ico", "/assets/workspace.js", "/assets/quince-logo.svg", "/approvals"} {
 		t.Run(path, func(t *testing.T) {
 			response := httptest.NewRecorder()
 			mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))

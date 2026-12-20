@@ -19,14 +19,14 @@ import (
 	"golang.org/x/sync/semaphore"
 )
 
-func TestAdvancedSaveDuringPause(t *testing.T) {
+func TestInstallationSaveDuringPause(t *testing.T) {
 	g, st := fixture(t)
 	g.cfg.Demo = false
 	h, cookie := adminUI(t, g)
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A second tab pauses the App while GitHub verifies the new installation.
 		_, rev := g.Reviews.Snapshot()
-		pause := formRequest(h, cookie, "POST", "/settings?app=shared", url.Values{"action": {"pause"}, "revision": {rev}})
+		pause := formRequest(h, cookie, "POST", "/settings", url.Values{"action": {"pause"}, "revision": {rev}})
 		if pause.Code != http.StatusSeeOther {
 			t.Errorf("pause: %d", pause.Code)
 		}
@@ -49,11 +49,11 @@ func TestAdvancedSaveDuringPause(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, rev := g.Reviews.Snapshot()
-	form := url.Values{"revision": {rev}, "id": {"shared"}, "app_id": {"1"}, "enabled": {"on"}, "fail_on": {"high"}, "visibility": {"private"}, "timeout": {"30"}, "installation": {"0"}, "i.0.id": {"11"}, "i.0.owner": {"lox"}}
+	candidate := g.Reviews.Configuration().Integrations["shared"]
+	candidate.Installations = []reviews.Installation{{ID: 11, Owner: "lox"}}
 	for range 2 {
-		w := formRequest(h, cookie, "POST", "/integrations/reviews", form)
-		if w.Code != http.StatusConflict || strings.Contains(w.Body.String(), `name="revision"`) {
-			t.Fatalf("stale editor retry offered: HTTP %d", w.Code)
+		if err := g.Reviews.SaveWorkspace(t.Context(), candidate, nil, rev); err == nil {
+			t.Fatal("stale save accepted")
 		}
 	}
 	if g.Reviews.Configuration().Integrations["shared"].Enabled {
@@ -78,7 +78,8 @@ func TestWorkspaceConfirmation(t *testing.T) {
 	}
 	bin := filepath.Join(t.TempDir(), "amp")
 	if err := os.WriteFile(bin, []byte(`#!/bin/sh
-test "$AMP_API_KEY:$1:$2:$3" = sgamp_sa_new:projects:list:--json || exit 1
+test "$1:$2:$3" = projects:list:--json || exit 1
+case "$AMP_API_KEY" in sgamp_sa_new|sgamp_sa_rotated) ;; *) exit 1;; esac
 echo '[{"name":"personal","namespace":"family","repositoryURL":"https://github.com/Lox/repo.git"},
 {"name":"cli","namespace":"family","repositoryURL":"https://github.com/sporevm/cli"},
 {"name":"archived","namespace":"family","repositoryURL":"https://github.com/lox/repo","archived":true},
@@ -128,5 +129,42 @@ echo '[{"name":"personal","namespace":"family","repositoryURL":"https://github.c
 	saved := g.Reviews.Configuration().Integrations["shared"].Installations
 	if saved[0].Repositories[0].ExecutionCredential != "family" || saved[0].Repositories[1].ExecutionCredential != "old" || saved[1].Repositories[0].Project != "family/cli" {
 		t.Fatal("wrong bulk assignment")
+	}
+	_, rev = g.Reviews.Snapshot()
+	change := url.Values{"revision": {rev}, "key": {"sgamp_sa_rotated"}, "webhook_secret": {"should-never-change"}}
+	replace := func(name string, want int) {
+		t.Helper()
+		w := formRequest(h, cookie, "POST", "/connections?replace="+name, change)
+		if w.Code != want || strings.Contains(w.Body.String(), "sgamp_sa_rotated") {
+			t.Fatalf("replace %s: HTTP %d or key exposed", name, w.Code)
+		}
+	}
+	replace("family", 400) // No billing consent.
+	change.Set("billing", "on")
+	replace("unknown", 400)
+	replace("old", 400) // The new key has no matching project for lox/other.
+	replace("family", 303)
+	replace("family", 400) // Stale retry.
+	raw, err = st.LoadToken(t.Context(), store.KeyReviewsConfig)
+	var stored reviews.Configuration
+	if err != nil || json.Unmarshal(raw, &stored) != nil || stored.Credentials["family"] != "sgamp_sa_rotated" || stored.Credentials["old"] != "sgamp_sa_old" || stored.Integrations["shared"].WebhookSecret != in.WebhookSecret || stored.Integrations["shared"].PrivateKey != in.PrivateKey {
+		t.Fatal("replacement did not preserve unrelated credentials")
+	}
+	disconnect := func(want int) {
+		t.Helper()
+		_, revision := g.Reviews.Snapshot()
+		w := formRequest(h, cookie, "POST", "/connections?disconnect=sporevm", url.Values{"disconnect": {"sporevm"}, "revision": {revision}})
+		if w.Code != want {
+			t.Fatalf("disconnect: HTTP %d", w.Code)
+		}
+	}
+	disconnect(400)
+	_, rev = g.Reviews.Snapshot()
+	form = url.Values{"step": {"confirm"}, "revision": {rev}, "repository": {"sporevm/cli"}, "action": {"disable"}}
+	post(303)
+	disconnect(303)
+	remaining := g.Reviews.Configuration().Integrations["shared"].Installations
+	if len(remaining) != 1 || remaining[0].Owner != "lox" || !remaining[0].Repositories[0].Enabled {
+		t.Fatal("disconnect affected another GitHub account")
 	}
 }

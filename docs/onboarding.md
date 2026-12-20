@@ -8,6 +8,14 @@ The existing Quince process runs setup for its primary owner only. Setup adds a 
 4. Deploy Quince. Open `/setup/`, sign in with GitHub and confirm the installations. Quince adds new installations to the matching configured App with no repositories enabled. Choose a saved account or give the dedicated Amp service account’s full-access key a new name and save it. Expect **Key saved**. Setup checks only the format. Never paste the key into a PR, log or chat.
 5. Verify the service account, workspace billing and project access in Amp. In **Repositories**, select the repositories, choose the account and review the matched projects. Confirming changes who pays for those repositories. Eligible open PRs can incur charges immediately. Revoke unused keys and any abandoned pilot tokens in Amp.
 
+## Provisioning the GitHub App
+
+An upgrade reuses the encrypted credentials and webhook URL for `quince-reviewbot` (App ID `4690225`). Leave both signing variables unset. Startup stops if the primary ledger contains a different App or multiple Apps, or if a linked ledger has its own App. Resolve these cases on the old release before switching. Never copy one account’s credentials into another ledger.
+
+For an empty deployment or a planned rotation, supply **both** `QUINCE_GITHUB_PRIVATE_KEY` (RSA PEM) and `QUINCE_GITHUB_WEBHOOK_SECRET` (16–1024 bytes) through the deployment secret store. Drain work and snapshot before rotation. Quince saves the pair in the encrypted ledger, so remove both overrides after provisioning. Set the webhook URL from the startup log in GitHub, use the matching secret, and check a signed ping. All installations share that URL. A new deployment starts paused; review the assignments before resuming in **Settings**.
+
+To rotate an Amp service key, wait for reviews and cleanup to finish, then use **Connections → Replace key**. Quince checks that the new key can list matching projects for every enabled repository assigned to that account. This does not prove the identity of the payer. Confirm the workspace in Amp before saving.
+
 # Shared App staging pilot
 
 `quince-onboard` stops at **Pending verification**. It has no webhook, signing key, review worker, MCP endpoint or activation path. Use synthetic repositories and disposable workspaces only. Leave the production App, `lox` and `sporevm` unchanged.
