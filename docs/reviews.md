@@ -23,6 +23,12 @@ If a reviewer reports HTTP 403, check whether the request reached Quince before 
 
 If Amp accepted a launch but Quince lost its ID, check the service account and stop the thread before reconciling. Quince never guesses the thread from its title or retries launch automatically.
 
+## External pull requests
+
+Before creating a check or starting either kind of reviewer, Quince reads the live PR from GitHub. Only same-repository branches from an `OWNER`, `MEMBER` or `COLLABORATOR` run automatically. Forks, previous contributors and missing or unfamiliar author information require owner approval, even on private repositories.
+
+In **Reviews**, open **reviews awaiting approval**. Inspect the linked comparison and the billing account, then choose **Approve review** or **Dismiss**. Approval covers one frozen review, including any escalation. It grants no future trust. A new head or rerun needs its own approval. Quince checks the assignment and live head again before launch. Waiting reviews do not pause the queue. Approval does not isolate the orb.
+
 ## Ownership and execution authority
 
 Only the [configured GitHub user](onboarding.md) can access the dashboard,
@@ -259,7 +265,7 @@ exact values; a dash means no reported usage, not zero. Refresh to update.
 - Signed `opened`, `reopened`, `synchronize` and `ready_for_review` events enqueue
   non-draft PRs. `closed` and `converted_to_draft` are accepted; the live GitHub
   state check cancels closed/draft work, so delayed events cannot cancel a reopened
-  PR. Other actions do not launch reviews. Delivery IDs deduplicate; an active or unknown head cannot
+  PR. Other actions do not launch reviews. Delivery IDs deduplicate; an active, unapproved or unknown head cannot
   be enqueued again. GitHub's **Re-run** on the Quince check and **Re-run all
   checks** (a `check_suite` rerequest) both rerun the head's latest review; the
   suite's own checks name its PRs, so fork PRs rerun too.

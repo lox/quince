@@ -15,19 +15,23 @@ type ReviewRecord struct {
 	MaintenanceAt                           int64
 }
 
+// ReviewCapacity bounds queued and running reviews per account.
+const ReviewCapacity = 100
+
 // Review statuses. Queued and running reviews are active; an unknown outcome
 // pauses its account until recovery or the owner resolves it.
 const (
-	ReviewQueued    = "queued"
-	ReviewRunning   = "running"
-	ReviewSucceeded = "succeeded"
-	ReviewFailed    = "failed"
-	ReviewCancelled = "cancelled"
-	ReviewUnknown   = "unknown"
+	ReviewQueued     = "queued"
+	ReviewRunning    = "running"
+	ReviewUnapproved = "unapproved"
+	ReviewSucceeded  = "succeeded"
+	ReviewFailed     = "failed"
+	ReviewCancelled  = "cancelled"
+	ReviewUnknown    = "unknown"
 )
 
 // ReviewStatuses lists every review status, active first.
-var ReviewStatuses = []string{ReviewQueued, ReviewRunning, ReviewSucceeded, ReviewFailed, ReviewCancelled, ReviewUnknown}
+var ReviewStatuses = []string{ReviewQueued, ReviewRunning, ReviewUnapproved, ReviewSucceeded, ReviewFailed, ReviewCancelled, ReviewUnknown}
 
 // ErrReviewConflict means a delivery/head already exists or a worker lost its claim.
 var ErrReviewConflict = errors.New("review already exists or changed")
@@ -57,7 +61,7 @@ func (s *Store) InsertReview(ctx context.Context, r ReviewRecord, missing bool) 
 	}
 	defer tx.Rollback()
 	var count int
-	query := `SELECT count(*) FROM reviews WHERE scope=? AND (delivery=? OR (head=? AND status IN ('queued','running','unknown')))`
+	query := `SELECT count(*) FROM reviews WHERE scope=? AND (delivery=? OR (head=? AND status IN ('queued','running','unknown','unapproved')))`
 	if missing {
 		query = `SELECT count(*) FROM reviews WHERE scope=? AND (delivery=? OR head=?)`
 	}
@@ -71,7 +75,7 @@ func (s *Store) InsertReview(ctx context.Context, r ReviewRecord, missing bool) 
 		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM reviews WHERE status IN ('queued','running')`).Scan(&count); err != nil {
 			return err
 		}
-		if count >= 100 {
+		if count >= ReviewCapacity {
 			return errors.New("review queue capacity reached")
 		}
 	}

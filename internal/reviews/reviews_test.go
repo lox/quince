@@ -139,6 +139,7 @@ func fixturePull(repo string, id int64) pull {
 	p.Base.SHA, p.Head.SHA = strings.Repeat("a", 40), strings.Repeat("b", 40)
 	p.Base.Ref, p.Head.Ref = "main", "feature"
 	p.Base.Repo.ID, p.Base.Repo.FullName = id, repo
+	p.Head.Repo.ID, p.Association, p.User.Login = id, "OWNER", "lox"
 	return p
 }
 func newGitHub(t *testing.T) (*fakeGitHub, *GitHub) {
@@ -635,6 +636,91 @@ func TestGitHubAppJWT(t *testing.T) {
 	}
 	if err := claims.Validate(jwt.Expected{Issuer: fmt.Sprint(a.AppID), Time: time.Now()}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestExternalApproval(t *testing.T) {
+	ctx := t.Context()
+	f, gh := newGitHub(t)
+	amp := &fakeAmp{}
+	s, st, _, _ := fixtureService(t, "owner", amp, gh, semaphore.NewWeighted(1))
+	a := fixtureApp(t, "lox")
+	if err := s.Save(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	p := fixturePull("lox/repo", 44)
+	if deliver(t, s, a, p, "original", "pull_request", "opened", nil) != 202 {
+		t.Fatal("webhook rejected")
+	}
+	// A trusted webhook is not authority to launch. Use the live PR.
+	p.Association, p.User.Login = "CONTRIBUTOR", "visitor"
+	f.pulls["lox/repo"] = p
+	step := func(want string, launches int) Job {
+		t.Helper()
+		if err := s.Step(ctx); err != nil {
+			t.Fatal(err)
+		}
+		j := history(t, s)[0]
+		t.Logf("%s: %s, checks=%d launches=%d", j.HeadSHA[:7], j.Status, f.created, len(amp.modes))
+		if j.Status != want || f.created != launches || len(amp.modes) != launches {
+			t.Fatalf("want %s and %d launches", want, launches)
+		}
+		return j
+	}
+	j := step("unapproved", 0)
+	s, err := New(ctx, "owner", st, amp, gh, semaphore.NewWeighted(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Reconcile(ctx)
+	deliver(t, s, a, p, "duplicate", "pull_request", "reopened", nil)
+	if j.Author != "visitor" || len(history(t, s)) != 1 || s.Approve(ctx, j.ID, j.BaseSHA) == nil || s.Rerun(ctx, j.ID, "retry", true) == nil {
+		t.Fatal("lost or bypassed pending approval")
+	}
+	if err := s.Approve(ctx, j.ID, j.HeadSHA); err != nil {
+		t.Fatal(err)
+	}
+	if s.Approve(ctx, j.ID, j.HeadSHA) == nil {
+		t.Fatal("approved twice")
+	}
+	j = step("succeeded", 1)
+	if j.ApprovedAt == 0 || s.Rerun(ctx, j.ID, "again", false) != nil {
+		t.Fatal("missing approval or rerun")
+	}
+	j = step("unapproved", 1)
+	if err := s.Approve(ctx, j.ID, j.HeadSHA); err != nil {
+		t.Fatal(err)
+	}
+	p.Head.SHA = strings.Repeat("c", 40)
+	f.pulls["lox/repo"] = p
+	step("cancelled", 1)
+	s.Reconcile(ctx)
+	j = step("unapproved", 1)
+	p.Head.SHA = strings.Repeat("d", 40)
+	f.pulls["lox/repo"] = p
+	deliver(t, s, a, p, "push", "pull_request", "synchronize", nil)
+	step("unapproved", 1)
+	if old, err := s.Review(ctx, j.ID); err != nil || old.Status != "cancelled" || s.Approve(ctx, j.ID, j.HeadSHA) == nil {
+		t.Fatal("superseded approval still available")
+	}
+	j = history(t, s)[0]
+	if j.HeadSHA != p.Head.SHA || s.Cancel(ctx, j.ID, false) != nil || s.Approve(ctx, j.ID, j.HeadSHA) == nil {
+		t.Fatal("dismissal failed")
+	}
+}
+
+func TestContributorTrust(t *testing.T) {
+	p := fixturePull("lox/repo", 44)
+	for association, want := range map[string]bool{"OWNER": true, "MEMBER": true, "COLLABORATOR": true, "CONTRIBUTOR": false, "FIRST_TIMER": false, "NONE": false, "": false, "NEW_ROLE": false} {
+		p.Association = association
+		if p.trusted() != want {
+			t.Errorf("association %q: want trusted=%t", association, want)
+		}
+	}
+	p.Association = "MEMBER"
+	p.Head.Repo.ID++
+	if p.trusted() {
+		t.Fatal("trusted a fork")
 	}
 }
 

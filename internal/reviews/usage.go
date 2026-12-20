@@ -16,7 +16,7 @@ type DailyUsage struct {
 	Reviews, Threads, Known, Estimates int
 	Credits, ProviderEstimate          float64
 	// Outcomes: Issues are succeeded reviews with blocking or advisory
-	// findings; Open is queued, running or unknown.
+	// findings; Open is queued, running, unapproved or unknown.
 	Passed, Issues, Failed, Cancelled, Open int
 	// Queued sums the waits of Waited reviews and Running the review time of
 	// Ran ones (see Job.Timing); MaxQueued is the longest wait.

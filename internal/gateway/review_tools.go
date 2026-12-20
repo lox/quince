@@ -18,7 +18,7 @@ import (
 type listReviewsInput struct {
 	Repository string `json:"repository,omitempty" jsonschema:"exact owner/name; empty matches all"`
 	Number     int    `json:"number,omitempty" jsonschema:"exact pull request number; 0 matches all"`
-	Status     string `json:"status,omitempty" jsonschema:"queued, running, succeeded, failed, cancelled or unknown; empty matches all"`
+	Status     string `json:"status,omitempty" jsonschema:"queued, running, unapproved, succeeded, failed, cancelled or unknown; empty matches all"`
 }
 
 type getReviewInput struct {

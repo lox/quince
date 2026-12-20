@@ -78,7 +78,7 @@ func (s *Service) claim(ctx context.Context) (run func() error, err error) {
 	if full {
 		return nil, nil
 	}
-	jobs, err := s.decodeAll(s.store.QueuedReviews(ctx, 100))
+	jobs, err := s.decodeAll(s.store.QueuedReviews(ctx, store.ReviewCapacity))
 	if err != nil || len(jobs) == 0 {
 		return nil, err
 	}
@@ -426,7 +426,7 @@ func (s *Service) Cancel(ctx context.Context, id string, acknowledge bool) error
 	if err != nil {
 		return err
 	}
-	if j.Status != store.ReviewQueued && j.Status != store.ReviewRunning && !(j.Status == store.ReviewUnknown && acknowledge) {
+	if j.Status != store.ReviewQueued && j.Status != store.ReviewRunning && j.Status != store.ReviewUnapproved && !(j.Status == store.ReviewUnknown && acknowledge) {
 		return fmt.Errorf("review is %s", j.Status)
 	}
 	if r, ok := s.active[id]; ok {
