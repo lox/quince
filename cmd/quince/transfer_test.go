@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -26,14 +27,13 @@ func TestStandaloneRekey(t *testing.T) {
 	}
 	src, dst := config(1), config(2)
 	linked := func(c accountConfig) accountConfig {
-		l, err := (&accountRegistry{config: c}).userConfig("linked")
+		l, err := c.legacyAccount("linked")
 		must(err)
 		return l
 	}
 	for _, c := range []accountConfig{src, linked(src)} {
 		s, err := destination(ctx, c, false)
 		must(err)
-		must(s.InitReviews(ctx))
 		if c.Config.AmpUserID == "primary" {
 			must(s.SaveToken(ctx, store.KeyAccountRegistry, []byte(`["linked","primary"]`)))
 		}
@@ -90,6 +90,71 @@ func TestStandaloneRekey(t *testing.T) {
 			t.Fatal("old key opened rotated account")
 		}
 	}
+
+	// Recreate the pre-upgrade table layout, including duplicate job and
+	// delivery IDs. The ciphertext is still bound to the original owner keys.
+	t.Setenv("QUINCE_GITHUB_PRIVATE_KEY", "")
+	t.Setenv("QUINCE_GITHUB_WEBHOOK_SECRET", "")
+	for _, c := range []accountConfig{src, linked(src)} {
+		s, err := existing(ctx, c)
+		must(err)
+		installation := 101
+		if c.Config.AmpUserID == "linked" {
+			installation = 102
+		}
+		settings := fmt.Sprintf(`{"Version":4,"Credentials":{"payer":"sgamp_sa_fixture"},"DefaultCredential":"payer",
+		"Integrations":{"app":{"ID":"app","AppID":%d,"PrivateKey":"fixture","WebhookSecret":"fixture","Enabled":true,
+		"Installations":[{"ID":%d,"OwnerID":9,"Owner":"org","Repositories":[{"ID":12,"Name":"org/repo","Enabled":true,"Project":"custom/%s","ExecutionCredential":"payer"}]}]}}}`, githubAppID, installation, c.Config.AmpUserID)
+		must(s.SaveToken(ctx, store.KeyReviewsConfig, []byte(settings)))
+		must(s.Close())
+		db, err := sql.Open("sqlite", c.Config.Database)
+		must(err)
+		_, err = db.Exec(`ALTER TABLE tokens RENAME TO scoped_tokens;
+		CREATE TABLE tokens(id TEXT PRIMARY KEY,payload BLOB NOT NULL);
+		INSERT INTO tokens SELECT id,payload FROM scoped_tokens;
+		DROP TABLE scoped_tokens; DROP TABLE installations;
+		ALTER TABLE reviews RENAME TO scoped_reviews;
+		CREATE TABLE reviews AS SELECT id,scope,delivery,head,pull,status,revision,created,payload,cleanup,maintenance_at FROM scoped_reviews;
+		DROP TABLE scoped_reviews;`)
+		must(err)
+		must(db.Close())
+	}
+	for range 2 {
+		r, err := loadAccounts(ctx, src, "quince.sh", &gateway.AmpVerifier{})
+		must(err)
+		for installation, id := range map[int64]string{101: "primary", 102: "linked"} {
+			s := r.installationOwner(installation)
+			if s == nil || s != r.lookup(id).gateway.Reviews {
+				t.Fatal("lost installation", id)
+			}
+			repo := s.Configuration().Integrations["app"].Installations[0].Repositories[0]
+			if repo.Project != "custom/"+id || !repo.Enabled || repo.ExecutionCredential != "payer" || repo.UseDefault {
+				t.Fatal("lost pin", repo)
+			}
+		}
+		must(r.primary.store.Close())
+		must(os.RemoveAll(src.Config.Database + ".accounts"))
+	}
+	rotated := config(3)
+	stage = filepath.Join(t.TempDir(), "shared")
+	rotated.Config.Database = filepath.Join(stage, "reviews.db")
+	must(rekey(ctx, src, stage, bytes.NewBufferString(rotated.EncryptionKey)))
+	for _, c := range []accountConfig{src, rotated} {
+		db, err := existing(ctx, c)
+		must(err)
+		linked, err := db.Customer("linked")
+		must(err)
+		for id, view := range map[string]*store.Store{"primary": db, "linked": linked} {
+			job, err := view.Review(ctx, "job")
+			must(err)
+			claim, err := view.LoadToken(ctx, "reserved/42/55")
+			must(err)
+			if string(claim) != id || job.Revision != 1 || job.Delivery != "delivery" || !bytes.Contains(job.Payload, []byte(`"OwnerID":"`+id+`"`)) {
+				t.Fatal("lost customer data", id)
+			}
+		}
+		must(db.Close())
+	}
 }
 
 // Both accounts have pending repositories. A primary-only copy, or reuse of
@@ -107,14 +172,13 @@ func TestTransferAndRestore(t *testing.T) {
 		}
 	}
 	linked := func(c accountConfig) accountConfig {
-		l, err := (&accountRegistry{config: c}).userConfig("b")
+		l, err := c.legacyAccount("b")
 		must(err)
 		return l
 	}
 	for _, c := range []accountConfig{src, linked(src)} {
 		s, err := destination(ctx, c, false)
 		must(err)
-		must(s.InitReviews(ctx))
 		if c.Config.AmpUserID == "a" {
 			must(s.SaveToken(ctx, store.KeyAccountRegistry, []byte(`["a","b"]`)))
 		}

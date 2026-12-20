@@ -80,12 +80,8 @@ func TestGitHubOwnerLogin(t *testing.T) {
 	})}
 	app := func() http.Handler {
 		mux := http.NewServeMux()
-		invites, err := configuredInvites(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		registry := &accountRegistry{users: map[string]*accountRuntime{cfg.AmpUserID: {gateway: &gateway.Gateway{Reviews: &reviews.Service{}}}}}
-		auth, err := registerBrowser(mux, cfg, registry, invites, client)
+		registry := &accountRegistry{users: map[string]*accountRuntime{"github:13": {gateway: &gateway.Gateway{Reviews: &reviews.Service{}}}, cfg.AmpUserID: {gateway: &gateway.Gateway{Reviews: &reviews.Service{}}}}}
+		auth, err := registerBrowser(mux, cfg, registry, client)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -133,12 +129,6 @@ func TestGitHubOwnerLogin(t *testing.T) {
 		w := do("GET", path, start.Cookies()...)
 		if do("GET", path, start.Cookies()...).Code != 400 {
 			t.Fatal("replayed callback")
-		}
-		if id != 12 {
-			if w.Code != 403 || do("GET", "/dashboard", w.Result().Cookies()...).Code != 303 {
-				t.Fatal("other user admitted")
-			}
-			return nil
 		}
 		want := "/?pr=42&repo=lox%2Fquince"
 		if query == "?setup=1" {
@@ -260,7 +250,10 @@ func TestGitHubOwnerLogin(t *testing.T) {
 	}
 	cookies = login("?repo=lox%2Fquince&pr=42&next=https://example.org")
 	id = 13
-	login("?setup=1")
+	other := login("?setup=1")
+	if got := do("GET", "/dashboard", other...).Body.String(); got != "github:13/orchard" {
+		t.Fatal(got)
+	}
 	t.Setenv("QUINCE_GITHUB_USER_ID", "13")
 	h = app()
 	if do("GET", "/dashboard", cookies...).Code != 303 {

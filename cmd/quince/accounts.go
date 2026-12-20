@@ -10,11 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -45,52 +43,54 @@ func bindAccountIdentity(ctx context.Context, s *store.Store, cfg gateway.Config
 	return nil
 }
 
-type invitation struct{ subject, mcp string }
-
-func invitations(owner int64, primary, raw string) (map[int64]invitation, error) {
-	if strings.HasPrefix(primary, "github:") {
-		return nil, errors.New("AMP_OWNER_ID must not use the GitHub customer namespace")
-	}
-	ids := map[int64]invitation{owner: {primary, primary}}
-	seen := map[string]bool{primary: true}
-	if raw == "" {
-		return ids, nil
-	}
-	for entry := range strings.SplitSeq(raw, ",") {
-		n, mcp, linked := strings.Cut(strings.TrimSpace(entry), ":")
-		id, err := strconv.ParseInt(n, 10, 64)
-		if err != nil || id <= 0 || ids[id].subject != "" || linked && (!strings.HasPrefix(mcp, "user_") || strings.ContainsAny(mcp, ": \t\n") || seen[mcp]) {
-			return nil, errors.New("invalid or duplicate QUINCE_GITHUB_INVITES entry")
-		}
-		ids[id] = invitation{fmt.Sprintf("github:%d", id), mcp}
-		seen[mcp] = true
-	}
-	return ids, nil
-}
-
 // Legacy ledger IDs remain unchanged. New customers use the immutable GitHub ID.
 type accountRegistry struct {
 	mu      sync.RWMutex
-	open    func(accountConfig) (*accountRuntime, error)
+	open    func(context.Context, string) (*accountRuntime, error)
 	start   func(*accountRuntime)
 	primary *accountRuntime
 	config  accountConfig
 	users   map[string]*accountRuntime
 }
 
-func newRegistry(ctx context.Context, primary *accountRuntime, config accountConfig, open func(accountConfig) (*accountRuntime, error)) (*accountRegistry, error) {
+func newRegistry(ctx context.Context, primary *accountRuntime, config accountConfig, open func(context.Context, string) (*accountRuntime, error)) (*accountRegistry, error) {
 	r := &accountRegistry{primary: primary, config: config, open: open, users: map[string]*accountRuntime{config.Config.AmpUserID: primary}}
 	raw, err := primary.store.LoadToken(ctx, store.KeyAccountRegistry)
 	if err != nil {
 		return nil, err
 	}
+	if string(raw) != store.SharedRegistry {
+		if err := r.importLegacy(ctx, raw); err != nil {
+			return nil, err
+		}
+	}
+	ids, err := primary.store.Customers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if id == config.Config.AmpUserID {
+			return nil, errors.New("duplicate primary account")
+		}
+		a, err := open(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		r.users[id] = a
+	}
+	return r, nil
+}
+
+func (r *accountRegistry) importLegacy(ctx context.Context, raw []byte) error {
+	config, primary := r.config, r.primary
+	var linked []string
 	ids := []string{config.Config.AmpUserID}
 	if len(raw) != 0 && (json.Unmarshal(raw, &ids) != nil || !slices.Contains(ids, config.Config.AmpUserID)) {
-		return nil, errors.New("invalid account registry")
+		return errors.New("invalid account registry")
 	}
 	pending, err := primary.store.LoadToken(ctx, store.KeyAccountProvisioning)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	creating := string(pending)
 	if creating != "" {
@@ -104,7 +104,7 @@ func newRegistry(ctx context.Context, primary *accountRuntime, config accountCon
 	}
 	entries, err := os.ReadDir(config.Config.Database + ".accounts")
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return err
 	}
 	unreferenced := map[string]bool{}
 	for _, entry := range entries {
@@ -115,56 +115,48 @@ func newRegistry(ctx context.Context, primary *accountRuntime, config accountCon
 	seen := map[string]bool{}
 	for _, id := range ids {
 		if id == "" || strings.TrimSpace(id) != id || seen[id] {
-			r.close()
-			return nil, errors.New("invalid or duplicate account ID")
+			return errors.New("invalid or duplicate account ID")
 		}
 		seen[id] = true
 		if id == config.Config.AmpUserID {
 			continue
 		}
-		cfg, err := r.userConfig(id)
+		cfg, err := config.legacyAccount(id)
 		if err != nil {
-			r.close()
-			return nil, err
+			return err
 		}
 		if _, err := os.Stat(cfg.Config.Database); err != nil && !(id == creating && errors.Is(err, os.ErrNotExist)) {
-			r.close()
-			return nil, fmt.Errorf("restore complete account data before restarting: %w", err)
+			return fmt.Errorf("restore complete account data before restarting: %w", err)
 		}
 		delete(unreferenced, filepath.Base(cfg.Config.Database))
-		account, err := open(cfg)
-		if err != nil {
-			r.close()
-			return nil, err
-		}
-		r.users[id] = account
+		linked = append(linked, id)
 	}
 	if len(unreferenced) != 0 {
-		r.close()
-		return nil, errors.New("account databases missing from registry; restore the complete dataset")
+		return errors.New("account databases missing from registry; restore the complete dataset")
 	}
-	if err := r.save(ctx, ids); err != nil {
-		r.close()
-		return nil, err
-	}
-	return r, nil
+	return primary.store.ImportCustomers(ctx, linked, func(id string) (*store.Store, error) {
+		cfg, err := config.legacyAccount(id)
+		if err != nil {
+			return nil, err
+		}
+		if id == creating {
+			s, err := store.Open(cfg.Config.Database, cfg.EncryptionKey)
+			if err != nil {
+				return nil, err
+			}
+			if err := bindAccountIdentity(ctx, s, cfg.Config); err != nil {
+				s.Close()
+				return nil, err
+			}
+			return s, nil
+		}
+		return existing(ctx, cfg)
+	})
 }
 
-func (r *accountRegistry) save(ctx context.Context, ids []string) error {
-	slices.Sort(ids)
-	raw, err := json.Marshal(ids)
-	if err == nil {
-		err = r.primary.store.SaveToken(ctx, store.KeyAccountRegistry, raw)
-	}
-	if err == nil {
-		err = r.primary.store.SaveToken(ctx, store.KeyAccountProvisioning, nil)
-	}
-	return err
-}
-
-func (r *accountRegistry) userConfig(id string) (accountConfig, error) {
-	c := r.config.Config
-	key, err := accountKey(r.config.EncryptionKey, accountKeyVersion, "storage", []byte(id))
+func (config accountConfig) legacyAccount(id string) (accountConfig, error) {
+	c := config.Config
+	key, err := accountKey(config.EncryptionKey, accountKeyVersion, "storage", []byte(id))
 	if err != nil {
 		return accountConfig{}, err
 	}
@@ -197,27 +189,8 @@ func (r *accountRegistry) provision(ctx context.Context, id string) (*reviews.Se
 	if a := r.users[id]; a != nil {
 		return a.gateway.Reviews, nil
 	}
-	c, err := r.userConfig(id)
+	a, err := r.open(ctx, id)
 	if err != nil {
-		return nil, err
-	}
-	// Never overwrite another interrupted creation. Restart replays the intent.
-	pending, err := r.primary.store.LoadToken(ctx, store.KeyAccountProvisioning)
-	if err != nil {
-		return nil, err
-	}
-	if len(pending) > 0 {
-		return nil, errors.New("restart to finish pending customer provisioning")
-	}
-	if err := r.primary.store.SaveToken(ctx, store.KeyAccountProvisioning, []byte(id)); err != nil {
-		return nil, err
-	}
-	a, err := r.open(c)
-	if err != nil {
-		return nil, err
-	}
-	if err := r.save(ctx, append(slices.Collect(maps.Keys(r.users)), id)); err != nil {
-		a.store.Close()
 		return nil, err
 	}
 	r.users[id] = a
@@ -226,20 +199,20 @@ func (r *accountRegistry) provision(ctx context.Context, id string) (*reviews.Se
 }
 
 func (r *accountRegistry) installationOwner(id int64) *reviews.Service {
-	for _, a := range r.accounts() {
-		if a.gateway.Reviews.HasInstallation(githubAppID, id) {
-			return a.gateway.Reviews
-		}
-	}
-	return nil
+	return r.owner(r.primary.store.InstallationOwner(id))
 }
 
-func (r *accountRegistry) close() {
-	for _, account := range r.users {
-		if account != r.primary {
-			account.store.Close()
-		}
+func (r *accountRegistry) owner(id string, err error) *reviews.Service {
+	if err != nil {
+		return nil
 	}
+	if id == "" {
+		return r.primary.gateway.Reviews
+	}
+	if a := r.lookup(id); a != nil {
+		return a.gateway.Reviews
+	}
+	return nil
 }
 
 // accountKeyVersion labels keys for linked accounts. Version 1 keys belong to

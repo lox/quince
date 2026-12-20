@@ -14,9 +14,20 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// Suspend is applied before startup when an invitation is withdrawn. Keep
-// recovery and cleanup running but admit no new work until re-invited.
-func (s *Service) Suspend() { s.suspended = true }
+// StartWhenConnected keeps a signup without an Amp account out of the polling
+// loops. The callback launches Run asynchronously and must not block.
+func (s *Service) StartWhenConnected(start func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.deleted {
+		return
+	}
+	if s.scopedOnly && len(s.config.Credentials) == 0 {
+		s.startWorker = start
+		return
+	}
+	start()
+}
 
 // Run keeps execution and housekeeping independent, stopping both on shutdown.
 func (s *Service) Run(ctx context.Context) error {
@@ -85,9 +96,6 @@ func (s *Service) Step(ctx context.Context) error {
 // returns the run that executes it in a shared host slot. A nil run means
 // nothing can start now.
 func (s *Service) claim(ctx context.Context) (run func() error, err error) {
-	if s.suspended {
-		return nil, nil
-	}
 	s.mu.Lock()
 	full := len(s.active) >= accountReviews
 	s.mu.Unlock()
@@ -245,9 +253,6 @@ func (s *Service) publish(ctx context.Context, gh *githubSession, j *Job) (strin
 // Reconcile checks only explicitly mapped/approved repositories, with bounded
 // pages and ten new jobs per pass. It never cancels work using a stale listing.
 func (s *Service) Reconcile(ctx context.Context) {
-	if s.suspended {
-		return
-	}
 	s.mu.Lock()
 	apps := s.config.apps()
 	s.mu.Unlock()

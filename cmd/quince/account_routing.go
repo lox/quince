@@ -25,37 +25,15 @@ func (r *accountRegistry) reviewWebhook(w http.ResponseWriter, req *http.Request
 	r.primary.gateway.Reviews.SharedWebhook(w, req, r.installationOwner)
 }
 
-func (r *accountRegistry) validate(invites map[int64]invitation) error {
-	for _, invite := range invites {
-		if invite.mcp != "" && invite.mcp != invite.subject && r.lookup(invite.mcp) != nil {
-			return fmt.Errorf("MCP identity already owns a ledger")
-		}
-	}
-	seen := map[int64]bool{}
-	for _, a := range r.accounts() {
-		for _, app := range a.gateway.Reviews.Configuration().Integrations {
-			for _, i := range app.Installations {
-				if seen[i.ID] {
-					return fmt.Errorf("duplicate installation %d", i.ID)
-				}
-				seen[i.ID] = true
-			}
-		}
-	}
-	return nil
-}
-
 // The job ID locates a ledger, not a grant. ServeSource rechecks the live
 // binding, thread and scoped actor, including after a process restart.
 func (r *accountRegistry) source(w http.ResponseWriter, req *http.Request, user, thread string) {
-	for _, a := range r.accounts() {
-		s := a.gateway.Reviews
-		if _, err := s.Review(req.Context(), req.PathValue("job")); err == nil {
-			s.ServeSource(w, req, user, thread)
-			return
-		}
+	s := r.owner(r.primary.store.ReviewOwner(req.Context(), req.PathValue("job")))
+	if s == nil {
+		w.WriteHeader(403)
+		return
 	}
-	w.WriteHeader(403)
+	s.ServeSource(w, req, user, thread)
 }
 
 func (r *accountRegistry) workload(w http.ResponseWriter, req *http.Request) {
@@ -71,13 +49,9 @@ func (r *accountRegistry) workload(w http.ResponseWriter, req *http.Request) {
 			_ = json.Unmarshal(payload, &hint)
 		}
 	}
-	if hint.UserID != "" {
-		for _, account := range r.accounts() {
-			if account.mcp == hint.UserID && !account.gateway.Reviews.Deleted() {
-				account.handler.ServeHTTP(w, req)
-				return
-			}
-		}
+	if a := r.lookup(hint.UserID); a != nil && a.mcp != "" && !a.gateway.Reviews.Deleted() {
+		a.handler.ServeHTTP(w, req)
+		return
 	}
 	w.Header().Set("WWW-Authenticate", "Bearer")
 	http.Error(w, "unauthorized", 401)

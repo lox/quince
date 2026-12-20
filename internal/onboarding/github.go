@@ -116,7 +116,7 @@ type Invite struct {
 
 // Broker handles GitHub login and ownership checks without Amp credentials.
 type Broker struct {
-	// Production resolves an invited GitHub ID to its independent ledger.
+	// Production resolves a verified GitHub ID to its customer account.
 	Customer                             func(context.Context, int64) (string, *reviews.Service, error)
 	InstallationOwner                    func(int64) *reviews.Service
 	Origin, ClientID, ClientSecret, Slug string
@@ -232,7 +232,7 @@ func (b Broker) verify(ctx context.Context, token string) (verifiedLogin, int) {
 	if readJSON(ctx, b.Client, "https://api.github.com/user", token, &user) != 200 || user.ID <= 0 {
 		return verifiedLogin{}, http.StatusBadGateway
 	}
-	if b.Invites[user.ID].Origin == "" {
+	if b.Customer == nil && b.Invites[user.ID].Origin == "" {
 		return verifiedLogin{}, http.StatusForbidden
 	}
 	if !loginPattern.MatchString(user.Login) {
@@ -338,6 +338,9 @@ func (b Broker) handler(prefix string, sessions *cache[session]) http.Handler {
 			return
 		}
 		v := view{Step: "choose", Local: local, Slug: b.Slug, Partial: lookupErr != nil, Destination: b.Invites[s.user].Origin}
+		if local {
+			v.Destination = b.Origin + prefix
+		}
 		shown := make(map[int64]claim)
 		for _, c := range owners {
 			var err error

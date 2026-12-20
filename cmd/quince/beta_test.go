@@ -24,19 +24,9 @@ import (
 
 	"ampcode.com/lox/quince/internal/gateway"
 	"ampcode.com/lox/quince/internal/reviews"
+	"ampcode.com/lox/quince/internal/store"
+	"golang.org/x/sync/semaphore"
 )
-
-func TestInvites(t *testing.T) {
-	for _, bad := range []string{"0", "12", "13,13", "-1", "13,", "octocat", "13:user_a,14:user_a"} {
-		if _, err := invitations(12, "primary", bad); err == nil {
-			t.Fatalf("accepted %q", bad)
-		}
-	}
-	ids, err := invitations(12, "primary", "13:user_a,14")
-	if err != nil || ids[12].subject != "primary" || ids[13].subject != "github:13" || ids[14].subject != "github:14" || ids[13].mcp != "user_a" {
-		t.Fatal(ids, err)
-	}
-}
 
 // Exercise real OAuth callbacks, SQLite ledgers, workspace forms, worker steps,
 // source packs and publication. No outbound requests or Amp CLI are involved.
@@ -55,13 +45,10 @@ func TestBetaCustomers(t *testing.T) {
 	t.Setenv("QUINCE_GITHUB_PRIVATE_KEY", string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})))
 	t.Setenv("QUINCE_GITHUB_WEBHOOK_SECRET", secret)
 	t.Setenv("QUINCE_GITHUB_USER_ID", "12")
-	t.Setenv("QUINCE_GITHUB_INVITES", "13:user_alice,14:user_bob")
 	t.Setenv("QUINCE_GITHUB_CLIENT_ID", "client")
 	t.Setenv("QUINCE_GITHUB_CLIENT_SECRET", "fixture")
 	t.Setenv("QUINCE_SESSION_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	cfg := accountConfig{Config: gateway.Config{Database: filepath.Join(t.TempDir(), "primary.db"), BaseURL: origin, AmpUserID: "user_original"}, EncryptionKey: base64.StdEncoding.EncodeToString(make([]byte, 32))}
-	invites, err := configuredInvites(cfg.Config)
-	must(err)
 	type customer struct {
 		name                    string
 		id                      int
@@ -221,13 +208,14 @@ func TestBetaCustomers(t *testing.T) {
 		}
 		return nil, fmt.Errorf("unexpected request %s %s", r.Method, path)
 	})
-	closeAll := func() { reg.close(); must(reg.primary.store.Close()) }
+	closeAll := func() { must(reg.primary.store.Close()) }
+	ready := 0
 	start := func() {
-		reg, err = loadAccounts(ctx, cfg, "quince.sh", invites, &gateway.AmpVerifier{})
+		reg, err = loadAccounts(ctx, cfg, "quince.sh", &gateway.AmpVerifier{})
 		must(err)
-		reg.start = func(*accountRuntime) {} // Step deterministically below.
+		reg.start = func(a *accountRuntime) { a.gateway.Reviews.StartWhenConnected(func() { ready++ }) } // Step deterministically below.
 		mux = http.NewServeMux()
-		auth, err := registerBrowser(mux, cfg.Config, reg, invites, http.DefaultClient)
+		auth, err := registerBrowser(mux, cfg.Config, reg, http.DefaultClient)
 		must(err)
 		auth.RegisterSite(mux, http.HandlerFunc(reg.browser))
 		mux.HandleFunc("POST /webhooks/reviews/{owner}/{app}", reg.reviewWebhook)
@@ -283,6 +271,12 @@ func TestBetaCustomers(t *testing.T) {
 	shared = true
 	stale := ticket(do(bob, "/setup/", nil, 200))
 	login(alice)
+	if ready != 0 {
+		t.Fatal("started polling on signup")
+	}
+	if _, err := os.Stat(cfg.Config.Database + ".accounts"); !os.IsNotExist(err) {
+		t.Fatal("signup created linked files", err)
+	}
 	_, aRev := alice.service.Snapshot()
 	_, bRev := bob.service.Snapshot()
 	if aRev == bRev {
@@ -316,6 +310,9 @@ func TestBetaCustomers(t *testing.T) {
 		rejected := do(c, "/setup/token", url.Values{"ticket": {ticket(connect)}, "name": {c.name}, "token": {"sgamp_sa_fixture"}}, 400)
 		do(c, "/setup/token", url.Values{"ticket": {ticket(rejected)}, "name": {c.name}, "token": {"amp_pat_" + c.name}}, 200)
 		post(c, "/repositories", url.Values{"action": {"enable"}, "step": {"confirm"}, "billing": {"on"}, "repository": {c.name + "/repo"}, "project:" + c.name + "/repo": {reviews.Projectless}})
+	}
+	if ready != 2 {
+		t.Fatalf("got %d connected workers", ready)
 	}
 	deliver := func(c *customer, n, want int) {
 		t.Helper()
@@ -409,18 +406,14 @@ func TestBetaCustomers(t *testing.T) {
 	}
 	deliver(bob, 5, 202)
 	closeAll()
-	delete(invites, 14)
 	start()
-	deliver(bob, 6, 403)
-	suspended := reg.lookup("github:14")
-	must(suspended.gateway.Reviews.Step(ctx))
-	if suspended.mcp != "" || bob.launches != 4 {
-		t.Fatal("withdrawing invitation left access or billing enabled")
+	login(bob)
+	if reg.lookup("github:14").mcp != "" {
+		t.Fatal("signup granted MCP access")
 	}
 
 	// Concurrent first logins publish one ledger and start one worker. Removing
 	// the account must stop it without waiting for process shutdown.
-	invites[15] = invitation{subject: "github:15"}
 	done := make(chan error, 2)
 	starts := 0
 	reg.start = func(a *accountRuntime) { starts++; go func() { done <- a.gateway.Reviews.Run(ctx) }() }
@@ -445,9 +438,15 @@ func TestBetaCustomers(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("deleted customer's worker did not stop")
 	}
-	// A broken beta store must alert without cancelling the server group.
-	must(suspended.store.Close())
-	must(suspended.run(ctx))
+	// A broken customer must alert without cancelling the server group.
+	broken := reg.lookup("github:14")
+	failed, err := store.Open(filepath.Join(t.TempDir(), "failed.db"), cfg.EncryptionKey)
+	must(err)
+	broken.gateway.Reviews, err = reviews.New(ctx, "github:14", failed, reviews.CLI{}, &reviews.GitHub{}, semaphore.NewWeighted(1))
+	must(err)
+	must(broken.gateway.Reviews.ShareApp(ctx, reg.primary.gateway.Reviews, true))
+	must(failed.Close())
+	must(broken.run(ctx))
 	code, body := checkHealth(ctx, reg.accounts(), "")
 	if code != 503 || !strings.Contains(string(body), "customer worker stopped") {
 		t.Fatal(code, string(body))

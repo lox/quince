@@ -111,7 +111,7 @@ func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner fu
 	}
 	if owner != nil {
 		s = owner(event.Installation.ID)
-		if s == nil || s.suspended {
+		if s == nil {
 			http.Error(w, "installation not connected", 403)
 			return
 		}

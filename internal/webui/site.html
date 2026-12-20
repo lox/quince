@@ -45,12 +45,11 @@ CSS moves Dashboard to the first row, but it’s still the last link in the HTML
 <div class="wrap reading"><div class="kicker">How it works</div><h1>From pull request<br> to <em>GitHub check.</em></h1>
 <p class="lead">Quince reviews a specific commit. When you push a new one, Quince checks the new diff instead of posting stale findings.</p>
 <section id="connect"><h2>Connect to Amp</h2>
-<p><b>Installing Quince?</b> Select the repositories you want reviewed on GitHub. Send each repository name (<code>owner/repo</code>) and its Amp project (<code>namespace/project</code>) to the person who manages Quince for your team. Installation alone doesn’t start reviews.</p>
+<p><a href="/setup/">Sign in with GitHub</a> to create your Quince account. Install Quince on your personal account or an organisation you own, then confirm the installation in Quince. Installation alone doesn’t start reviews.</p>
 {{template "install"}}</section>
 <section><h2>Enable reviews for a repository</h2>
-<p><b>Managing Quince?</b> Sign in to the <a href="/dashboard">dashboard</a> with the owner’s GitHub account. In <b>Connections</b>, choose <b>Connect GitHub</b> and confirm the accounts you manage. This doesn’t start reviews.</p>
-<p>Use an <a href="https://ampcode.com/workspace/service-accounts">Amp service account</a> with the review plugin installed. It needs permission to launch Orbs in the project and its own GitHub access to clone the repository.</p>
-<p>Save a named service account key or choose an existing account. In <b>Repositories</b>, select the repositories, choose who pays and check each matched Amp project before confirming.</p>
+<p>Ask your Amp workspace admin for an <a href="https://ampcode.com/workspace/service-accounts">Amp service account</a> token with the four permissions listed in setup. New accounts run private reviews without an Amp project.</p>
+<p>Save the token in Quince. In <b>Repositories</b>, select the repositories and check which Amp account will pay before you confirm.</p>
 <p><b>Enabling reviews can spend Amp credits immediately.</b> Quince checks eligible open pull requests updated in the last seven days. If reviews are paused, resume them in <b>Settings</b> when ready. Look for the <b>Quince</b> check on GitHub.</p>
 <a class="more" href="https://github.com/lox/quince/blob/main/docs/reviews.md#configure-a-review-integration">First-time setup ↗</a></section>
 <section><h2>Review the change in an Amp Orb</h2><p>When you open or reopen a pull request, mark a draft ready or push a commit, Quince starts a review in an <a href="https://ampcode.com/docs/orbs">Amp Orb</a>. An Orb is an isolated cloud environment with a checkout of your repository.</p>
@@ -58,7 +57,7 @@ CSS moves Dashboard to the first row, but it’s still the last link in the HTML
 <section><h2>Get a second opinion when it matters</h2><p>Two or more high or critical findings trigger an independent review if time permits. On large changes of at least 1,000 added or modified lines, Quince can start that pass early and stop it if it isn’t needed.</p>
 <p>Each reviewer can propose up to 40 findings. Quince drops second-pass findings that overlap the first reviewer’s lines in the same file. It keeps up to 20, prioritising severity and giving the first reviewer the tie.</p></section>
 <section><h2>Read the check on GitHub</h2><p>The <b>Quince</b> check fails when a finding meets your blocking threshold. Advisory findings alone give a neutral check. No findings give a passing check, though the reviewer can still miss bugs.</p>
-<p>Each Amp user has a separate encrypted review history. Agents can read that user’s reviews through MCP. Only the owner can change settings, cancel work or request a rerun in the dashboard.</p><a class="more" href="/benchmarks">See how we measured accuracy →</a></section></div>
+<p>Each Quince account has its own review history. Only the owner can change settings, cancel work or request a rerun in the dashboard.</p><a class="more" href="/benchmarks">See how we measured accuracy →</a></section></div>
 {{else}}
 <div class="wrap research"><div class="kicker">ReviewBench · December 2026</div><h1>What did Quince <em>catch?</em></h1>
 <p class="lead">{{.Full.Model}} averaged <b>{{.Standard.Recall}}% recall</b> on high-severity bugs across our {{.Standard.Usable}}-PR standard set. Including the four stress cases brought recall to <b>{{.Full.Recall}}%</b>.</p>

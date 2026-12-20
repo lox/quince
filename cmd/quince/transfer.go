@@ -62,7 +62,24 @@ func transfer(ctx context.Context, from, key string, to accountConfig, mode stor
 		return err
 	}
 	var ids []string
-	if json.Unmarshal(raw, &ids) != nil || !slices.Contains(ids, to.Config.AmpUserID) || !slices.IsSorted(ids) || len(slices.Compact(slices.Clone(ids))) != len(ids) {
+	shared := string(raw) == store.SharedRegistry
+	if shared {
+		ids, err = primary.Customers(ctx)
+		if err != nil {
+			return err
+		}
+		if slices.Contains(ids, to.Config.AmpUserID) {
+			return errors.New("duplicate primary account")
+		}
+		ids = append(ids, to.Config.AmpUserID)
+		slices.Sort(ids)
+		if rollback {
+			raw, err = json.Marshal(ids)
+			if err != nil {
+				return err
+			}
+		}
+	} else if json.Unmarshal(raw, &ids) != nil || !slices.Contains(ids, to.Config.AmpUserID) || !slices.IsSorted(ids) || len(slices.Compact(slices.Clone(ids))) != len(ids) {
 		return errors.New("invalid source registry")
 	}
 	entries, err := os.ReadDir(from + ".accounts")
@@ -75,7 +92,7 @@ func transfer(ctx context.Context, from, key string, to accountConfig, mode stor
 			linked++
 		}
 	}
-	if linked != len(ids)-1 {
+	if !shared && linked != len(ids)-1 {
 		return errors.New("source account databases do not match registry")
 	}
 	if !rollback {
@@ -106,15 +123,7 @@ func transfer(ctx context.Context, from, key string, to accountConfig, mode stor
 		if id == "" || strings.TrimSpace(id) != id {
 			return errors.New("invalid linked owner")
 		}
-		a, err := (&accountRegistry{config: src}).userConfig(id)
-		if err != nil {
-			return err
-		}
-		b, err := (&accountRegistry{config: to}).userConfig(id)
-		if err != nil {
-			return err
-		}
-		if err = copyLinked(ctx, a, b, mode); err != nil {
+		if err := copyLinked(ctx, id, src, to, primary, dst, shared, mode); err != nil {
 			return err
 		}
 	}
@@ -128,7 +137,7 @@ func existing(ctx context.Context, c accountConfig) (*store.Store, error) {
 	if _, err := os.Stat(c.Config.Database); err != nil {
 		return nil, err
 	}
-	s, err := store.Open(c.Config.Database, c.EncryptionKey)
+	s, err := store.OpenSnapshot(c.Config.Database, c.EncryptionKey)
 	if err != nil {
 		return nil, err
 	}
@@ -159,18 +168,49 @@ func destination(ctx context.Context, c accountConfig, rollback bool) (*store.St
 	return s, nil
 }
 
-func copyLinked(ctx context.Context, a, b accountConfig, mode store.CopyMode) error {
-	src, err := existing(ctx, a)
-	if err != nil {
-		return err
+func copyLinked(ctx context.Context, id string, from, to accountConfig, primary, target *store.Store, shared bool, mode store.CopyMode) error {
+	var src, dst *store.Store
+	var err error
+	if shared {
+		src, err = primary.Customer(id)
+		if err != nil {
+			return err
+		}
+		owner, err := src.LoadToken(ctx, store.KeyAccountIdentity)
+		if err != nil || string(owner) != id {
+			return errors.New("customer identity mismatch")
+		}
+	} else {
+		cfg, err := from.legacyAccount(id)
+		if err != nil {
+			return err
+		}
+		src, err = existing(ctx, cfg)
+		if err != nil {
+			return err
+		}
+		defer src.Close()
 	}
-	defer src.Close()
-	dst, err := destination(ctx, b, mode == store.RestoreGateway)
-	if err != nil {
-		return err
+	if shared && mode != store.RestoreGateway {
+		dst, err = target.Customer(id)
+		if err != nil {
+			return err
+		}
+		if err := dst.SaveToken(ctx, store.KeyAccountIdentity, []byte(id)); err != nil {
+			return err
+		}
+	} else {
+		cfg, err := to.legacyAccount(id)
+		if err != nil {
+			return err
+		}
+		dst, err = destination(ctx, cfg, mode == store.RestoreGateway)
+		if err != nil {
+			return err
+		}
+		defer dst.Close()
 	}
-	defer dst.Close()
-	return copyOwner(ctx, b.Config.AmpUserID, src, dst, mode)
+	return copyOwner(ctx, id, src, dst, mode)
 }
 
 func copyOwner(ctx context.Context, owner string, src, dst *store.Store, mode store.CopyMode) error {

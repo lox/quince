@@ -1,4 +1,4 @@
-// Package store persists encrypted credentials and the single-owner operation ledger.
+// Package store persists customer-scoped encrypted credentials and reviews.
 package store
 
 import (
@@ -15,11 +15,14 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// Store is a single-process SQLite ledger. Payloads and credentials are encrypted.
+// Store is one customer's view of the process-wide database. The original
+// owner uses the empty namespace to preserve its ciphertext and routing IDs.
 type Store struct {
-	db   *sql.DB
-	aead cipher.AEAD
-	lock *os.File
+	customer string
+	legacy   bool
+	db       *sql.DB
+	aead     cipher.AEAD
+	lock     *os.File
 }
 
 func lockDatabase(path string) (*os.File, error) {
@@ -36,6 +39,15 @@ func lockDatabase(path string) (*os.File, error) {
 
 // Open takes the same process lock as the gateway, including for offline copies.
 func Open(path, key string) (*Store, error) {
+	return openStore(path, key, true)
+}
+
+// OpenSnapshot leaves the original tables intact for migration and rollback.
+func OpenSnapshot(path, key string) (*Store, error) {
+	return openStore(path, key, false)
+}
+
+func openStore(path, key string, upgrade bool) (*Store, error) {
 	aead, err := newAEAD(key)
 	if err != nil {
 		return nil, err
@@ -61,6 +73,10 @@ func Open(path, key string) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db, aead: aead, lock: lock}
 	if _, err = db.Exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS tokens (id TEXT PRIMARY KEY, payload BLOB NOT NULL);`); err != nil {
+		s.Close()
+		return nil, err
+	}
+	if err := s.initSchema(upgrade); err != nil {
 		s.Close()
 		return nil, err
 	}
@@ -92,19 +108,31 @@ func newAEAD(key string) (cipher.AEAD, error) {
 }
 
 // Close releases the database and process lock.
-func (s *Store) Close() error { return errors.Join(s.db.Close(), s.lock.Close()) }
+func (s *Store) Close() error {
+	if s.lock == nil {
+		return nil
+	}
+	return errors.Join(s.db.Close(), s.lock.Close())
+}
+
+func (s *Store) binding(id string) []byte {
+	if s.customer == "" {
+		return []byte(id)
+	}
+	return []byte("customer:" + s.customer + "\x00" + id)
+}
 
 func (s *Store) seal(id string, b []byte) []byte {
-	return s.aead.Seal(nil, nil, b, []byte(id))
+	return s.aead.Seal(nil, nil, b, s.binding(id))
 }
 func (s *Store) open(id string, b []byte) ([]byte, error) {
-	return s.aead.Open(nil, nil, b, []byte(id))
+	return s.aead.Open(nil, nil, b, s.binding(id))
 }
 
 // LoadToken returns the record stored under id, or nil. See keys.go.
 func (s *Store) LoadToken(ctx context.Context, id string) ([]byte, error) {
 	var b []byte
-	err := s.db.QueryRowContext(ctx, "SELECT payload FROM tokens WHERE id=?", id).Scan(&b)
+	err := s.db.QueryRowContext(ctx, `SELECT payload FROM tokens WHERE `+s.partition()+`=? AND id=?`, s.customer, id).Scan(&b)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -127,7 +155,7 @@ func (s *Store) ReserveAll(ctx context.Context, records map[string][]byte) (bool
 	}
 	defer tx.Rollback()
 	for id, b := range records {
-		result, err := tx.ExecContext(ctx, "INSERT INTO tokens VALUES (?,?) ON CONFLICT(id) DO NOTHING", id, s.seal("token:"+id, b))
+		result, err := tx.ExecContext(ctx, "INSERT INTO tokens VALUES (?,?,?) ON CONFLICT DO NOTHING", s.customer, id, s.seal("token:"+id, b))
 		if err != nil {
 			return false, err
 		}
@@ -142,43 +170,56 @@ func (s *Store) ReserveAll(ctx context.Context, records map[string][]byte) (bool
 // An explicit transaction ensures cancellation either rolls back before commit
 // or lets Commit finish without reporting a committed write as cancelled.
 func (s *Store) SaveToken(ctx context.Context, id string, b []byte) error {
-	return s.saveToken(ctx, id, b, nil)
+	return s.saveToken(ctx, id, b, nil, nil)
 }
 
 // SaveReviewConfiguration commits the policy and retires obsolete approval
 // requests together, so a failed save leaves the original requests usable.
-func (s *Store) SaveReviewConfiguration(ctx context.Context, b []byte, cancelled []ReviewRecord) error {
-	return s.saveToken(ctx, KeyReviewsConfig, b, cancelled)
+func (s *Store) SaveReviewConfiguration(ctx context.Context, b []byte, cancelled []ReviewRecord, installations []int64) error {
+	return s.saveToken(ctx, KeyReviewsConfig, b, cancelled, installations)
 }
 
 // DeleteCustomer retains only the ledger identity and an encrypted tombstone
-// so a stale invitation cannot recreate the account after restart.
+// so a stale session cannot recreate the account after restart.
 func (s *Store) DeleteCustomer(ctx context.Context) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `DELETE FROM reviews`); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM reviews WHERE customer_id=?`, s.customer); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM tokens WHERE id != ?`, KeyAccountIdentity); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM installations WHERE customer_id=?`, s.customer); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO tokens VALUES (?,?)`, KeyCustomerDeleted, s.seal("token:"+KeyCustomerDeleted, []byte("deleted"))); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM tokens WHERE customer_id=? AND id != ?`, s.customer, KeyAccountIdentity); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO tokens VALUES (?,?,?)`, s.customer, KeyCustomerDeleted, s.seal("token:"+KeyCustomerDeleted, []byte("deleted"))); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func (s *Store) saveToken(ctx context.Context, id string, b []byte, cancelled []ReviewRecord) error {
+func (s *Store) saveToken(ctx context.Context, id string, b []byte, cancelled []ReviewRecord, installations []int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "INSERT INTO tokens VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload", id, s.seal("token:"+id, b)); err != nil {
+	if s.legacy {
+		_, err = tx.ExecContext(ctx, `INSERT INTO tokens VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`, id, s.seal("token:"+id, b))
+	} else {
+		_, err = tx.ExecContext(ctx, `INSERT INTO tokens VALUES (?,?,?) ON CONFLICT(customer_id,id) DO UPDATE SET payload=excluded.payload`, s.customer, id, s.seal("token:"+id, b))
+	}
+	if err != nil {
 		return err
+	}
+	if id == KeyReviewsConfig && !s.legacy {
+		if err := s.replaceInstallations(ctx, tx, installations); err != nil {
+			return err
+		}
 	}
 	for _, r := range cancelled {
 		if err := s.updateReview(ctx, tx.ExecContext, r); err != nil {

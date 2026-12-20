@@ -1,6 +1,6 @@
 # Reviews
 
-Quince runs one Go process with a separate encrypted SQLite ledger per Amp user. The owner approves repositories in the browser. Agents can only [read review state](#inspect-reviews-from-an-agent).
+Quince runs one Go process with one SQLite database for all customers. The owner approves repositories in the browser. Agents can only [read review state](#inspect-reviews-from-an-agent).
 
 ## Before upgrading from the scoped HTTP pilot
 
@@ -33,7 +33,7 @@ Changing the review settings or account cancels requests waiting under the old p
 
 ## Ownership and execution authority
 
-The configured GitHub user administers the primary account. Each [invited GitHub user](onboarding.md#invite-only-beta) manages a separate dashboard, connections and review queue. An installation or organisation role alone grants no dashboard access. Existing linked accounts retain their workers and MCP routing without gaining browser access.
+The configured GitHub user administers the primary account. Each [GitHub user](onboarding.md#self-service-signup) manages a separate dashboard, connections and review queue. An installation or organisation role alone grants no dashboard access. Existing linked accounts retain their workers and MCP routing without gaining browser access.
 
 Use **one public GitHub App**, with separate explicitly approved installations for
 `lox` and `sporevm`. Private Apps still work, but can only be installed on their
@@ -92,7 +92,7 @@ are workspace-shared and multiplayer; do not assume the service's visibility
 setting overrides Amp workspace policy.
 
 All configuration and credentials have one source of truth: the encrypted
-`reviews/config/v1` record in the owner's database. For versions 2 and 3, Quince
+`reviews/config/v1` record for each account in the shared database. For versions 2 and 3, Quince
 uses a single shared installation account as the default, falling back to the
 sole assigned account or sole saved key when no previous bindings exist.
 It preserves other assignments as pins and leaves ambiguous defaults unset.

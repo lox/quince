@@ -96,42 +96,46 @@ func serve(ctx context.Context, c accountConfig, listen string) error {
 		return err
 	}
 	group, ctx := errgroup.WithContext(ctx)
-	invites, err := configuredInvites(c.Config)
-	if err != nil {
-		return err
-	}
-	registry, err := loadAccounts(ctx, c, host, invites, verifier)
+	registry, err := loadAccounts(ctx, c, host, verifier)
 	if err != nil {
 		return err
 	}
 	defer registry.primary.store.Close()
-	defer registry.close()
-	return serveAccounts(ctx, group, c, host, listen, registry, invites, verifier)
+	return serveAccounts(ctx, group, c, host, listen, registry, verifier)
 }
 
-func loadAccounts(ctx context.Context, c accountConfig, host string, invites map[int64]invitation, verifier *gateway.AmpVerifier) (*accountRegistry, error) {
+func loadAccounts(ctx context.Context, c accountConfig, host string, verifier *gateway.AmpVerifier) (*accountRegistry, error) {
+	if strings.HasPrefix(c.Config.AmpUserID, "github:") {
+		return nil, errors.New("AMP_OWNER_ID must not use the GitHub customer namespace")
+	}
+	db, err := store.Open(c.Config.Database, c.EncryptionKey)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.CheckService(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	var primary *accountRuntime
 	slots := semaphore.NewWeighted(3)
-	open := func(c accountConfig) (*accountRuntime, error) {
-		s, err := store.Open(c.Config.Database, c.EncryptionKey)
+	open := func(ctx context.Context, id string) (*accountRuntime, error) {
+		cfg, s := c.Config, db
+		if id != cfg.AmpUserID {
+			view, err := db.Customer(id)
+			if err != nil {
+				return nil, err
+			}
+			s = view
+			cfg.AmpUserID = id
+		}
+		if err := bindAccountIdentity(ctx, s, cfg); err != nil {
+			return nil, err
+		}
+		service, err := reviews.New(ctx, cfg.AmpUserID, s, reviews.CLI{}, &reviews.GitHub{}, slots)
 		if err != nil {
-			return nil, err
-		}
-		if err = s.CheckService(); err != nil {
-			s.Close()
-			return nil, err
-		}
-		if err = bindAccountIdentity(ctx, s, c.Config); err != nil {
-			s.Close()
-			return nil, err
-		}
-		service, err := reviews.New(ctx, c.Config.AmpUserID, s, reviews.CLI{}, &reviews.GitHub{}, slots)
-		if err != nil {
-			s.Close()
 			return nil, err
 		}
 		service.SetSourceURL("https://" + host + "/review-source")
-		id := c.Config.AmpUserID
 		if primary == nil {
 			err = service.ProvisionApp(ctx, githubAppID, os.Getenv("QUINCE_GITHUB_PRIVATE_KEY"), os.Getenv("QUINCE_GITHUB_WEBHOOK_SECRET"))
 		} else if beta := strings.HasPrefix(id, "github:"); beta || len(service.Configuration().Integrations) > 0 {
@@ -139,26 +143,20 @@ func loadAccounts(ctx context.Context, c accountConfig, host string, invites map
 			if beta {
 				user, err := strconv.ParseInt(strings.TrimPrefix(id, "github:"), 10, 64)
 				if err != nil || user <= 0 {
-					s.Close()
 					return nil, errors.New("invalid GitHub customer ID")
 				}
-				invite := invites[user]
-				c.Config.AmpUserID = invite.mcp
-				if invite.subject != id {
-					c.Config.AmpUserID = ""
-					service.Suspend()
-				}
+				cfg.AmpUserID = ""
 			}
 		}
 		if err != nil {
-			s.Close()
 			return nil, err
 		}
-		g, h := gateway.New(c.Config, service, verifier)
-		return &accountRuntime{store: s, gateway: g, handler: h, mcp: c.Config.AmpUserID}, nil
+		g, h := gateway.New(cfg, service, verifier)
+		return &accountRuntime{store: s, gateway: g, handler: h, mcp: cfg.AmpUserID}, nil
 	}
-	primary, err := open(c)
+	primary, err = open(ctx, c.Config.AmpUserID)
 	if err != nil {
+		db.Close()
 		return nil, err
 	}
 	registry, err := newRegistry(ctx, primary, c, open)
@@ -166,22 +164,17 @@ func loadAccounts(ctx context.Context, c accountConfig, host string, invites map
 		primary.store.Close()
 		return nil, err
 	}
-	if err := registry.validate(invites); err != nil {
-		registry.close()
-		primary.store.Close()
-		return nil, err
-	}
 	return registry, nil
 }
 
-func serveAccounts(ctx context.Context, group *errgroup.Group, c accountConfig, host, listen string, registry *accountRegistry, invites map[int64]invitation, verifier *gateway.AmpVerifier) error {
+func serveAccounts(ctx context.Context, group *errgroup.Group, c accountConfig, host, listen string, registry *accountRegistry, verifier *gateway.AmpVerifier) error {
 	service := registry.primary.gateway.Reviews
 	for id := range service.Configuration().Integrations {
 		slog.Info("GitHub App webhook", "url", c.Config.BaseURL+"/webhooks/reviews/"+service.Route()+"/"+id)
 	}
 	mux := http.NewServeMux()
 	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	auth, err := registerBrowser(mux, c.Config, registry, invites, client)
+	auth, err := registerBrowser(mux, c.Config, registry, client)
 	if err != nil {
 		return err
 	}
@@ -196,7 +189,7 @@ func serveAccounts(ctx context.Context, group *errgroup.Group, c accountConfig, 
 		return err
 	}
 	registry.start = func(a *accountRuntime) {
-		group.Go(func() error { return a.run(ctx) })
+		a.gateway.Reviews.StartWhenConnected(func() { group.Go(func() error { return a.run(ctx) }) })
 	}
 	for _, a := range registry.accounts() {
 		registry.start(a)
@@ -220,29 +213,25 @@ func serveAccounts(ctx context.Context, group *errgroup.Group, c accountConfig, 
 	return group.Wait()
 }
 
-func configuredInvites(cfg gateway.Config) (map[int64]invitation, error) {
-	user, err := strconv.ParseInt(os.Getenv("QUINCE_GITHUB_USER_ID"), 10, 64)
-	if err != nil || user <= 0 {
+func registerBrowser(mux *http.ServeMux, cfg gateway.Config, registry *accountRegistry, client *http.Client) (*browserauth.Auth, error) {
+	owner, err := strconv.ParseInt(os.Getenv("QUINCE_GITHUB_USER_ID"), 10, 64)
+	if err != nil || owner <= 0 {
 		return nil, errors.New("owner setup requires a positive GitHub user ID")
 	}
-	return invitations(user, cfg.AmpUserID, os.Getenv("QUINCE_GITHUB_INVITES"))
-}
-
-func registerBrowser(mux *http.ServeMux, cfg gateway.Config, registry *accountRegistry, invites map[int64]invitation, client *http.Client) (*browserauth.Auth, error) {
 	clientID := os.Getenv("QUINCE_GITHUB_CLIENT_ID")
 	secret := os.Getenv("QUINCE_GITHUB_CLIENT_SECRET")
 	b := onboarding.Broker{
 		Origin: cfg.BaseURL, AppID: githubAppID, Slug: "quince-reviewbot",
-		Client: client, Invites: map[int64]onboarding.Invite{},
+		Client:            client,
 		InstallationOwner: registry.installationOwner,
 		Customer: func(ctx context.Context, user int64) (string, *reviews.Service, error) {
-			id := invites[user].subject
+			id := "github:" + strconv.FormatInt(user, 10)
+			if user == owner {
+				id = cfg.AmpUserID
+			}
 			s, err := registry.provision(ctx, id)
 			return id, s, err
 		},
-	}
-	for id := range invites {
-		b.Invites[id] = onboarding.Invite{Origin: cfg.BaseURL + "/setup"}
 	}
 	setup := b.OwnerHandler()
 	// A change of provider or either side of the owner mapping ends old sessions.

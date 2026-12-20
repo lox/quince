@@ -278,15 +278,14 @@ func (s *Service) ShareApp(ctx context.Context, primary *Service, scopedOnly boo
 
 func (s *Service) ScopedOnly() bool { return s.scopedOnly }
 
-func (s *Service) HasInstallation(app, installation int64) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, in := range s.config.Integrations {
-		if in.AppID == app && slices.ContainsFunc(in.Installations, func(i Installation) bool { return i.ID == installation }) {
-			return true
+func (c Configuration) installationIDs() []int64 {
+	var ids []int64
+	for _, app := range c.Integrations {
+		for _, i := range app.Installations {
+			ids = append(ids, i.ID)
 		}
 	}
-	return false
+	return ids
 }
 
 // ProvisionApp runs before serving. Keep the original route and job bindings
@@ -662,10 +661,14 @@ func (s *Service) saveConfiguration(ctx context.Context, next Configuration) err
 	}); err != nil {
 		return err
 	}
-	if err := s.store.SaveReviewConfiguration(ctx, b, cancelled); err != nil {
+	if err := s.store.SaveReviewConfiguration(ctx, b, cancelled, next.installationIDs()); err != nil {
 		return err
 	}
 	s.config = next
+	if s.startWorker != nil && len(next.Credentials) > 0 {
+		s.startWorker()
+		s.startWorker = nil
+	}
 	return nil
 }
 

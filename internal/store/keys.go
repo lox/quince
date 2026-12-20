@@ -2,9 +2,9 @@ package store
 
 const (
 	KeyCustomerDeleted = "customer-deleted"
-	// KeyAccountIdentity holds the Amp user ID a database belongs to.
+	// KeyAccountIdentity binds a partition to its immutable owner.
 	KeyAccountIdentity = "account-identity"
-	// KeyAccountRegistry, in the primary database only, lists linked accounts.
+	// KeyAccountRegistry holds SharedRegistry or the legacy linked file list.
 	KeyAccountRegistry = "accounts"
 	// KeyAccountProvisioning, in the primary database only, holds the Amp user
 	// whose account is being created.

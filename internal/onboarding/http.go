@@ -149,7 +149,7 @@ func render(w http.ResponseWriter, v view) {
 var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
 <html lang="en" class="login"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect · Quince</title>` + webui.Head + `</head>
 <body><div class="login-shell"><header class="login-brand"><img src="/assets/quince-logo-dark.svg" alt="Quince" width="970" height="280"><p>Connect GitHub and Amp for pull request reviews.</p><span class="login-domain">Setup · No new reviews</span></header><main>
-{{if eq .Step "login"}}<h1>Connect GitHub</h1><p>Sign in with the GitHub account configured for Quince. Setup won’t start reviews or spend Amp credits.</p><a class="button primary" href="login">Continue with GitHub</a>
+{{if eq .Step "login"}}<h1>Connect GitHub</h1><p>Sign in with GitHub to set up Quince. Setup won’t start reviews or spend Amp credits.</p><a class="button primary" href="login">Continue with GitHub</a>
 {{else if eq .Step "choose"}}<h1>Connect GitHub</h1>
 {{if .Owners}}<p>{{if .Local}}Confirm these accounts to continue. You’ll choose which repositories to review later.{{else}}Continue to link these accounts to one Amp service account. This won’t change your review settings.{{end}}</p>
 <ul class="github-accounts">{{range .Owners}}<li><strong>{{.Login}}</strong><span>✓ Installed on GitHub</span></li>{{end}}</ul>
@@ -189,5 +189,5 @@ var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
 {{else if eq .Step "conflict"}}<h1>Connection changed</h1><p>Another setup finished first. Check your GitHub accounts before continuing.</p><a href="{{.Destination}}">Check GitHub accounts</a>
 {{else if eq .Step "invalid"}}<h1>Couldn’t verify Amp</h1><p>We didn’t save your token. Check that it belongs to the service account set up for Quince and has exactly the three permissions listed during setup.</p><a href="{{.Destination}}">Restart setup</a>
 {{else if eq .Step "unavailable"}}<h1>GitHub unavailable</h1><p>Couldn’t check your installations. Try again in a moment.</p><a href="{{.Destination}}/">Try again</a> · <a href="{{.Destination}}/login">Sign in again</a>
-{{else}}<h1>Connection unavailable</h1><p>Restart setup from your invitation. Check that you’re signed in as the invited GitHub owner.</p>{{end}}
+{{else}}<h1>Connection unavailable</h1><p>Restart setup and check that you’re signed in with the right GitHub account.</p>{{end}}
 </main></div></body></html>`))

@@ -6,7 +6,7 @@ import (
 	"errors"
 )
 
-// ReviewRecord indexes an encrypted review snapshot in this owner's database.
+// ReviewRecord indexes an encrypted review snapshot in one customer partition.
 // Scope is the immutable App configuration ID; Revision fences stale workers.
 type ReviewRecord struct {
 	ID, Scope, Delivery, Head, Pull, Status string
@@ -37,22 +37,6 @@ var ReviewStatuses = []string{ReviewQueued, ReviewRunning, ReviewUnapproved, Rev
 // ErrReviewConflict means a delivery/head already exists or a worker lost its claim.
 var ErrReviewConflict = errors.New("review already exists or changed")
 
-// InitReviews creates the additive review ledger without changing MCP recovery.
-func (s *Store) InitReviews(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS reviews (
-id TEXT PRIMARY KEY, scope TEXT NOT NULL, delivery TEXT NOT NULL,
-head TEXT NOT NULL, pull TEXT NOT NULL, status TEXT NOT NULL,
-revision INTEGER NOT NULL, created INTEGER NOT NULL, payload BLOB NOT NULL,
-cleanup INTEGER NOT NULL, maintenance_at INTEGER NOT NULL,
-UNIQUE(scope,delivery));
-CREATE INDEX IF NOT EXISTS reviews_queue ON reviews(status,created,id);
-CREATE INDEX IF NOT EXISTS reviews_created ON reviews(created);
-CREATE INDEX IF NOT EXISTS reviews_head ON reviews(scope,head);
-CREATE INDEX IF NOT EXISTS reviews_pull ON reviews(scope,pull);
-CREATE INDEX IF NOT EXISTS reviews_maintenance ON reviews(cleanup,maintenance_at);`)
-	return err
-}
-
 // InsertReview atomically deduplicates deliveries and heads and bounds each
 // account's queue. Missing-webhook reconciliation never repeats a known head.
 func (s *Store) InsertReview(ctx context.Context, r ReviewRecord, missing bool) error {
@@ -62,25 +46,25 @@ func (s *Store) InsertReview(ctx context.Context, r ReviewRecord, missing bool) 
 	}
 	defer tx.Rollback()
 	var count int
-	query := `SELECT count(*) FROM reviews WHERE scope=? AND (delivery=? OR (head=? AND status IN ('queued','running','unknown','unapproved')))`
+	query := `SELECT count(*) FROM reviews WHERE customer_id=? AND scope=? AND (delivery=? OR (head=? AND status IN ('queued','running','unknown','unapproved')))`
 	if missing {
-		query = `SELECT count(*) FROM reviews WHERE scope=? AND (delivery=? OR head=?)`
+		query = `SELECT count(*) FROM reviews WHERE customer_id=? AND scope=? AND (delivery=? OR head=?)`
 	}
-	if err = tx.QueryRowContext(ctx, query, r.Scope, r.Delivery, r.Head).Scan(&count); err != nil {
+	if err = tx.QueryRowContext(ctx, query, s.customer, r.Scope, r.Delivery, r.Head).Scan(&count); err != nil {
 		return err
 	}
 	if count != 0 {
 		return ErrReviewConflict
 	}
 	if r.Status == ReviewQueued || r.Status == ReviewRunning {
-		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM reviews WHERE status IN ('queued','running')`).Scan(&count); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM reviews WHERE customer_id=? AND status IN ('queued','running')`, s.customer).Scan(&count); err != nil {
 			return err
 		}
 		if count >= ReviewCapacity {
 			return errors.New("review queue capacity reached")
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO reviews VALUES (?,?,?,?,?,?,?,?,?,?,?)`, r.ID, r.Scope, r.Delivery, r.Head, r.Pull, r.Status, 1, r.Created, s.seal("review:"+r.ID, r.Payload), r.Cleanup, r.MaintenanceAt)
+	_, err = tx.ExecContext(ctx, `INSERT INTO reviews VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, s.customer, r.ID, r.Scope, r.Delivery, r.Head, r.Pull, r.Status, 1, r.Created, s.seal("review:"+r.ID, r.Payload), r.Cleanup, r.MaintenanceAt)
 	if err != nil {
 		return err
 	}
@@ -91,37 +75,37 @@ const reviewColumns = `id,scope,delivery,head,pull,status,revision,created,paylo
 
 // Reviews returns a bounded page, newest first. An empty status lists all states.
 func (s *Store) Reviews(ctx context.Context, status string, before int64, limit int) ([]ReviewRecord, error) {
-	return s.queryReviews(ctx, limit, `SELECT `+reviewColumns+` FROM reviews WHERE (?='' OR status=?) AND (?=0 OR created<?) ORDER BY created DESC,id DESC LIMIT ?`, status, status, before, before, limit)
+	return s.queryReviews(ctx, limit, `(?='' OR status=?) AND (?=0 OR created<?) ORDER BY created DESC,id DESC LIMIT ?`, status, status, before, before, limit)
 }
 
 // QueuedReviews returns queued reviews oldest first, the order they run in.
 func (s *Store) QueuedReviews(ctx context.Context, limit int) ([]ReviewRecord, error) {
-	return s.queryReviews(ctx, limit, `SELECT `+reviewColumns+` FROM reviews WHERE status='queued' ORDER BY created,id LIMIT ?`, limit)
+	return s.queryReviews(ctx, limit, `status='queued' ORDER BY created,id LIMIT ?`, limit)
 }
 
 // ReviewsSince returns one status's reviews created at or after since,
 // newest first, reading only that status.
 func (s *Store) ReviewsSince(ctx context.Context, status string, since int64, limit int) ([]ReviewRecord, error) {
-	return s.queryReviews(ctx, limit, `SELECT `+reviewColumns+` FROM reviews WHERE status=? AND created>=? ORDER BY created DESC,id DESC LIMIT ?`, status, since, limit)
+	return s.queryReviews(ctx, limit, `status=? AND created>=? ORDER BY created DESC,id DESC LIMIT ?`, status, since, limit)
 }
 
 // MaintenanceReviews returns reviews with cleanup pending or an unknown
 // outcome, least recently maintained first.
 func (s *Store) MaintenanceReviews(ctx context.Context, limit int) ([]ReviewRecord, error) {
-	return s.queryReviews(ctx, limit, `SELECT `+reviewColumns+` FROM reviews WHERE cleanup=1 OR status='unknown' ORDER BY maintenance_at,created,id LIMIT ?`, limit)
+	return s.queryReviews(ctx, limit, `(cleanup=1 OR status='unknown') ORDER BY maintenance_at,created,id LIMIT ?`, limit)
 }
 
 // PullReviews returns one App's latest snapshots for a pull request in one
 // status, newest first.
 func (s *Store) PullReviews(ctx context.Context, scope, pull, status string, limit int) ([]ReviewRecord, error) {
-	return s.queryReviews(ctx, limit, `SELECT `+reviewColumns+` FROM reviews WHERE scope=? AND pull=? AND status=? ORDER BY created DESC,id DESC LIMIT ?`, scope, pull, status, limit)
+	return s.queryReviews(ctx, limit, `scope=? AND pull=? AND status=? ORDER BY created DESC,id DESC LIMIT ?`, scope, pull, status, limit)
 }
 
 func (s *Store) queryReviews(ctx context.Context, limit int, query string, args ...any) ([]ReviewRecord, error) {
 	if limit < 1 || limit > 1000 {
 		return nil, errors.New("invalid review page size")
 	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+reviewColumns+` FROM reviews WHERE customer_id=? AND `+query, append([]any{s.customer}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +123,7 @@ func (s *Store) queryReviews(ctx context.Context, limit int, query string, args 
 
 // ReviewCounts counts every review by status in one read.
 func (s *Store) ReviewCounts(ctx context.Context) (map[string]int, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT status,count(*) FROM reviews GROUP BY status`)
+	rows, err := s.db.QueryContext(ctx, `SELECT status,count(*) FROM reviews WHERE customer_id=? GROUP BY status`, s.customer)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +142,7 @@ func (s *Store) ReviewCounts(ctx context.Context) (map[string]int, error) {
 
 // Review retrieves one snapshot, including its revision fence.
 func (s *Store) Review(ctx context.Context, id string) (ReviewRecord, error) {
-	return s.scanReview(s.db.QueryRowContext(ctx, `SELECT `+reviewColumns+` FROM reviews WHERE id=?`, id))
+	return s.scanReview(s.db.QueryRowContext(ctx, `SELECT `+reviewColumns+` FROM reviews WHERE `+s.partition()+`=? AND id=?`, s.customer, id))
 }
 
 // VisitReviews reads a creation-time window from one snapshot without retaining
@@ -178,7 +162,7 @@ func (s *Store) VisitUnapprovedReviews(ctx context.Context, visit func(ReviewRec
 }
 
 func (s *Store) visitReviews(ctx context.Context, visit func(ReviewRecord) error, where string, args ...any) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+reviewColumns+` FROM reviews WHERE `+where, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+reviewColumns+` FROM reviews WHERE `+s.partition()+`=? AND (`+where+`)`, append([]any{s.customer}, args...)...)
 	if err != nil {
 		return err
 	}
@@ -210,7 +194,7 @@ func (s *Store) UpdateReview(ctx context.Context, r ReviewRecord) error {
 }
 
 func (s *Store) updateReview(ctx context.Context, exec func(context.Context, string, ...any) (sql.Result, error), r ReviewRecord) error {
-	result, err := exec(ctx, `UPDATE reviews SET status=?,revision=revision+1,payload=?,cleanup=?,maintenance_at=? WHERE id=? AND scope=? AND revision=?`, r.Status, s.seal("review:"+r.ID, r.Payload), r.Cleanup, r.MaintenanceAt, r.ID, r.Scope, r.Revision)
+	result, err := exec(ctx, `UPDATE reviews SET status=?,revision=revision+1,payload=?,cleanup=?,maintenance_at=? WHERE customer_id=? AND id=? AND scope=? AND revision=?`, r.Status, s.seal("review:"+r.ID, r.Payload), r.Cleanup, r.MaintenanceAt, s.customer, r.ID, r.Scope, r.Revision)
 	if err != nil {
 		return err
 	}
@@ -224,6 +208,6 @@ func (s *Store) updateReview(ctx context.Context, exec func(context.Context, str
 // RecoverReviews never replays an ambiguous external write after a crash.
 // The service can recover known checks/threads from their persisted snapshots.
 func (s *Store) RecoverReviews(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE reviews SET status='unknown',revision=revision+1 WHERE status='running'`)
+	_, err := s.db.ExecContext(ctx, `UPDATE reviews SET status='unknown',revision=revision+1 WHERE `+s.partition()+`=? AND status='running'`, s.customer)
 	return err
 }
