@@ -382,8 +382,8 @@ func (g *githubSession) check(ctx context.Context, a App, j Job) (checkRun, erro
 	return check, nil
 }
 
-func (g *githubSession) link(ctx context.Context, j Job, id string) error {
-	return g.request(ctx, "PATCH", fmt.Sprintf("/check-runs/%d", j.CheckID), map[string]any{"details_url": "https://ampcode.com/threads/" + id}, nil)
+func (g *githubSession) link(ctx context.Context, checkID int64, id string) error {
+	return g.request(ctx, "PATCH", fmt.Sprintf("/check-runs/%d", checkID), map[string]any{"details_url": "https://ampcode.com/threads/" + id}, nil)
 }
 
 func (g *githubSession) openPulls(ctx context.Context) ([]pull, error) {

@@ -254,12 +254,11 @@ func (r *reviewRun) watch() func() {
 // onThread records a reviewer's thread as soon as Amp names it.
 func (r *reviewRun) onThread(second bool) func(string) error {
 	return func(id string) error {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		j := r.j
 		if !threadPattern.MatchString(id) {
 			return errors.New("invalid Amp thread ID")
 		}
+		r.mu.Lock()
+		j := r.j
 		if !slices.ContainsFunc(j.Threads, func(t Thread) bool { return t.ID == id }) {
 			j.Threads = append(j.Threads, Thread{ID: id})
 		}
@@ -272,17 +271,18 @@ func (r *reviewRun) onThread(second bool) func(string) error {
 		}
 		// Persist the thread even if a simultaneous cancellation revokes work.
 		saveCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := r.s.update(saveCtx, j); err != nil {
-			return err
+		err := r.s.update(saveCtx, j)
+		cancel()
+		if err == nil {
+			err = r.s.checkpoint(r.ctx, j, phase)
 		}
-		if err := r.s.checkpoint(r.ctx, j, phase); err != nil {
-			return err
+		checkID := j.CheckID
+		r.mu.Unlock()
+		// A slow GitHub link must not delay the other reviewer's source grant.
+		if err == nil && !second {
+			_ = r.gh.link(r.ctx, checkID, id)
 		}
-		if !second {
-			_ = r.gh.link(r.ctx, *j, id) // Link failure is non-critical and never retried.
-		}
-		return nil
+		return err
 	}
 }
 

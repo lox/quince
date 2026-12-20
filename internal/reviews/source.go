@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -40,6 +41,7 @@ func sourcePrompt(j Job, audience string) string {
 	// Only the frozen comparison endpoints are available, not earlier reviews.
 	j.Previous = nil
 	return fmt.Sprintf(`Review %s. First retrieve the frozen Git pack from %s/%s. Use a single Python process to capture amp orb id-token --audience %s --ttl-seconds 60 and GET that URL with the token as Bearer, without redirects. Never log, save or pass the token in arguments. Quince may still be recording your thread. On HTTP 403, 5xx or connection failure retry up to three times, waiting 10 seconds and minting a fresh token each time. Never contact GitHub or use other credentials.
+On HTTP 413 stop without retrying and report that the source exceeds the Git pack size limit.
 Verify the pack SHA256 against X-Quince-SHA256 and keep X-Quince-Receipt for the final JSON. In a fresh git init with hooks disabled write %s and %s (one SHA per line) to .git/shallow, import with git index-pack --stdin, check out the second SHA detached and verify HEAD. Use git diff %s %s (GitHub's merge base and the exact PR head). Do not add remotes or initialise submodules. If retrieval or verification fails, stop and report the failure without a review.
 `, j.String(), audience, j.ID, audience, j.MergeBase, j.HeadSHA, j.MergeBase, j.HeadSHA) + instructions(j)
 }
@@ -109,6 +111,10 @@ func (s *Service) ServeSource(w http.ResponseWriter, r *http.Request, user, thre
 		return
 	}
 	pack, err := reviewPack(ctx, "https://github.com/"+j.Repository+".git", gh.token, j.MergeBase, j.HeadSHA)
+	if errors.Is(err, errPackTooLarge) {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		return
+	}
 	if err != nil {
 		w.WriteHeader(502)
 		return
@@ -123,6 +129,10 @@ func (s *Service) ServeSource(w http.ResponseWriter, r *http.Request, user, thre
 	w.Header().Set("X-Quince-Receipt", receipt(a.AmpKey, thread))
 	w.Write(pack)
 }
+
+const packLimit = 128 << 20
+
+var errPackTooLarge = errors.New("review source exceeds the Git pack size limit")
 
 // Build a self-contained two-snapshot pack. Never check out or run PR files
 // on the server, inherit host Git credentials, or persist a remote URL.
@@ -147,20 +157,34 @@ func reviewPack(ctx context.Context, remote, token, base, head string) ([]byte, 
 	}
 	// Force a single incoming pack rather than loose objects. Limit its file
 	// size before Git writes it, independently of the repacked response cap.
-	fetch := command("/bin/sh", "-c", `ulimit -f 262144 && exec git "$@"`, "fetch",
+	fetch := command("/bin/sh", "-c", fmt.Sprintf(`ulimit -f %d && exec git "$@"`, packLimit/512), "fetch",
 		"-c", "fetch.unpackLimit=1", "-c", "http.followRedirects=false", "fetch", "--no-tags", "--no-recurse-submodules", "--depth=1", remote, base, head)
 	auth := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
 	fetch.Env = append(fetch.Env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic "+auth)
 	if err := fetch.Run(); err != nil {
+		// When SIGXFSZ kills index-pack, fetch only reports exit status 128.
+		files, _ := filepath.Glob(filepath.Join(dir, "objects/pack/*"))
+		for _, file := range files {
+			if info, statErr := os.Stat(file); statErr == nil && info.Size() >= packLimit {
+				return nil, errPackTooLarge
+			}
+		}
 		return nil, err
 	}
 	pack := command("git", "pack-objects", "--stdout", "--revs", "--threads=1", "--window-memory=32m")
 	pack.Stdin = strings.NewReader(base + "\n" + head + "\n")
-	out := boundedBuffer{limit: 128 << 20}
-	// Expose only Write: bytes.Buffer.ReadFrom would bypass the size limit.
-	pack.Stdout = struct{ io.Writer }{&out}
-	if err := pack.Run(); err != nil {
+	stdout, err := pack.StdoutPipe()
+	if err != nil {
 		return nil, err
 	}
-	return out.Bytes(), nil
+	if err := pack.Start(); err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(io.LimitReader(stdout, packLimit+1))
+	stdout.Close()
+	waitErr := pack.Wait()
+	if len(data) > packLimit {
+		return nil, errPackTooLarge
+	}
+	return data, errors.Join(err, waitErr)
 }
