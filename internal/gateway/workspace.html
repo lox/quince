@@ -53,22 +53,24 @@
 <input type="hidden" name="revision" value="{{.Revision}}">
 {{if .Changes}}{{template "assignment" .}}{{else}}
 <input type="hidden" name="account" value="{{.Account}}">
-<div class="ws-line"><div><h1>Repositories</h1><p class="sub">{{.Enabled}} of {{len .Rows}} enabled · {{len .App.Installations}} GitHub accounts</p></div><a class="button" href="/connections">Manage connections</a></div>
+<div class="ws-line"><div><h1>Repositories</h1><p class="sub">{{.Enabled}} of <span id="total">{{len .Rows}}</span> enabled · {{len .App.Installations}} GitHub accounts{{if .Discover}}<span id="discovery" role="status"> · <a href="/repositories?discover=1&amp;owner={{.Owner}}&amp;account={{.Account}}">Load from GitHub</a></span>{{end}}</p></div><a class="button" href="/connections">Manage connections</a></div>
 {{if .Account}}<p class="note">Choose repositories to assign to <strong>{{.Account}}</strong>. Nothing changes until you confirm.</p>{{end}}
 {{with .Pending}}<section id="pending" class="ws-list"><h2>Awaiting approval</h2>
 {{range .}}<div class="ws-line"><div><strong>{{.Repository}}</strong><small>#{{.Number}} · {{.Title}}</small></div><div class="actions"><button form="pending-actions" name="ignore" value="{{.Repository}}">Ignore</button><button form="pending-actions" name="edit" value="{{.Repository}}">Choose account</button></div></div>{{end}}</section>{{end}}
-{{if .Rows}}
+{{if or .Rows .App.Installations}}
 <div class="ws-filters"><input id="search" type="search" placeholder="Find a repository…" aria-label="Find a repository"><select id="owner" aria-label="GitHub account"><option value="">All accounts</option>{{range .App.Installations}}<option {{if eq .Owner $.Owner}}selected{{end}}>{{.Owner}}</option>{{end}}</select>
 <select id="state" aria-label="Review status"><option value="">All states</option><option>On</option><option>Off</option></select></div>
 <div class="ws-line"><label><input id="all" type="checkbox">Select visible</label><button id="bulk" disabled>Edit selected</button></div>
-<div class="ws-list">{{range .Rows}}
-<div class="ws-repo" data-state="{{if .Enabled}}On{{else}}Off{{end}}"><label><input type="checkbox" name="repository" value="{{.Name}}"><span><strong>{{.Name}}</strong><small>{{or .Project "No project assigned"}}</small></span></label>
-<span>{{or .ExecutionCredential "No Amp account"}}</span><span class="badge {{if .Enabled}}succeeded">● On{{else}}neutral">Off{{end}}</span><button name="edit" value="{{.Name}}">Edit</button></div>{{end}}
-<p class="empty" id="no-results" hidden>No matching repositories.</p></div>
-<script src="/assets/workspace.js" defer></script>
+<div class="ws-list">{{template "repository-rows" .Rows}}
+<p class="empty" id="no-results" {{if or .Rows .Discover}}hidden{{end}}>No matching repositories.</p></div>
+<script src="{{workspaceJS}}" defer></script>
 {{else}}<p>Approve a GitHub installation to list its repositories. Reviews stay off until you enable them.</p><a class="button primary" href="/connections">Check connections</a>{{end}}
 {{end}}</form>{{end}}
 </div>{{end}}
+
+{{define "repository-rows"}}{{range .}}
+<div class="ws-repo" data-state="{{if .Enabled}}On{{else}}Off{{end}}"><label><input type="checkbox" name="repository" value="{{.Name}}"><span><strong>{{.Name}}</strong><small>{{or .Project "No project assigned"}}</small></span></label>
+<span>{{or .ExecutionCredential "No Amp account"}}</span><span class="badge {{if .Enabled}}succeeded">● On{{else}}neutral">Off{{end}}</span><button name="edit" value="{{.Name}}">Edit</button></div>{{end}}{{end}}
 
 {{define "assignment"}}
 <a href="/repositories">← Repositories</a>

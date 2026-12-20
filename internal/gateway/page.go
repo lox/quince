@@ -26,12 +26,17 @@ type Gateway struct {
 //go:embed assets/workspace.js
 var assets embed.FS
 
+var workspaceJS = webui.VersionedURL(assets, "/assets/workspace.js")
+
 var page = template.Must(template.New("page").Funcs(reviewTemplateFuncs).Funcs(template.FuncMap{
-	"iso": func(epoch int64) string { return time.Unix(epoch, 0).UTC().Format(time.RFC3339) },
+	"iso":         func(epoch int64) string { return time.Unix(epoch, 0).UTC().Format(time.RFC3339) },
+	"elapsed":     func(start time.Time) time.Duration { return time.Since(start).Round(time.Microsecond) },
+	"workspaceJS": func() string { return workspaceJS },
 }).Parse(`<!doctype html>
 <html lang="en" class="dashboard"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reviews · Quince</title>` + webui.Head + `</head>
-<body><a class="skip" href="#main">Skip to content</a><header class="topbar"><a class="brand" href="/"><img src="/assets/quince-logo-dark.svg" alt="Quince" width="970" height="280"></a>{{if not .ReviewDemo}}{{template "tabs" .}}{{end}}{{template "user-menu" .}}</header>
-<main id="main">{{with .Workspace}}{{template "workspace" .}}{{else}}{{template "reviews" .}}{{end}}</main></body></html>` + webui.UserMenu + reviewsHTML + workspaceHTML))
+<body><a class="skip" href="#main">Skip to content</a><header class="topbar"><a class="brand" href="/"><img src="` + webui.Logo + `" alt="Quince" width="970" height="280"></a>{{if not .ReviewDemo}}{{template "tabs" .}}{{end}}{{template "user-menu" .}}</header>
+<main id="main">{{with .Workspace}}{{template "workspace" .}}{{else}}{{template "reviews" .}}{{end}}
+<footer class="render-time">Rendered in {{elapsed .Start}}</footer></main></body></html>` + webui.UserMenu + reviewsHTML + workspaceHTML))
 
 func (g *Gateway) render(w http.ResponseWriter, r *http.Request, data map[string]any) {
 	data["User"] = browserauth.User(r.Context())
@@ -48,7 +53,12 @@ func parseForm(w http.ResponseWriter, r *http.Request, limit int64) error {
 
 func (g *Gateway) UI() http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("GET /assets/workspace.js", http.FileServerFS(assets))
+	mux.HandleFunc("GET /assets/workspace.js", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RequestURI() == workspaceJS {
+			w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+		}
+		http.ServeFileFS(w, r, assets, "assets/workspace.js")
+	})
 	for _, path := range []string{"/repositories", "/connections", "/settings"} {
 		mux.HandleFunc("GET "+path, g.workspacePage)
 		mux.HandleFunc("POST "+path, g.workspacePage)

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"ampcode.com/lox/quince/internal/reviews"
@@ -61,7 +62,8 @@ func TestInstallationSaveDuringPause(t *testing.T) {
 	}
 }
 
-func TestWorkspaceConfirmation(t *testing.T) {
+func workspaceFixture(t *testing.T, gh *reviews.GitHub) (*Gateway, *store.Store, reviews.Integration) {
+	t.Helper()
 	g, st := fixture(t)
 	g.cfg.Demo = false
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -87,10 +89,66 @@ echo '[{"name":"personal","namespace":"family","repositoryURL":"https://github.c
 `), 0700); err != nil {
 		t.Fatal(err)
 	}
-	g.Reviews, err = reviews.New(t.Context(), g.cfg.AmpUserID, st, reviews.CLI{Binary: bin}, &reviews.GitHub{}, semaphore.NewWeighted(1))
+	g.Reviews, err = reviews.New(t.Context(), g.cfg.AmpUserID, st, reviews.CLI{Binary: bin}, gh, semaphore.NewWeighted(1))
 	if err != nil {
 		t.Fatal(err)
 	}
+	return g, st, in
+}
+
+func TestWorkspaceDiscovery(t *testing.T) {
+	var requests atomic.Int32
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		switch r.URL.Path {
+		case "/app/installations/11":
+			_, _ = w.Write([]byte(`{"id":11,"app_id":1,"account":{"id":111,"login":"lox"}}`))
+		case "/app/installations/11/access_tokens":
+			_, _ = w.Write([]byte(`{"token":"fixture"}`))
+		case "/installation/repositories":
+			_, _ = w.Write([]byte(`{"repositories":[{"full_name":"lox/repo"},{"full_name":"lox/new"}]}`))
+		default:
+			http.NotFound(w, r) // Second installation is unavailable.
+		}
+	}))
+	defer gh.Close()
+	g, _, _ := workspaceFixture(t, &reviews.GitHub{BaseURL: gh.URL, Client: gh.Client()})
+	h, cookie := adminUI(t, g)
+	_, rev := g.Reviews.Snapshot()
+	for _, path := range []string{"/connections", "/repositories"} {
+		w := formRequest(h, cookie, "GET", path, nil)
+		body := w.Body.String()
+		if w.Code != 200 || !strings.Contains(body, "Rendered in ") || requests.Load() != 0 || strings.Contains(body, "sgamp_sa_") {
+			t.Fatalf("%s: expected a timed page from saved configuration", path)
+		}
+		if path == "/repositories" && (!strings.Contains(body, "lox/other") || !strings.Contains(body, "?discover=1")) {
+			t.Fatal("missing saved rows or GitHub discovery link")
+		}
+	}
+	const path = "/repositories?discover=1"
+	fragment := func(revision string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", path, nil)
+		r.AddCookie(cookie)
+		r.Header.Set("X-Quince-Revision", revision)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if fragment("stale").Code != 409 || requests.Load() != 0 {
+		t.Fatal("stale page triggered discovery")
+	}
+	w := fragment(rev)
+	if w.Code != 200 || w.Header().Get("X-Quince-Incomplete") != "1" || !strings.Contains(w.Body.String(), "lox/new") || strings.Contains(w.Body.String(), "lox/repo") {
+		t.Fatal("partial discovery lost a healthy account or duplicated a saved row")
+	}
+	full := formRequest(h, cookie, "GET", path, nil).Body.String()
+	if !strings.Contains(full, "lox/new") || !strings.Contains(full, "sporevm/cli") || !strings.Contains(full, "Some repositories may be missing") {
+		t.Fatal("non-JavaScript discovery did not preserve existing repositories and warning")
+	}
+}
+
+func TestWorkspaceConfirmation(t *testing.T) {
+	g, st, in := workspaceFixture(t, &reviews.GitHub{})
 	h, cookie := adminUI(t, g)
 	_, rev := g.Reviews.Snapshot()
 	form := url.Values{"step": {"preview"}, "revision": {rev}, "account": {"family"}, "repository": {"lox/repo", "sporevm/cli"}, "action": {"enable"}}
@@ -145,7 +203,7 @@ echo '[{"name":"personal","namespace":"family","repositoryURL":"https://github.c
 	replace("old", 400) // The new key has no matching project for lox/other.
 	replace("family", 303)
 	replace("family", 400) // Stale retry.
-	raw, err = st.LoadToken(t.Context(), store.KeyReviewsConfig)
+	raw, err := st.LoadToken(t.Context(), store.KeyReviewsConfig)
 	var stored reviews.Configuration
 	if err != nil || json.Unmarshal(raw, &stored) != nil || stored.Credentials["family"] != "sgamp_sa_rotated" || stored.Credentials["old"] != "sgamp_sa_old" || stored.Integrations["shared"].WebhookSecret != in.WebhookSecret || stored.Integrations["shared"].PrivateKey != in.PrivateKey {
 		t.Fatal("replacement did not preserve unrelated credentials")

@@ -324,6 +324,7 @@
 }
 
 /* Page frame */
+.render-time { margin:24px auto 0; text-align:center; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
 .workspace-tabs { display:flex; gap:4px; margin-left:auto; }
 .dashboard .workspace-tabs a { color:var(--cream); text-decoration:none; font-weight:600; padding:9px 12px; border-radius:7px; }
 .workspace-tabs a:hover, .workspace-tabs a[aria-current] { background:rgb(255 255 255 / .1); }

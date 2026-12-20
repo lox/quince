@@ -90,8 +90,11 @@ credentials are retained even when no installation currently selects them.
    enables reviews. To reconnect after reinstalling the App, disable reviews
    for that owner, then **Disconnect** the old connection in Quince. This
    clears its repository settings but keeps history. Revoke access on GitHub.
-3. **Repositories** lists saved rows and repositories visible through verified
-   installations using metadata-only tokens. Select one or more, choose a service
+3. **Repositories** shows saved rows immediately, then checks verified GitHub
+   installations in the background using metadata-only tokens. Newly listed
+   repositories stay unselected. Without JavaScript, use **Load from GitHub**.
+   The footer shows server render time, excluding background requests.
+   Select one or more repositories, choose a service
    account and **Review changes**. Quince runs `amp projects list --json` with that
    key and matches primary HTTPS GitHub URLs, excluding archived projects. Choose
    between multiple matches. Missing matches block the entire batch. Confirm the
