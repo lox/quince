@@ -88,11 +88,12 @@ type Auth struct {
 
 	mu     sync.Mutex
 	states map[string]pendingState
-	grants map[string]bool
+	grants map[string]time.Time
 	now    func() time.Time
 }
 
 type pendingState struct {
+	grant          string
 	inFlight       bool
 	dashboardQuery string
 	verifier       string
@@ -127,7 +128,7 @@ func New(c Config) (*Auth, error) {
 		owner:          c.AmpUserID,
 		clientIPHeader: c.TrustedClientIPHeader,
 		states:         make(map[string]pendingState),
-		grants:         make(map[string]bool),
+		grants:         make(map[string]time.Time),
 		now:            time.Now,
 	}
 	configured := c.ClientID != "" || c.ClientSecret != "" || c.Setup != nil || c.Client != nil
@@ -276,7 +277,7 @@ func (a *Auth) session(r *http.Request) (cookieValue, bool) {
 	}
 	if a.setup != nil {
 		a.mu.Lock()
-		active := a.grants[value.Grant]
+		active := a.grants[value.Grant].After(a.now())
 		a.mu.Unlock()
 		if !active {
 			return cookieValue{}, false
@@ -334,6 +335,7 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	previous, signed := a.readSignedCookie(r, stateCookie)
+	current, _ := a.readSignedCookie(r, sessionCookie)
 	a.mu.Lock()
 	now := a.now()
 	if pending, ok := a.states[previous.State]; signed && ok && pending.expires.After(now) {
@@ -369,10 +371,17 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expires := now.Add(stateTTL)
-	pending := pendingState{verifier: verifier, expires: expires, source: source, dashboardQuery: query}
+	// Refreshes share a revocation ID, but each cookie keeps its own expiry.
+	grant := current.Grant
+	if !a.grants[grant].After(now) {
+		grant = state
+	}
+	pending := pendingState{grant: grant, verifier: verifier, expires: expires, source: source, dashboardQuery: query}
 	a.states[state] = pending
 	a.mu.Unlock()
-	a.setSignedCookie(w, stateCookie, cookieValue{State: state, Expires: expires.Unix()}, stateTTL)
+	// Only the server-side state authorises a callback for ten minutes. Keep
+	// the logout handle until even the last possible response has expired.
+	a.setSignedCookie(w, stateCookie, cookieValue{State: state, Grant: grant, Expires: expires.Add(sessionTTL).Unix()}, stateTTL+sessionTTL)
 	a.redirectLogin(w, r, state, pending)
 }
 
@@ -433,7 +442,6 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
-	previous, _ := a.session(r)
 	cv, ok := a.readSignedCookie(r, stateCookie)
 	if !ok || cv.State == "" || len(r.URL.Query()["state"]) != 1 || r.URL.Query().Get("state") != cv.State {
 		http.Error(w, "invalid authentication state", http.StatusBadRequest)
@@ -484,17 +492,22 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "sign-in expired or cancelled", http.StatusBadRequest)
 		return
 	}
-	if !a.setup.Login(w, r, login, cv.State) {
+	if !a.setup.Login(w, r, login, pending.grant) {
 		a.mu.Unlock()
 		failed(http.StatusTooManyRequests)
 		return
 	}
-	// Logout can identify both grants by state even before this response
-	// reaches the browser. The signed cookie is still required for access.
-	delete(a.grants, previous.Grant)
-	a.grants[cv.State] = true
-	time.AfterFunc(sessionTTL, func() { a.mu.Lock(); delete(a.grants, cv.State); a.mu.Unlock() })
-	a.setSignedCookie(w, sessionCookie, cookieValue{Grant: cv.State, Subject: a.owner, Profile: &Profile{Name: login.Name}, Expires: a.now().Add(sessionTTL).Unix()}, sessionTTL)
+	grant := pending.grant
+	expires := a.now().Add(sessionTTL)
+	a.grants[grant] = expires
+	time.AfterFunc(sessionTTL, func() {
+		a.mu.Lock()
+		if a.grants[grant] == expires {
+			delete(a.grants, grant)
+		}
+		a.mu.Unlock()
+	})
+	a.setSignedCookie(w, sessionCookie, cookieValue{Grant: grant, Subject: a.owner, Profile: &Profile{Name: login.Name}, Expires: expires.Unix()}, sessionTTL)
 	a.mu.Unlock()
 	target := "/" + pending.dashboardQuery
 	if pending.dashboardQuery == "?setup=1" {
@@ -512,11 +525,15 @@ func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 		cv, _ := a.readSignedCookie(r, stateCookie)
 		current, _ := a.readSignedCookie(r, sessionCookie)
 		a.mu.Lock()
-		delete(a.states, cv.State)
-		delete(a.grants, cv.State)
+		for state, pending := range a.states {
+			if pending.grant == current.Grant || pending.grant == cv.Grant {
+				delete(a.states, state)
+			}
+		}
+		delete(a.grants, cv.Grant)
 		delete(a.grants, current.Grant)
 		a.mu.Unlock()
-		a.setup.Logout(w, r, cv.State)
+		a.setup.Logout(w, r, cv.Grant, current.Grant)
 		a.clearCookie(w, stateCookie)
 	}
 	a.clearCookie(w, sessionCookie)

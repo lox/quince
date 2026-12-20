@@ -148,12 +148,12 @@ func setCookie(w http.ResponseWriter, value string) {
 	http.SetCookie(w, &http.Cookie{Name: cookie, Value: value, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 600})
 }
 
-func (s *OwnerSetup) Logout(w http.ResponseWriter, r *http.Request, state string) {
+func (s *OwnerSetup) Logout(w http.ResponseWriter, r *http.Request, pending, current string) {
 	s.sessions.get(cookieValue(r, cookie), true)
 	// The browser may still be waiting for the replacement setup cookie.
-	if state != "" {
+	if pending != "" || current != "" {
 		s.sessions.mu.Lock()
-		maps.DeleteFunc(s.sessions.entries, func(_ string, e entry[session]) bool { return e.value.state == state })
+		maps.DeleteFunc(s.sessions.entries, func(_ string, e entry[session]) bool { return e.value.state == pending || e.value.state == current })
 		s.sessions.mu.Unlock()
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1})

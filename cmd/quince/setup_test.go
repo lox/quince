@@ -163,6 +163,12 @@ func TestGitHubOwnerLogin(t *testing.T) {
 			if late.Code != 303 || do("GET", "/dashboard", late.Result().Cookies()...).Code != 200 {
 				t.Error("successful callback did not issue a fresh dashboard session")
 			}
+			if scenario == "late response" {
+				if do("GET", "/dashboard", cookies...).Code != 200 {
+					t.Error("interrupted refresh invalidated the dashboard")
+				}
+				browser = cookies // Logout without the pending state cookie.
+			}
 			if do("POST", "/logout", browser...).Code != 303 {
 				t.Fatal("refresh or logout failed")
 			}
