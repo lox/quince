@@ -589,14 +589,14 @@ func TestInstallationRepositoriesUseMetadataOnlyTokens(t *testing.T) {
 			_, _ = w.WriteString(`{"token":"list-` + strings.Split(r.URL.Path, "/")[3] + `"}`)
 		case r.URL.Path == "/installation/repositories":
 			owner := map[string]string{"Bearer list-11": "lox", "Bearer list-22": "sporevm"}[r.Header.Get("Authorization")]
-			_, _ = w.WriteString(`{"repositories":[{"full_name":"` + strings.ToUpper(owner) + `/Zeta"},{"full_name":"` + owner + `/alpha"},{"full_name":"` + owner + `/old","archived":true},{"full_name":"elsewhere/repo"}]}`)
+			_, _ = w.WriteString(`{"repositories":[{"full_name":"` + strings.ToUpper(owner) + `/Zeta","private":false},{"full_name":"` + owner + `/alpha","visibility":"internal","private":false},{"full_name":"` + owner + `/old","archived":true},{"full_name":"elsewhere/repo"}]}`)
 		default:
 			return transport.RoundTrip(r)
 		}
 		return w.Result(), nil
 	})
 	names, err := s.InstallationRepositories(t.Context(), in.ID)
-	if want := []string{"lox/alpha", "lox/zeta", "sporevm/alpha", "sporevm/zeta"}; err != nil || !slices.Equal(names, want) {
+	if want := []InstallationRepository{{"lox/alpha", false}, {"lox/zeta", true}, {"sporevm/alpha", false}, {"sporevm/zeta", true}}; err != nil || !slices.Equal(names, want) {
 		t.Fatalf("listed %v (%v), want %v", names, err, want)
 	}
 	if _, err := s.InstallationRepositories(t.Context(), "missing"); err == nil {

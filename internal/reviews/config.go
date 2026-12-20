@@ -181,7 +181,7 @@ func (s *Service) revision() string {
 // installations, sorted by name. Unsaved installations are not listed: their
 // owner has not been verified. Listing approves nothing. Return healthy accounts
 // even if one installation is suspended or times out.
-func (s *Service) InstallationRepositories(ctx context.Context, id string) ([]string, error) {
+func (s *Service) InstallationRepositories(ctx context.Context, id string) ([]InstallationRepository, error) {
 	s.mu.Lock()
 	in, ok := s.config.Integrations[id]
 	s.mu.Unlock()
@@ -192,7 +192,7 @@ func (s *Service) InstallationRepositories(ctx context.Context, id string) ([]st
 	defer cancel()
 	var group errgroup.Group
 	group.SetLimit(4)
-	lists := make([][]string, len(in.Installations))
+	lists := make([][]InstallationRepository, len(in.Installations))
 	for n, i := range in.Installations {
 		if i.OwnerID <= 0 {
 			continue
@@ -207,9 +207,9 @@ func (s *Service) InstallationRepositories(ctx context.Context, id string) ([]st
 		})
 	}
 	err := group.Wait()
-	names := slices.Concat(lists...)
-	slices.Sort(names)
-	return slices.Compact(names), err
+	repos := slices.Concat(lists...)
+	slices.SortFunc(repos, func(a, b InstallationRepository) int { return strings.Compare(a.Name, b.Name) })
+	return slices.CompactFunc(repos, func(a, b InstallationRepository) bool { return a.Name == b.Name }), err
 }
 
 // ValidServiceKey checks the format only. The CLI checks project access before launch.

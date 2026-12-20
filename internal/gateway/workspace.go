@@ -32,6 +32,7 @@ type workspace struct {
 	Pending                                      []reviews.Pending
 	Rows                                         map[string]reviews.Repository
 	Discovered                                   map[string]reviews.Repository
+	Public                                       map[string]bool
 	RequestedVisibility                          string
 	Usage                                        map[string]int
 	Overrides                                    map[string]int
@@ -137,20 +138,24 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 		}
 		v.Pending = g.Reviews.Pending(id)
 		if q.Get("discover") == "1" {
-			// The background request needs only new rows. Following the link
-			// without JavaScript still renders the complete repository page.
+			// The background request needs new rows and visibility for saved rows.
 			base := r.Header.Get("X-Quince-Revision")
 			if base != "" && base != rev {
 				http.Error(w, "Settings changed", http.StatusConflict)
 				return
 			}
-			names, err := g.Reviews.InstallationRepositories(r.Context(), id)
+			repos, err := g.Reviews.InstallationRepositories(r.Context(), id)
 			if err != nil {
 				v.Error = "GitHub could not list every account. Some repositories may be missing."
 			}
 			v.Discovered = map[string]reviews.Repository{}
+			v.Public = map[string]bool{}
 			account := cmp.Or(v.Account, v.NewAccount)
-			for _, name := range names {
+			for _, repo := range repos {
+				name := repo.Name
+				if repo.Public {
+					v.Public[name] = true
+				}
 				if _, ok := v.Rows[name]; !ok {
 					v.Discovered[name] = reviews.Repository{Name: name, ExecutionCredential: account, UseDefault: account != "" && account == v.Default}
 				}
@@ -161,7 +166,7 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("X-Quince-Incomplete", "1")
 				}
 				v.Rows = v.Discovered
-				if err := page.ExecuteTemplate(w, "repository-rows", v); err != nil {
+				if err := page.ExecuteTemplate(w, "repository-discovery", v); err != nil {
 					slog.Error("render repositories", "error", err)
 				}
 				return

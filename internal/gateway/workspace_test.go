@@ -111,7 +111,7 @@ func TestWorkspaceDiscovery(t *testing.T) {
 		case "/app/installations/11/access_tokens":
 			_, _ = w.Write([]byte(`{"token":"fixture"}`))
 		case "/installation/repositories":
-			_, _ = w.Write([]byte(`{"repositories":[{"full_name":"lox/repo"},{"full_name":"lox/new"}]}`))
+			_, _ = w.Write([]byte(`{"repositories":[{"full_name":"lox/repo","visibility":"public"},{"full_name":"lox/other","private":true},{"full_name":"lox/new","visibility":"public"},{"full_name":"lox/unknown"}]}`))
 		case "/repos/lox/new":
 			_, _ = w.Write([]byte(`{"id":99,"full_name":"lox/new"}`))
 		default:
@@ -145,10 +145,15 @@ func TestWorkspaceDiscovery(t *testing.T) {
 		t.Fatal("stale page triggered discovery")
 	}
 	w := fragment(rev)
-	if w.Code != 200 || w.Header().Get("X-Quince-Incomplete") != "1" || !strings.Contains(w.Body.String(), "lox/new") || strings.Contains(w.Body.String(), "lox/repo") {
+	if w.Code != 200 || w.Header().Get("X-Quince-Incomplete") != "1" || !strings.Contains(w.Body.String(), `value="lox/new"`) || strings.Contains(w.Body.String(), `value="lox/repo"`) {
 		t.Fatal("partial discovery lost a healthy account or duplicated a saved row")
 	}
 	full := formRequest(h, cookie, "GET", path, nil).Body.String()
+	for _, body := range []string{full, w.Body.String()} {
+		if strings.Count(body, ">Public</span>") != 2 || !strings.Contains(body, `data-public="lox/repo"`) || !strings.Contains(body, `data-public="lox/new"`) {
+			t.Fatal("expected public badges only for the public saved and discovered repositories")
+		}
+	}
 	if !strings.Contains(full, "lox/new") || !strings.Contains(full, "sporevm/cli") || !strings.Contains(full, "Some repositories may be missing") {
 		t.Fatal("non-JavaScript discovery did not preserve existing repositories and warning")
 	}

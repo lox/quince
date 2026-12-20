@@ -192,10 +192,15 @@ func (g *GitHub) verifyInstallation(ctx context.Context, a App) (int64, error) {
 	return installation.Account.ID, nil
 }
 
+type InstallationRepository struct {
+	Name   string
+	Public bool
+}
+
 // installationRepositories lists the repositories an installation can see, for
 // the configuration picker. The token is limited to metadata and is never used
 // for reviews; listed repositories are still verified and approved on save.
-func (g *GitHub) installationRepositories(ctx context.Context, a App) ([]string, error) {
+func (g *GitHub) installationRepositories(ctx context.Context, a App) ([]InstallationRepository, error) {
 	if _, err := g.verifyInstallation(ctx, a); err != nil {
 		return nil, err
 	}
@@ -210,12 +215,14 @@ func (g *GitHub) installationRepositories(ctx context.Context, a App) ([]string,
 	if token.Token == "" {
 		return nil, errors.New("GitHub issued no installation token")
 	}
-	var names []string
+	var repos []InstallationRepository
 	for page := 1; page <= 10; page++ {
 		var batch struct {
 			Repositories []struct {
-				FullName string `json:"full_name"`
-				Archived bool
+				FullName   string `json:"full_name"`
+				Visibility string
+				Private    *bool
+				Archived   bool
 			}
 		}
 		if err := g.request(ctx, token.Token, "GET", fmt.Sprintf("/installation/repositories?per_page=100&page=%d", page), nil, &batch); err != nil {
@@ -224,14 +231,15 @@ func (g *GitHub) installationRepositories(ctx context.Context, a App) ([]string,
 		for _, r := range batch.Repositories {
 			name := strings.ToLower(r.FullName)
 			if !r.Archived && validRepository(name) && strings.HasPrefix(name, a.Owner+"/") {
-				names = append(names, name)
+				public := r.Visibility == "public" || r.Visibility == "" && r.Private != nil && !*r.Private
+				repos = append(repos, InstallationRepository{Name: name, Public: public})
 			}
 		}
 		if len(batch.Repositories) < 100 {
 			break
 		}
 	}
-	return names, nil
+	return repos, nil
 }
 
 func (g *GitHub) session(ctx context.Context, a App, repo string) (*githubSession, error) {
