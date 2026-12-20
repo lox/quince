@@ -60,7 +60,17 @@ func TestPilotCutover(t *testing.T) {
 			t.Errorf("unexpected admission for %s: %t", r.Name, admitted)
 		}
 	}
-	in.Installations[0].Repositories[0].Project = "work/personal"
+	in = s.Configuration().Integrations[in.ID]
+	in.Installations[1].Repositories[0].Enabled = false
+	if err := s.SaveIntegration(t.Context(), in, nil); err != nil {
+		t.Fatalf("paused pilot blocked another installation: %v", err)
+	}
+	pilot := &in.Installations[0].Repositories[0]
+	pilot.Enabled = true
+	if err := s.SaveIntegration(t.Context(), in, nil); err == nil {
+		t.Fatal("reactivated scoped UUID mapping")
+	}
+	pilot.Project = "work/personal"
 	if err := s.SaveIntegration(t.Context(), in, map[string]string{"pilot": ""}); err == nil || !strings.Contains(err.Error(), "full-access") {
 		t.Errorf("retained pilot key: %v", err)
 	}

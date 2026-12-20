@@ -7,8 +7,9 @@ Quince runs one Go process with a separate encrypted SQLite ledger per Amp user.
 If you ran reviews with `amp_pat_` tokens, **drain them on the old release before upgrading**. The CLI cannot recover or archive those threads. An unresolved review can block the entire account queue.
 
 1. Stop webhook intake and manual reruns. Leave the old worker running with its original credentials. Resolve unknown outcomes there and verify in Amp that all pilot threads have stopped and been archived.
-2. Run `SELECT count(*) FROM reviews WHERE status IN ('queued','running','unknown') OR cleanup = 1;` on each account database. Require zero before stopping the old worker. If anything remains, keep the old release and credentials until recovery and cleanup finish.
-3. Snapshot the drained volume, then upgrade. Quince disables repositories bound to scoped tokens. In **Configure**, select a full-access service account credential, replace project UUIDs with `namespace/project`, then explicitly enable the desired repositories. Resume intake and revoke the retired tokens.
+2. Run `SELECT count(*) FROM reviews WHERE status IN ('queued','running','unknown') OR cleanup = 1;` on each account database. When all counts reach zero, stop all old workers and prevent automatic restarts.
+3. **Repeat the query on every database after shutdown.** The old worker checks open PRs every five minutes and can start a review between the first count and shutdown. If any count is nonzero, restart the old release with its original credentials and repeat the drain. Do not upgrade until every stopped database reports zero and Amp confirms no pilot threads remain active.
+4. Snapshot the drained volume, then upgrade. Quince disables repositories bound to scoped tokens. In **Configure**, select a full-access service account credential, replace project UUIDs with `namespace/project`, then explicitly enable the desired repositories. Resume intake and revoke the retired tokens.
 
 ## Ownership and execution authority
 

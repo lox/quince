@@ -324,22 +324,25 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 		if next.Credentials[i.ExecutionCredential] == "" {
 			return errors.New("select a saved execution credential for each installation")
 		}
-		if strings.HasPrefix(next.Credentials[i.ExecutionCredential], "amp_pat_") {
-			return fmt.Errorf("%s uses a retired scoped token: select a full-access service account key and replace project UUIDs with namespace/project mappings", i.Owner)
-		}
 		if len(i.Repositories) > 100 {
 			return errors.New("at most one hundred repositories per installation")
 		}
 		// Never trust an owner ID supplied by the browser. Retain only the stored
 		// identity, then verify it with GitHub before approving a new installation.
 		i.OwnerID = 0
+		var saved Installation
 		for _, previous := range old.Installations {
 			if previous.ID == i.ID {
 				if previous.Owner != i.Owner {
 					return errors.New("an approved installation cannot be reassigned to another owner")
 				}
 				i.OwnerID = previous.OwnerID
+				saved = previous
 			}
+		}
+		scoped := strings.HasPrefix(next.Credentials[i.ExecutionCredential], "amp_pat_")
+		if scoped && (saved.ExecutionCredential != i.ExecutionCredential || previous.Credentials[i.ExecutionCredential] != next.Credentials[i.ExecutionCredential]) {
+			return errors.New("select a full-access service account key for new or changed bindings")
 		}
 		a := App{AppID: in.AppID, PrivateKey: in.PrivateKey, InstallationID: i.ID, Owner: i.Owner, GitHubOwnerID: i.OwnerID}
 		if verify && (i.OwnerID == 0 || in.PrivateKey != old.PrivateKey) {
@@ -354,19 +357,24 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 		for k := range i.Repositories {
 			r := &i.Repositories[k]
 			r.Name, r.Project = strings.ToLower(strings.TrimSpace(r.Name)), strings.TrimSpace(r.Project)
-			if !validRepository(r.Name) || !strings.HasPrefix(r.Name, i.Owner+"/") || !validRepository(r.Project) || seenRepositories[r.Name] || !validSettings(r.Settings, true) {
-				return errors.New("configure distinct owner/repo names, exact Amp namespace/project mappings and valid overrides")
+			if !validRepository(r.Name) || !strings.HasPrefix(r.Name, i.Owner+"/") || seenRepositories[r.Name] || !validSettings(r.Settings, true) {
+				return errors.New("configure distinct owner/repo names and valid overrides")
 			}
 			seenRepositories[r.Name] = true
 			r.ID = 0
-			for _, previous := range old.Installations {
-				if previous.ID == i.ID {
-					for _, repository := range previous.Repositories {
-						if repository.Name == r.Name {
-							r.ID = repository.ID
-						}
-					}
+			unchanged := false
+			for _, repository := range saved.Repositories {
+				if repository.Name == r.Name {
+					r.ID = repository.ID
+					unchanged = repository.Project == r.Project
 				}
+			}
+			if scoped {
+				if r.Enabled || !unchanged {
+					return fmt.Errorf("%s uses a retired scoped token: select a full-access service account key and replace project UUIDs with namespace/project mappings", i.Owner)
+				}
+			} else if !validRepository(r.Project) {
+				return errors.New("configure an exact Amp namespace/project mapping")
 			}
 			if verify && (r.ID == 0 || in.PrivateKey != old.PrivateKey) {
 				a.Projects = map[string]string{r.Name: r.Project}
