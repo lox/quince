@@ -7,18 +7,16 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"ampcode.com/lox/quince/internal/reviews"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/net/idna"
 )
 
 const ampIssuer = "https://ampcode.com/api/workload-identity"
-
-var ampThreadID = regexp.MustCompile(`^T-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 type ampIdentity struct {
 	Subject                    string `json:"sub"`
@@ -33,17 +31,6 @@ type ampIdentity struct {
 }
 type ampIdentityKey struct{}
 
-const demoThreadID = "T-00000000-0000-0000-0000-000000000001"
-
-func demoIdentity(userID string) ampIdentity {
-	return ampIdentity{
-		Subject: "demo-fixture-workload", UserID: userID,
-		WorkspaceID: "demo-fixture-workspace", ProjectID: "demo-fixture-project",
-		ThreadID: demoThreadID, ThreadVisibility: "private",
-		ThreadMultiplayer: new(bool), ThreadNonOwnerCanInfluence: new(bool),
-	}
-}
-
 func withAmpIdentity(ctx context.Context, identity ampIdentity) context.Context {
 	return context.WithValue(ctx, ampIdentityKey{}, identity)
 }
@@ -51,7 +38,7 @@ func withAmpIdentity(ctx context.Context, identity ampIdentity) context.Context 
 // agentOf reports whether identity is one of owner's Amp threads. Both login
 // paths and every agent-facing entry point admit callers through it.
 func (identity ampIdentity) agentOf(owner string) bool {
-	return owner != "" && identity.UserID == owner && ampThreadID.MatchString(identity.ThreadID)
+	return owner != "" && identity.UserID == owner && reviews.ValidThreadID(identity.ThreadID)
 }
 
 // agent returns the caller's verified identity, or an error when the request
@@ -107,7 +94,7 @@ func (v *AmpVerifier) sourceHandler(serve func(http.ResponseWriter, *http.Reques
 			w.WriteHeader(401)
 			return
 		}
-		if !strings.HasPrefix(c.UserID, "user_sa_") || c.WorkspaceID == "" || c.ProjectID != "" || !ampThreadID.MatchString(c.ThreadID) || c.ThreadVisibility != "private" || c.ThreadMultiplayer == nil || *c.ThreadMultiplayer || c.ThreadNonOwnerCanInfluence == nil || *c.ThreadNonOwnerCanInfluence {
+		if !strings.HasPrefix(c.UserID, "user_sa_") || c.WorkspaceID == "" || c.ProjectID != "" || !reviews.ValidThreadID(c.ThreadID) || c.ThreadVisibility != "private" || c.ThreadMultiplayer == nil || *c.ThreadMultiplayer || c.ThreadNonOwnerCanInfluence == nil || *c.ThreadNonOwnerCanInfluence {
 			w.WriteHeader(403)
 			return
 		}

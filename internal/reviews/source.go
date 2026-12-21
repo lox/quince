@@ -71,12 +71,11 @@ If retrieval or verification fails, stop and return only {"sourceError":403}, re
 // Reconstruct the grant from the durable launch checkpoint, never a title,
 // repository supplied by the caller, or a process-local registration.
 func (s *Service) sourceJob(ctx context.Context, id, thread string) (Job, App, bool) {
-	j, err := s.get(ctx, id)
+	j, err := s.Review(ctx, id)
 	if err != nil || j.Project != Projectless || j.Visibility != "private" || j.Stopped || j.Status != store.ReviewRunning {
 		return Job{}, App{}, false
 	}
-	deadline := time.Unix(0, max(j.Started, j.Attempted)).Add(jobTimeout(j))
-	if time.Now().After(deadline) || (j.Phase != "reviewing" && j.Phase != "escalating" && j.Phase != "starting_thread") {
+	if time.Now().After(j.attemptDeadline()) || !j.dispatched() {
 		return Job{}, App{}, false
 	}
 	if !slices.ContainsFunc(j.Threads, func(t Thread) bool { return t.ID == thread && !t.Archived }) {

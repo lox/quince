@@ -382,14 +382,57 @@ func (g *githubSession) accept(ctx context.Context, j Job, a *Acceptance) error 
 	return g.request(ctx, "PATCH", fmt.Sprintf("/check-runs/%d", j.CheckID), map[string]any{"conclusion": "neutral", "output": output}, nil)
 }
 
+type checkRun struct {
+	ID                 int64
+	ExternalID         string `json:"external_id"`
+	HeadSHA            string `json:"head_sha"`
+	Status, Conclusion string
+	App                struct{ ID int64 }
+}
+
+func (c checkRun) matches(appID int64, j Job) bool {
+	return c.App.ID == appID && c.ExternalID == j.ID && c.HeadSHA == j.HeadSHA
+}
+
+func (g *githubSession) checkPage(ctx context.Context, path string, page int) ([]checkRun, error) {
+	var response struct {
+		Checks []checkRun `json:"check_runs"`
+	}
+	err := g.request(ctx, "GET", fmt.Sprintf("%s/check-runs?filter=all&per_page=100&page=%d", path, page), nil, &response)
+	return response.Checks, err
+}
+
+// findCheck resolves a lost creation response. An inconclusive search leaves
+// the job unknown rather than creating a second check.
+func (g *githubSession) findCheck(ctx context.Context, j Job) int64 {
+	for page := 1; page <= 10; page++ {
+		checks, err := g.checkPage(ctx, "/commits/"+j.HeadSHA, page)
+		if err != nil {
+			return 0
+		}
+		for _, check := range checks {
+			if check.matches(g.app.AppID, j) {
+				if check.ID == 0 {
+					break
+				}
+				return check.ID
+			}
+		}
+		if len(checks) < 100 {
+			break
+		}
+	}
+	return 0
+}
+
 // check reads a review's GitHub check and confirms it is the one this
 // review created, so owner actions never change another check.
-func (g *githubSession) check(ctx context.Context, a App, j Job) (checkRun, error) {
+func (g *githubSession) check(ctx context.Context, j Job) (checkRun, error) {
 	var check checkRun
 	if err := g.request(ctx, "GET", fmt.Sprintf("/check-runs/%d", j.CheckID), nil, &check); err != nil {
 		return check, err
 	}
-	if check.ID != j.CheckID || check.ExternalID != j.ID || check.HeadSHA != j.HeadSHA || check.App.ID != a.AppID {
+	if check.ID != j.CheckID || !check.matches(g.app.AppID, j) {
 		return check, errors.New("check does not belong to this review")
 	}
 	return check, nil

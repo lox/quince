@@ -132,7 +132,7 @@ func (s *Service) claim(ctx context.Context) (run func() error, err error) {
 	if i < 0 {
 		return nil, nil
 	}
-	j, err := s.get(ctx, jobs[i].ID)
+	j, err := s.Review(ctx, jobs[i].ID)
 	if err != nil || j.Status != store.ReviewQueued {
 		return nil, err
 	}
@@ -335,7 +335,7 @@ func (s *Service) Maintain(ctx context.Context) error {
 	case at < 0 && next != "":
 		// The skipped claim may sit in another cleanup batch: read it first
 		// anyway, without adding it to this batch's cleanup.
-		if j, err := s.get(ctx, next); err == nil && j.Accepted != nil && j.Accepted.Pending {
+		if j, err := s.Review(ctx, next); err == nil && j.Accepted != nil && j.Accepted.Pending {
 			jobs = append(jobs, j)
 			pending = append([]int{len(jobs) - 1}, pending...)
 		}
@@ -353,22 +353,20 @@ func (s *Service) Maintain(ctx context.Context) error {
 		if err := s.checkAcceptance(ctx, read, jobs[i]); err != nil {
 			return err
 		}
-		if jobs[i], err = s.get(ctx, jobs[i].ID); err != nil {
+		if jobs[i], err = s.Review(ctx, jobs[i].ID); err != nil {
 			return err
 		}
 	}
 	s.mu.Lock()
 	s.acceptNext = skipped
 	s.mu.Unlock()
-	count := 0
 	for _, j := range jobs[:batch] {
-		if ctx.Err() != nil || count >= 20 {
+		if ctx.Err() != nil {
 			break
 		}
 		if j.Status == store.ReviewQueued || j.Status == store.ReviewRunning {
 			continue
 		}
-		count++
 		if err := s.clean(ctx, j); err != nil {
 			return err
 		}
@@ -446,7 +444,7 @@ func (s *Service) clean(ctx context.Context, j Job) error {
 func (s *Service) Cancel(ctx context.Context, id string, acknowledge bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	j, err := s.get(ctx, id)
+	j, err := s.Review(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -483,7 +481,7 @@ func (s *Service) Cancel(ctx context.Context, id string, acknowledge bool) error
 // GitHub. It reads the check first and sends only a cancellation, never findings.
 func (s *Service) CloseCheck(ctx context.Context, id string) error {
 	s.mu.Lock()
-	j, err := s.get(ctx, id)
+	j, err := s.Review(ctx, id)
 	var a App
 	ok := false
 	if err == nil {
@@ -503,7 +501,7 @@ func (s *Service) CloseCheck(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	check, err := gh.check(ctx, a, j)
+	check, err := gh.check(ctx, j)
 	if err != nil {
 		return err
 	}
@@ -524,7 +522,7 @@ func (s *Service) Accept(ctx context.Context, id, by, reason string) error {
 		return ErrReason
 	}
 	s.mu.Lock()
-	j, err := s.get(ctx, id)
+	j, err := s.Review(ctx, id)
 	var a App
 	ok := false
 	if err == nil {
@@ -547,7 +545,7 @@ func (s *Service) Accept(ctx context.Context, id, by, reason string) error {
 	if current, err := gh.current(ctx, j); err != nil || !current {
 		return errors.Join(err, errors.New("pull request has moved on from this review"))
 	}
-	if check, err := gh.check(ctx, a, j); err != nil || check.Status != "completed" {
+	if check, err := gh.check(ctx, j); err != nil || check.Status != "completed" {
 		return errors.Join(err, errors.New("GitHub check is not closed"))
 	}
 	// Claim the acceptance as pending before writing to GitHub, so a lost
@@ -590,7 +588,7 @@ func (s *Service) settleAcceptance(ctx context.Context, id string, claimed int64
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for range 3 {
-		j, err := s.get(ctx, id)
+		j, err := s.Review(ctx, id)
 		if err != nil || j.Accepted == nil || !j.Accepted.Pending || j.Accepted.At != claimed {
 			return err
 		}
@@ -625,7 +623,7 @@ func (s *Service) checkAcceptance(ctx, read context.Context, j Job) error {
 	// Only a read that started after the settle period can prove a lost
 	// write: an earlier read may predate a write that landed since.
 	settled := time.Since(time.Unix(j.Accepted.At, 0)) >= acceptSettle
-	check, err := gh.check(read, a, j)
+	check, err := gh.check(read, j)
 	switch {
 	case err != nil:
 		return nil

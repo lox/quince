@@ -615,7 +615,7 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 	// successful save must not prevent cancellation. Shared key edits affect all Apps.
 	var revoked []context.CancelFunc
 	for id, r := range s.active {
-		j, err := s.get(ctx, id)
+		j, err := s.Review(ctx, id)
 		if err != nil {
 			return err
 		}
