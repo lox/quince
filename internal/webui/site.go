@@ -78,6 +78,7 @@ type benchmarks struct {
 var results benchmarks
 var site = template.Must(template.New("site").Funcs(template.FuncMap{
 	"percent": func(n, total int) float64 { return 100 * float64(n) / float64(total) },
+	"costJS":  func() string { return urls["/assets/cost.js"] },
 }).Parse(siteHTML + benchHTML))
 
 func init() {

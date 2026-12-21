@@ -58,6 +58,7 @@
 <p>DeepSeek reviewed {{.Escalations}} PRs, added <b>156 comments</b> and <span class="actionable">suggested fixes for <b>21–23 more bugs</b></span><span class="detected">detected <b>22–23 more bugs</b></span>, depending on the judge.</p>
 <details><summary>How we compared the reviewers</summary>
 <p>GPT-6.2 Sol reviewed each change. When Sol found at least two high or critical issues on changed lines, DeepSeek V4.1 Flash reviewed it independently. For the solo replay, we removed DeepSeek’s findings and applied the same 20-comment limit to the original Sol reviews.</p>
+<p>Amp recorded $5.55 in model charges for those {{.Escalations}} second reviews, about $0.25 per additional bug with a suggested fix. That excludes Sol, which ran on a subscription. We used a <a href="#cost">separate sample to estimate the cost of both reviewers</a>.</p>
 <p>Claude Fable 5.2 and Gemini 4 Neon each graded the same anonymised claims against the code before and after the change. We scored the best single comment the author would see for each known bug.</p>
 <p>ReviewBench matches comments by file. We match by cause. For example, a comment on a caller can explain why a shared function loses data. That earns credit even if the reference points to the function. Repeating the diagnosis on another caller earns no extra credit.</p>
 <p>We resampled the {{.Repositories}} repositories 20,000 times, keeping each repository’s PRs together. The intervals show how much the mix of repositories matters. They don’t measure variation between runs.</p>
@@ -90,4 +91,33 @@
 <p>The models may have seen these public changes during training. We report each judge’s score separately, without human adjudication. We haven’t audited the {{.Blocking.UnauditedAdvisoryClaims}} advisory claims or tested clean PRs, so we can’t estimate overall precision or how often Quince blocks a clean change.</p>
 <a href="{{template "reportURL"}}" class="more">Read the full results on GitHub ↗</a>
 </section>
+{{end}}
+
+{{define "cost"}}
+<section class="breakdown" id="cost">
+<div><div class="kicker">Model costs · December 2026</div>
+<h2>What does a review cost?</h2>
+<p>In a separate test on 25 PRs, we estimated an average of <b>US${{printf "%.2f" .}} per review</b> with GPT-6.2 Sol and DeepSeek V4.1 Flash. Your costs will vary with the models and the size of each change.</p>
+<div id="calculator" hidden>
+<label for="monthly-reviews">Monthly reviews</label>
+<label for="monthly-cost">Monthly estimate (USD)</label>
+<input id="monthly-reviews" inputmode="numeric" value="100" required pattern="[0-9]{1,7}" aria-describedby="count-hint">
+<output id="monthly-cost" for="monthly-reviews" data-mean="{{.}}"></output>
+<small id="count-hint" hidden>Enter up to 7 digits without commas.</small>
+</div>
+<script src="{{costJS}}" defer></script>
+<p class="exclusions">Your Amp workspace pays for model usage. This estimate excludes <a href="https://ampcode.com/docs/orbs/sizes-and-costs">Orb time</a> and subscriptions.</p></div>
+<div><table aria-label="Estimated model cost per review by pull request size in US dollars">
+<thead><tr><th scope="col">Lines changed</th><th scope="col">PRs</th><th scope="col">Median</th><th scope="col">Average</th></tr></thead>
+<tbody>
+<tr><th scope="row">Under 100</th><td>7</td><td>$0.27</td><td>$0.33</td></tr>
+<tr><th scope="row">100–999</th><td>11</td><td>$0.40</td><td>$0.44</td></tr>
+<tr><th scope="row">1,000+</th><td>7</td><td>$0.58</td><td>$0.78</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">All sizes</th><td>25</td><td>$0.42</td><td>${{printf "%.2f" .}}</td></tr></tfoot></table>
+<p>Estimates ranged from <b>$0.15 to $1.99</b>. For 23 of the 25 reviews, the estimate was <b>$0.77 or less</b>. The most expensive PR changed 14,642 lines.</p></div>
+<details><summary>How we estimated cost</summary>
+<p>We used the 25 ReviewBench development PRs and counted lines added plus lines deleted. Sol reviewed all 25. DeepSeek ran on 15, including one attempt that timed out. That’s a higher share than in the 137-PR run above.</p>
+<p>For Sol, we combined $11.34 at OpenAI’s API list prices with $0.138 in Amp charges. DeepSeek added $1.15. We excluded the benchmark judges. The calculator multiplies your review count by the unrounded average ($12.628 ÷ 25). Count each new review of the same PR separately.</p>
+</details></section>
 {{end}}

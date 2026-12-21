@@ -27,12 +27,14 @@
 <a class="enter" href="/dashboard">Dashboard <span aria-hidden="true">↗</span></a>
 </nav></header>
 <main>
+{{$meanCost := 0.50512}}
 {{if eq .Path "/"}}
 <section class="hero"><div class="wrap">
 <div><div class="kicker">Code review for GitHub</div>
 <h1>Catch bugs<br> <em>before you merge.</em></h1>
 <p>Quince uses <a href="https://ampcode.com">Amp</a> to review your pull requests. Each review runs in an <a href="https://ampcode.com/docs/orbs">Amp Orb</a>, where Amp can follow the code beyond the diff and suggest a fix.</p>
-<div class="setup-links">{{template "install"}}<a href="/how-it-works#connect">Connect to Amp →</a></div></div>
+<div class="setup-links">{{template "install"}}<a href="/how-it-works#connect">Connect to Amp →</a></div>
+<p class="cost-note">Estimated model cost: <b>US${{printf "%.2f" $meanCost}} per review</b> on average across 25 PRs. <a href="/benchmarks#cost">Calculate your monthly cost →</a></p></div>
 <svg class="orchard" viewBox="0 0 440 366" aria-hidden="true">
 <defs>
 <g id="leaf"><path fill="currentColor" d="M0 0Q30 -52 105 -16Q53 33 0 0"/><path fill="none" stroke="#123e30" stroke-width="2" d="M0 0Q37 -10 81 -13"/></g>
@@ -79,6 +81,7 @@ CSS moves Dashboard to the first row, but it’s still the last link in the HTML
 {{else}}
 <div class="wrap research">
 {{template "bench" .Bench}}
+{{template "cost" $meanCost}}
 <section class="breakdown" id="reviewbench-snapshot">
 <div><div class="kicker">ReviewBench · 21 December 2026</div>
 <h2>How does Quince compare?</h2>
