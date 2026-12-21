@@ -1,0 +1,7 @@
+caches:
+  - name: go
+    cache_key:
+      - go-linux-amd64-v1
+      - { checksum: mise.toml, fallback_limit: true }
+      - { env: BUILDKITE_COMMIT }
+    target_paths: [/tmp/objects]
