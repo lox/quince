@@ -55,9 +55,14 @@
 CSS moves Dashboard to the first row, but it’s still the last link in the HTML. Pressing Tab takes you down to How it works and Benchmarks, then back up to Dashboard.
 <p><b>Suggested fix:</b> Remove the <code>order</code> rules and let the links wrap in the same order you tab through them.</p></div></article>
 </section>
-<section class="wrap note"><div class="kicker">From the benchmark</div><h2>{{.Standard.Recall}}% recall on our standard set.</h2>
-<p>We measured how many high-severity bugs Sol caught per pull request. Across all {{.Full.Usable}} PRs, including the {{.Stress.Usable}} stress cases, recall was {{.Full.Recall}}%.</p>
-<a class="more" href="/benchmarks">Explore the results →</a></section>
+{{with .Bench}}
+<section class="wrap note baseline" id="quince-bench">
+<div><div class="kicker">Quince Bench · December 2026</div>
+<h2>Quince suggested fixes for <em>{{.HighWithFixPerJudge}} of {{.High}}</em> known high-severity bugs.</h2>
+<p>We tested Quince on {{.PRs}} real pull requests across {{.Repositories}} repositories. Two AI judges scored the reviews independently.</p>
+<div class="setup-links"><a class="more" href="/benchmarks">Explore the results →</a><a href="{{template "reportURL"}}">Source data ↗</a></div></div>
+{{template "tally" .}}</section>
+{{end}}
 {{else if eq .Path "/how-it-works"}}
 <div class="wrap reading"><div class="kicker">How it works</div><h1>From pull request<br> to <em>GitHub check.</em></h1>
 <p class="lead">Quince uses Amp to review your code and suggests fixes right on your pull request.</p>
@@ -72,8 +77,12 @@ CSS moves Dashboard to the first row, but it’s still the last link in the HTML
 <p>For forks and other unverified contributions, the Quince account owner must approve each new commit or rerun in <b>Reviews</b> before the check appears.</p>
 <a class="more" href="https://github.com/lox/quince/blob/main/docs/customer-guide.md">Queue times, data handling and support →</a></section></div>
 {{else}}
-<div class="wrap research"><div class="kicker">ReviewBench · December 2026</div><h1>What did Quince <em>catch?</em></h1>
-<p class="lead">{{.Full.Model}} averaged <b>{{.Standard.Recall}}% recall</b> on high-severity bugs across our {{.Standard.Usable}}-PR standard set. Including the four stress cases brought recall to <b>{{.Full.Recall}}%</b>.</p>
+<div class="wrap research">
+{{template "bench" .Bench}}
+<details id="reviewbench" {{if .ShowHistory}}open{{end}}>
+<summary>Earlier results on ReviewBench</summary>
+<p>We tested an earlier version of Quince on the full ReviewBench corpus. ReviewBench weights each eligible PR equally. Quince Bench weights each known bug equally on a subset of those PRs, so the percentages aren’t directly comparable.</p>
+<p>{{.Full.Model}} averaged <b>{{.Standard.Recall}}% recall</b> on high-severity bugs across our {{.Standard.Usable}}-PR standard set. Including the four stress cases brought recall to <b>{{.Full.Recall}}%</b>.</p>
 <table aria-label="High-severity results from one Sol run">
 <thead><tr><th scope="col">Set</th><th scope="col">PRs</th><th scope="col">Found</th><th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">F1</th></tr></thead>
 <tbody>
@@ -98,7 +107,7 @@ CSS moves Dashboard to the first row, but it’s still the last link in the HTML
 <section><h2>How we scored the reviews</h2><p>Claude Sonnet 5 compared each finding with ReviewBench’s reference set. Precision measures the share of matched findings that were real bugs. The judge excluded unmatched findings, so the 99% figure only describes findings it could match.</p>
 <p>We averaged precision and recall separately across eligible PRs, then took their harmonic mean for F1. A PR with one known bug counts as much towards recall as a PR with 26.</p>
 <p>These are single local runs, not official leaderboard scores. The local runner didn’t enforce the portal’s network restrictions. These runs used an earlier version of Quince.</p>
-<a class="more" href="https://github.com/lox/amp-mcp-gateway/tree/dce0da82d91123946e439c8536512b0d2f964599/docs/reviewbench">Inspect the scoring script and data ↗</a></section></div>
+<a class="more" href="https://github.com/lox/amp-mcp-gateway/tree/dce0da82d91123946e439c8536512b0d2f964599/docs/reviewbench">Inspect the scoring script and data ↗</a></section></details></div>
 {{end}}
 </main>
 <footer class="wrap"><img src="/assets/quince-mark.svg" alt="" width="28" height="28"> quince.sh <a href="https://github.com/lox/quince">GitHub ↗</a><a href="/dashboard">Dashboard →</a></footer></body></html>
