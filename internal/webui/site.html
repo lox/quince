@@ -1,7 +1,24 @@
 <!doctype html>
 <html lang="en" class="site"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{if eq .Path "/"}}Quince · Code review for GitHub{{else if eq .Path "/benchmarks"}}Benchmarks · Quince{{else}}How it works · Quince{{end}}</title>
+{{define "title"}}{{if eq .Path "/"}}Quince · Code review for GitHub{{else if eq .Path "/benchmarks"}}Benchmarks · Quince{{else}}How it works · Quince{{end}}{{end}}
+<title>{{template "title" .}}</title>
+{{$description := "Code review for GitHub, powered by Amp. Catch bugs before you merge."}}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Quince">
+<meta property="og:url" content="https://quince.sh{{.Path}}">
+<meta property="og:title" content="{{template "title" .}}">
+<meta property="og:description" content="{{$description}}">
+<meta property="og:image" content="https://quince.sh{{.SocialImage}}">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Quince. {{$description}}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{template "title" .}}">
+<meta name="twitter:description" content="{{$description}}">
+<meta name="twitter:image" content="https://quince.sh{{.SocialImage}}">
+<meta name="twitter:image:alt" content="Quince. {{$description}}">
 {{.Head}}</head><body>
 <header><nav aria-label="Main" class="wrap">
 <a class="wordmark" href="/"><img src="/assets/quince-logo-dark.svg" alt="Quince" width="970" height="280"></a>

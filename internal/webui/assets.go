@@ -10,12 +10,11 @@ import (
 	"path"
 )
 
-//go:embed assets/ui.css assets/quince-logo-dark.svg assets/quince-mark.svg assets/favicon.ico
+//go:embed assets/ui.css assets/quince-logo-dark.svg assets/quince-mark.svg assets/favicon.ico assets/quince-social.png
 var assets embed.FS
 
-// Public lists the only files served without a session: sign-in needs them
-// before one exists. Authenticated UI assets are served elsewhere.
-var Public = []string{"/assets/ui.css", "/assets/quince-logo-dark.svg", "/assets/quince-mark.svg", "/favicon.ico"}
+// Public lists the files available to signed-out visitors and link previews.
+var Public = []string{"/assets/ui.css", "/assets/quince-logo-dark.svg", "/assets/quince-mark.svg", "/favicon.ico", "/assets/quince-social.png"}
 
 // VersionedURL lets browsers reuse embedded files until their contents change.
 func VersionedURL(fs embed.FS, url string) string {
