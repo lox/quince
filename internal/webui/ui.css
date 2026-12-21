@@ -3,7 +3,6 @@
  * No Preflight: browser defaults stay, so every rule here is deliberate. */
 :root {
   --green-900: #123e30;
-  --green-800: #18493a;
   --green-700: #186341;
   --green-100: #e4efdd;
   --cream: #fff9e9;
@@ -80,8 +79,7 @@
   font-size: 14px;
   font-weight: 650;
 }
-.dashboard code,
-.dashboard pre {
+.dashboard code {
   font-family: var(--font-mono);
   font-size: 12.5px;
   overflow-wrap: anywhere;
@@ -175,7 +173,6 @@
 }
 .dashboard input,
 .dashboard select,
-.dashboard textarea,
 .login input {
   width: 100%;
   min-height: 38px;
@@ -185,15 +182,6 @@
   background: #fff;
   color: var(--ink);
   font: 14px/1.4 var(--font-sans);
-}
-.dashboard textarea {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  resize: vertical;
-}
-.dashboard input[readonly] {
-  background: var(--inset);
-  color: var(--muted);
 }
 .dashboard input[type="checkbox"] {
   width: 16px;
@@ -206,7 +194,6 @@
 }
 .dashboard input:focus,
 .dashboard select:focus,
-.dashboard textarea:focus,
 .login input:focus {
   border-color: var(--green-700);
 }
@@ -335,7 +322,6 @@
 .workspace small { display:block; color:var(--muted); font-size:13px; }
 .workspace label, .workspace summary { margin:16px 0; font-weight:600; }
 .workspace label { display:block; }
-.workspace summary { cursor:pointer; }
 .workspace :is(input:not([type=checkbox]),select) { margin-top:5px; }
 .ws-line, .ws-repo:not([hidden]) { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 0; }
 .ws-line { flex-wrap:wrap; }
@@ -414,17 +400,6 @@
 .dashboard .card .heading {
   align-items: flex-start;
   margin-bottom: 16px;
-}
-.dashboard .back-link {
-  display: inline-block;
-  margin-bottom: 8px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: none;
-}
-.dashboard .back-link:hover {
-  color: var(--heading);
 }
 .dashboard .card {
   margin: 16px 0;

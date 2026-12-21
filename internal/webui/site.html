@@ -32,7 +32,7 @@
 <div><div class="kicker">Code review for GitHub</div>
 <h1>Catch bugs<br> <em>before you merge.</em></h1>
 <p>Quince uses <a href="https://ampcode.com">Amp</a> to review your pull requests. Each review runs in an <a href="https://ampcode.com/docs/orbs">Amp Orb</a>, where Amp can follow the code beyond the diff and suggest a fix.</p>
-<div class="setup-links">{{template "install"}}<a href="/how-it-works#connect">Connect to Amp →</a></div></div>
+<div class="setup-links"><a class="install" href="https://github.com/apps/quince-reviewbot/installations/new">Install on GitHub <span aria-hidden="true">↗</span></a><a href="/how-it-works#connect">Connect to Amp →</a></div></div>
 <svg class="orchard" viewBox="0 0 440 366" aria-hidden="true">
 <defs>
 <g id="leaf"><path fill="currentColor" d="M0 0Q30 -52 105 -16Q53 33 0 0"/><path fill="none" stroke="#123e30" stroke-width="2" d="M0 0Q37 -10 81 -13"/></g>
@@ -102,5 +102,4 @@ CSS moves Dashboard to the first row, but it’s still the last link in the HTML
 {{end}}
 </main>
 <footer class="wrap"><img src="/assets/quince-mark.svg" alt="" width="28" height="28"> quince.sh <a href="https://github.com/lox/quince">GitHub ↗</a><a href="/dashboard">Dashboard →</a></footer></body></html>
-{{define "install"}}<a class="install" href="https://github.com/apps/quince-reviewbot/installations/new">Install on GitHub <span aria-hidden="true">↗</span></a>{{end}}
 {{define "scores"}}<td>{{.Usable}}</td><td>{{.Found}}/{{.Total}}</td><td>{{.PrecisionLabel}}</td><td>{{printf "%.1f" .Recall}}%</td><td>{{if .Precision}}{{printf "%.1f" .F1}}%{{else}}N/A{{end}}</td>{{end}}
