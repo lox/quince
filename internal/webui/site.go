@@ -14,8 +14,44 @@ import (
 //go:embed site.html
 var siteHTML string
 
+//go:embed bench.html
+var benchHTML string
+
 //go:embed benchmarks.json
 var snapshot []byte
+
+//go:embed quince-bench.json
+var baseline []byte
+
+type judgeScore struct {
+	Judge      string
+	Hits, High int
+	CI         [2]float64
+}
+
+type reviewers struct {
+	Primary, Second    string
+	Comments, MedianMS int
+	Scores             map[string][]judgeScore
+}
+
+func (r reviewers) Median() string {
+	seconds := (r.MedianMS + 500) / 1000
+	return fmt.Sprintf("%dm %02ds", seconds/60, seconds%60)
+}
+
+type quinceBench struct {
+	Quince                                                     string
+	PRs, Repositories, Completed, MissedOnFailure, Escalations int
+	Bugs, High, HighWithFixPerJudge, HighWithFixInCommon       int
+	HighWithBlockingFixPerJudge                                int
+	Reviewers                                                  []reviewers
+	Blocking                                                   struct {
+		Assessor                                                                     string
+		Claims, Diagnoses, Warranted, Comments, Checks, Justified                    int
+		AdviceOnly, Unclear, JustifiedWithReferenceSeverity, UnauditedAdvisoryClaims int
+	}
+}
 
 type score struct {
 	Model, Effort                                       string
@@ -36,29 +72,37 @@ func (s score) PrecisionLabel() string {
 type benchmarks struct {
 	Full, Standard, Stress score
 	Models                 []score
+	Bench                  quinceBench
 }
 
 var results benchmarks
-var site = template.Must(template.New("site").Parse(siteHTML))
+var site = template.Must(template.New("site").Funcs(template.FuncMap{
+	"percent": func(n, total int) float64 { return 100 * float64(n) / float64(total) },
+}).Parse(siteHTML + benchHTML))
 
 func init() {
 	if err := json.Unmarshal(snapshot, &results); err != nil {
 		panic(err)
 	}
+	if err := json.Unmarshal(baseline, &results.Bench); err != nil {
+		panic(err)
+	}
 }
 
-// Site only renders the checked-in snapshot. It has no access to account data.
+// Site only renders the checked-in snapshots. It has no access to account data.
 func Site(w http.ResponseWriter, r *http.Request) {
 	data := struct {
 		Head         template.HTML
 		Path, Metric string
 		SocialImage  string
 		benchmarks
-		Last score
+		Last        score
+		ShowHistory bool
 	}{Head: template.HTML(Head), Path: r.URL.Path, benchmarks: results, SocialImage: urls["/assets/quince-social.png"]}
 	if r.URL.Path == "/benchmarks" {
 		data.Models = slices.Clone(results.Models)
 		data.Metric = r.URL.Query().Get("metric")
+		data.ShowHistory = data.Metric != ""
 		switch data.Metric {
 		case "time":
 			slices.SortStableFunc(data.Models, func(a, b score) int { return cmp.Compare(a.Seconds, b.Seconds) })

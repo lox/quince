@@ -131,7 +131,21 @@ concurrent connections.
 
 ## Public benchmarks
 
-`/benchmarks` reads compiled aggregates, never account history. To reproduce them,
+`/` and `/benchmarks` read compiled aggregates, never account history. The current
+[Quince Bench baseline](https://github.com/lox/quince-bench/tree/810b2369d7d001e031a7575925a098b0faf362d6/results/2026-12-21/)
+counts each known cause once across files. Copy that report’s `summary.json`
+to `internal/webui/quince-bench.json` verbatim. When updating it, pin the new
+report URL and check the comparison text and plot scale in `internal/webui/bench.html`
+and the homepage in `internal/webui/site.html` against the same revision.
+
+The [comparison](https://quince.sh/benchmarks#reviewbench-snapshot) uses the full
+219-PR local run and selected entries from the [ReviewBench leaderboard](https://review-bench.ai/).
+The peer rows in `internal/webui/site.html` are a dated snapshot. Refresh them
+and the date together using grounded scores, high severity and balanced F1.
+Check that the corpus and scoring rules still match before updating. Keep the
+single local run distinct from official three-run averages.
+
+The older ReviewBench scores stay in a separate `benchmarks.json`. To reproduce them,
 check out [the saved runs](https://github.com/lox/amp-mcp-gateway/tree/dce0da82d91123946e439c8536512b0d2f964599/docs/reviewbench)
 with Git LFS and run the following from Quince. The exporter runs the pinned
 scoreboard locally. It derives standard and stress results from the same

@@ -1,0 +1,62 @@
+{
+  "date": "2026-12-21",
+  "quince": "0ecf7d24555e20f53ff449ba0f3af70a702792df",
+  "benchmark": "14427b75d7a0475c82ce23c804ebe49e336a9075",
+  "manifestSHA256": "56cd072a8e5f2003e10e654a35fb126d2b3b37af9836243f63adddc092976433",
+  "prs": 137,
+  "repositories": 123,
+  "completed": 136,
+  "missedOnFailure": 13,
+  "escalations": 43,
+  "bugs": 502,
+  "high": 40,
+  "highWithFixPerJudge": 36,
+  "highWithFixInCommon": 35,
+  "highWithBlockingFixPerJudge": 25,
+  "reviewers": [
+    {
+      "primary": "GPT-6.2 Sol",
+      "second": "DeepSeek V4.1 Flash",
+      "comments": 963,
+      "medianMs": 128650,
+      "scores": {
+        "actionable": [
+          {"judge": "Claude Fable 5.2", "hits": 315, "high": 36, "ci": [57.023, 68.3398]},
+          {"judge": "Gemini 4 Neon", "hits": 311, "high": 36, "ci": [56.1367, 67.6588]}
+        ],
+        "detected": [
+          {"judge": "Claude Fable 5.2", "hits": 320, "high": 37, "ci": [57.8947, 69.4166]},
+          {"judge": "Gemini 4 Neon", "hits": 315, "high": 36, "ci": [56.8872, 68.4581]}
+        ]
+      }
+    },
+    {
+      "primary": "GPT-6.2 Sol",
+      "comments": 807,
+      "medianMs": 120750,
+      "scores": {
+        "actionable": [
+          {"judge": "Claude Fable 5.2", "hits": 292, "high": 35, "ci": [52.4731, 63.9345]},
+          {"judge": "Gemini 4 Neon", "hits": 290, "high": 35, "ci": [51.9231, 63.6364]}
+        ],
+        "detected": [
+          {"judge": "Claude Fable 5.2", "hits": 297, "high": 36, "ci": [53.4296, 64.9607]},
+          {"judge": "Gemini 4 Neon", "hits": 293, "high": 35, "ci": [52.5454, 64.2005]}
+        ]
+      }
+    }
+  ],
+  "blocking": {
+    "assessor": "GPT-6.3 Astra",
+    "claims": 188,
+    "diagnoses": 167,
+    "warranted": 113,
+    "comments": 166,
+    "checks": 67,
+    "justified": 55,
+    "adviceOnly": 10,
+    "unclear": 2,
+    "justifiedWithReferenceSeverity": 51,
+    "unauditedAdvisoryClaims": 914
+  }
+}

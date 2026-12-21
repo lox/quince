@@ -1,0 +1,93 @@
+{{define "reportURL"}}https://github.com/lox/quince-bench/tree/810b2369d7d001e031a7575925a098b0faf362d6/results/2026-12-21/{{end}}
+
+{{define "tally"}}
+<div class="tally" aria-hidden="true">
+{{range $i := .High}}<img {{if ge $i $.HighWithFixPerJudge}}class="miss"{{end}} src="/assets/quince-mark.svg" alt="" width="32" height="32">{{end}}
+</div>
+{{end}}
+
+{{define "axis"}}<span class="axis" aria-hidden="true"><span>50%</span><span>60%</span><span>70%</span></span>{{end}}
+
+{{define "bench"}}
+<div class="baseline">
+<div><div class="kicker">Quince Bench · December 2026</div>
+<h1>What did Quince <em>catch?</em></h1>
+<p class="lead">We tested Quince on {{.PRs}} pull requests across {{.Repositories}} repositories. Each AI judge credited Quince with actionable advice for <b>{{.HighWithFixPerJudge}} of {{.High}} high-severity bugs.</b> They agreed on {{.HighWithFixInCommon}} of them.</p></div>
+{{template "tally" .}}
+</div>
+
+<section class="comparison">
+<div class="threshold">
+<h2>Recall across {{.Bugs}} known bugs</h2>
+<div role="radiogroup" aria-label="Count a bug as">
+<label><input type="radio" name="threshold" value="actionable" checked>Actionable</label>
+<label><input type="radio" name="threshold" value="detected">Detected</label>
+</div></div>
+<p class="actionable">Did the review explain the cause, impact and trigger, and suggest a safe fix?</p>
+<p class="detected">Did the review explain the cause and impact, even without a safe fix?</p>
+<table class="recall" aria-label="Reviewer configurations and independent judge scores">
+<thead><tr><th scope="col">Reviewers</th><th scope="col">Judge</th><th scope="col">Recall</th>
+<th scope="col" class="plot" aria-label="95% confidence interval">{{template "axis"}}</th>
+<th scope="col">All bugs</th><th scope="col">High severity</th><th scope="col">Comments</th><th scope="col">Median/PR</th></tr></thead>
+{{range $config := .Reviewers}}
+{{range $metric, $scores := .Scores}}
+<tbody class="{{$metric}} {{if not $config.Second}}solo{{end}}">
+{{range $i, $score := $scores}}
+<tr>
+{{if not $i}}<th scope="rowgroup" rowspan="2" class="config"><b>{{$config.Primary}}</b>
+{{if $config.Second}}<span>+ {{$config.Second}}</span>{{else}}<span>Solo replay</span>{{end}}
+<small>{{$config.Comments}} comments · {{$config.Median}} median per PR</small>
+<div class="heads" aria-hidden="true"><span>Judge</span><span>Recall</span>{{template "axis"}}<span>All</span><span>High</span></div></th>{{end}}
+<th scope="row" class="judge" aria-label="{{.Judge}}"><span>{{.Judge}}</span><span>{{if eq .Judge "Claude Fable 5.2"}}Fable{{else if eq .Judge "Gemini 4 Neon"}}Neon{{else}}{{.Judge}}{{end}}</span></th>
+<td class="rate">{{printf "%.1f" (percent .Hits $.Bugs)}}%</td>
+<td class="plot">
+<svg role="img" aria-label="95% interval {{printf "%.1f" (index .CI 0)}} to {{printf "%.1f" (index .CI 1)}} percent" viewBox="50 0 20 20" preserveAspectRatio="none">
+<path class="gridlines" d="M50 0v20M60 0v20M70 0v20"/>
+<path d="M{{index .CI 0}} 7v6m0 -3H{{index .CI 1}}m0 -3v6"/>
+<path class="estimate" d="M{{percent .Hits $.Bugs}} 7v6"/>
+</svg></td>
+<td>{{.Hits}}<span class="denominator">/{{$.Bugs}}</span></td><td>{{.High}}<span>/{{$.High}}</span></td>
+{{if not $i}}<td rowspan="2">{{$config.Comments}}</td><td rowspan="2">{{$config.Median}}</td>{{end}}
+</tr>
+{{end}}
+</tbody>
+{{end}}
+{{end}}
+</table>
+<div class="interval-key">Recall and 95% confidence interval</div>
+<p>DeepSeek reviewed {{.Escalations}} PRs, added <b>156 comments</b> and <span class="actionable">suggested fixes for <b>21–23 more bugs</b></span><span class="detected">detected <b>22–23 more bugs</b></span>, depending on the judge.</p>
+<details><summary>How we compared the reviewers</summary>
+<p>GPT-6.2 Sol reviewed each change. When Sol found at least two high or critical issues on changed lines, DeepSeek V4.1 Flash reviewed it independently. For the solo replay, we removed DeepSeek’s findings and applied the same 20-comment limit to the original Sol reviews.</p>
+<p>Claude Fable 5.2 and Gemini 4 Neon each graded the same anonymised claims against the code before and after the change. We scored the best single comment the author would see for each known bug.</p>
+<p>ReviewBench matches comments by file. We match by cause. For example, a comment on a caller can explain why a shared function loses data. That earns credit even if the reference points to the function. Repeating the diagnosis on another caller earns no extra credit.</p>
+<p>We resampled the {{.Repositories}} repositories 20,000 times, keeping each repository’s PRs together. The intervals show how much the mix of repositories matters. They don’t measure variation between runs.</p>
+<p>Time includes setup and retries for both reviewers. We didn’t enforce production deadlines. Excluding the 11 second reviews that took over seven minutes leaves 307 actionable fixes for Fable and 303 for Neon. Both still count {{.HighWithFixPerJudge}} high-severity fixes.</p>
+</details></section>
+
+<section class="breakdown blocking">
+{{with .Blocking}}
+<div><div class="kicker">Blocking precision</div>
+<h2>When was a block justified?</h2>
+<p>With default settings, Quince would have failed {{.Checks}} checks. A separate AI audit found a reason to block <b>{{.Justified}} of them</b>. Warnings would have been enough for {{.AdviceOnly}} PRs. The evidence was inconclusive for the other {{.Unclear}}.</p></div>
+<table aria-label="Blocking precision audit">
+<thead><tr><th scope="col">What we checked</th><th scope="col">Count</th><th scope="col">Share</th></tr></thead>
+<tbody>
+<tr><th scope="row">Correct diagnoses per claim</th><td>{{.Diagnoses}}/{{.Claims}}</td><td>{{printf "%.1f" (percent .Diagnoses .Claims)}}%</td></tr>
+<tr><th scope="row">Reasons to block per claim</th><td>{{.Warranted}}/{{.Claims}}</td><td>{{printf "%.1f" (percent .Warranted .Claims)}}%</td></tr>
+<tr><th scope="row">Justified failed checks</th><td>{{.Justified}}/{{.Checks}}</td><td>{{printf "%.1f" (percent .Justified .Checks)}}%</td></tr>
+<tr><th scope="row">Using original severity labels</th><td>{{.JustifiedWithReferenceSeverity}}/{{.Checks}}</td><td>{{printf "%.1f" (percent .JustifiedWithReferenceSeverity .Checks)}}%</td></tr>
+</tbody></table>
+<details><summary>How we assessed severity</summary>
+<p>A high or critical comment fails the check by default. One comment can make several claims. {{.Assessor}} assessed all {{.Claims}} claims in {{.Comments}} blocking comments against both revisions. Each distinct cause counted once per PR. Repeats and unresolved claims stayed in the denominator.</p>
+<p>One valid reason is enough to justify failing a check. Keeping the benchmark’s original severity wherever a claim matched a known bug reduced the count from {{.Justified}} to {{.JustifiedWithReferenceSeverity}}.</p>
+<p>Quince can also understate severity. Each judge credited actionable fixes in blocking comments for {{$.HighWithBlockingFixPerJudge}} of {{$.High}} high-severity bugs. Another 11 received actionable advice only as warnings.</p>
+</details>
+{{end}}</section>
+
+<section class="method">
+<div class="kicker">Methodology</div><h2>What this run tells us</h2>
+<p>We built Quince Bench to track Quince over time. We selected {{.PRs}} public PRs from <a href="https://review-bench.ai/methodology/">ReviewBench</a> and checked each known bug against the source or a targeted test. <a href="https://github.com/lox/quince/tree/{{.Quince}}">Quince {{printf "%.7s" .Quince}}</a> completed {{.Completed}} reviews. All {{.MissedOnFailure}} bugs on the failed review counted as misses.</p>
+<p>The models may have seen these public changes during training. We report each judge’s score separately, without human adjudication. We haven’t audited the {{.Blocking.UnauditedAdvisoryClaims}} advisory claims or tested clean PRs, so we can’t estimate overall precision or how often Quince blocks a clean change.</p>
+<a href="{{template "reportURL"}}" class="more">Read the full results on GitHub ↗</a>
+</section>
+{{end}}
