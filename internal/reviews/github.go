@@ -296,7 +296,7 @@ func (g *githubSession) currentPull(ctx context.Context, j Job) (pull, bool, err
 	if err := g.request(ctx, "GET", fmt.Sprintf("/pulls/%d", j.Number), nil, &p); err != nil {
 		return p, false, err
 	}
-	return p, p.State == "open" && !p.Draft && p.Head.SHA == j.HeadSHA && p.Base.Repo.ID == j.RepositoryID && strings.EqualFold(p.Base.Repo.FullName, j.Repository), nil
+	return p, p.State == "open" && !p.Draft && p.Head.SHA == j.HeadSHA && p.Base.Ref == j.Context.BaseRef && p.Base.Repo.ID == j.RepositoryID && strings.EqualFold(p.Base.Repo.FullName, j.Repository), nil
 }
 
 func (g *githubSession) createCheck(ctx context.Context, j Job) (int64, error) {

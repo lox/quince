@@ -286,11 +286,11 @@ func (s *Service) Reconcile(ctx context.Context) {
 				if !validJob(j) || j.RepositoryID != a.RepositoryID || !strings.EqualFold(p.Base.Repo.FullName, repo) {
 					continue
 				}
-				j.Event, j.Delivery = "reconcile.missing_review", "reconcile:"+j.headKey()
+				j.Event = "reconcile.missing_review"
 				s.mu.Lock()
 				current, ok := s.config.resolve(a.ID, a.InstallationID, repo)
 				if ok && current.binding() == a.binding() {
-					err = s.enqueue(ctx, a, j, true)
+					err = s.enqueue(ctx, a, j)
 				} else {
 					err = errors.New("configuration changed")
 				}

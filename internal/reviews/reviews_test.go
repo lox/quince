@@ -123,7 +123,8 @@ type fakeGitHub struct {
 	sharedApp                   bool
 	rejectCreate, rejectPublish int
 	// bigFile adds a file with this many added lines to the comparison.
-	bigFile int
+	bigFile  int
+	wantBase string
 	// onToken runs on each installation token request; true fails it with a 503.
 	onToken func() bool
 	// onConclude runs, unlocked, before each check update with a conclusion.
@@ -204,7 +205,11 @@ func newGitHub(t *testing.T) (*fakeGitHub, *GitHub) {
 				write(p)
 			}
 		case parts[2] == "compare":
-			if parts[3] != strings.Repeat("a", 40)+"..."+strings.Repeat("b", 40) {
+			base := f.wantBase
+			if base == "" {
+				base = strings.Repeat("a", 40)
+			}
+			if parts[3] != base+"..."+strings.Repeat("b", 40) {
 				t.Error("comparison not pinned")
 			}
 			files := []any{map[string]string{"filename": "main.go", "patch": "@@ -2,3 +2,4 @@\n context\n-old\n+new\n+other\n context"}}
@@ -356,7 +361,7 @@ func TestUsageSummaryWindowAttemptsAndOwner(t *testing.T) {
 	insert := func(id string, created time.Time, owner string, threads []Thread) {
 		t.Helper()
 		j := Job{ID: id, App: "app", Delivery: id, OwnerID: owner, Status: "failed", Created: created.UnixNano(), Threads: threads}
-		if err := st.InsertReview(t.Context(), j.record(), false); err != nil {
+		if err := st.InsertReview(t.Context(), j.record(), nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -393,7 +398,7 @@ func TestUsageSummaryOutcomesWaitsAndPauses(t *testing.T) {
 		t.Helper()
 		// Each its own pull request: active reviews of one head are deduplicated.
 		j.App, j.Delivery, j.OwnerID, j.Created, j.Number = "app", j.ID, "owner", created.UnixNano(), len(j.ID)
-		if err := st.InsertReview(t.Context(), j.record(), false); err != nil {
+		if err := st.InsertReview(t.Context(), j.record(), nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -436,7 +441,7 @@ func TestUsageSummaryPauseAcrossDays(t *testing.T) {
 	s, st, _, _ := fixtureService(t, "owner", &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
 	j := Job{ID: "old", App: "app", Delivery: "old", OwnerID: "owner", Status: "unknown", Created: now.AddDate(0, 0, -40).UnixNano(), Pauses: []Pause{{Start: time.Date(2026, 11, 14, 23, 0, 0, 0, time.UTC).UnixNano()}}}
-	if err := st.InsertReview(t.Context(), j.record(), false); err != nil {
+	if err := st.InsertReview(t.Context(), j.record(), nil); err != nil {
 		t.Fatal(err)
 	}
 	days, err := s.UsageSummary(t.Context(), now)
@@ -455,7 +460,7 @@ func TestUsageSummaryPauseAcrossDays(t *testing.T) {
 		{ID: "late", Number: 2, Status: "failed", Created: now.Add(-time.Hour).UnixNano(), Pauses: []Pause{{Start: now.Add(2 * time.Second).UnixNano(), End: now.Add(3 * time.Second).UnixNano()}}},
 	} {
 		j.App, j.Delivery, j.OwnerID = "app", j.ID, "owner"
-		if err := st.InsertReview(t.Context(), j.record(), false); err != nil {
+		if err := st.InsertReview(t.Context(), j.record(), nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -488,7 +493,7 @@ func TestCrashUnknownRecordsQueuePause(t *testing.T) {
 	t.Parallel()
 	s, st, _, _ := fixtureService(t, "owner", &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
 	j := Job{ID: "crashed", App: "app", Delivery: "crashed", OwnerID: "owner", Status: "running", Created: time.Now().Add(-time.Hour).UnixNano()}
-	if err := st.InsertReview(t.Context(), j.record(), false); err != nil {
+	if err := st.InsertReview(t.Context(), j.record(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.RecoverReviews(t.Context()); err != nil {
@@ -576,7 +581,7 @@ func TestHealthReportsStuckQueues(t *testing.T) {
 			s, st, _, _ := fixtureService(t, "owner", &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
 			for i, j := range tc.jobs {
 				j.ID, j.App, j.Delivery, j.OwnerID, j.Number = fmt.Sprint(i), "app", fmt.Sprint(i), "owner", i+1
-				if err := st.InsertReview(t.Context(), j.record(), false); err != nil {
+				if err := st.InsertReview(t.Context(), j.record(), nil); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -826,7 +831,7 @@ func TestSignedLifecycleAndReruns(t *testing.T) {
 	// fall back to an older head and drop the latest review's findings.
 	older := j
 	older.ID, older.Delivery, older.HeadSHA, older.Created = "older", "older", strings.Repeat("e", 40), j.Created-1
-	if err := st.InsertReview(t.Context(), older.record(), false); err != nil {
+	if err := st.InsertReview(t.Context(), older.record(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := deliver(t, s, a, p, "reopen", "pull_request", "reopened", nil); got != 202 {
@@ -1010,7 +1015,7 @@ func TestEscalationAddsSecondReviewerFindings(t *testing.T) {
 					t.Fatal(err)
 				}
 				old := Job{ID: "previous", App: a.ID, OwnerID: "user-one", RepositoryID: 44, Repository: "lox/repo", Number: 7, HeadSHA: strings.Repeat("e", 40), Status: "succeeded", Result: &result, Created: 1, Revision: 1}
-				if err := st.InsertReview(t.Context(), old.record(), false); err != nil {
+				if err := st.InsertReview(t.Context(), old.record(), nil); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -2058,6 +2063,157 @@ func TestRerunAllChecksRerunsLatestReview(t *testing.T) {
 	}
 }
 
+func TestRetarget(t *testing.T) {
+	for _, stage := range []string{"queued", "running", "completed", "missed webhook", "unapproved", "approved"} {
+		t.Run(stage, func(t *testing.T) {
+			ctx := t.Context()
+			f, gh := newGitHub(t)
+			amp := &fakeAmp{}
+			s, _, _, _ := fixtureService(t, "owner", amp, gh, semaphore.NewWeighted(1))
+			a := fixtureApp(t, "lox")
+			if err := s.Save(ctx, a); err != nil {
+				t.Fatal(err)
+			}
+			step := func() {
+				t.Helper()
+				if err := s.Step(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p := f.pulls["lox/repo"]
+			external := stage == "unapproved" || stage == "approved"
+			if external {
+				p.Association = "CONTRIBUTOR"
+				f.pulls["lox/repo"] = p
+			}
+			s.Reconcile(ctx)
+			original := history(t, s)[0]
+			p.Base.Ref, p.Base.SHA = "release", strings.Repeat("c", 40)
+			retarget := func() {
+				f.mu.Lock()
+				f.pulls["lox/repo"], f.wantBase = p, p.Base.SHA
+				f.mu.Unlock()
+				if stage != "missed webhook" && deliver(t, s, a, p, "retarget", "pull_request", "edited", nil) != 202 {
+					t.Error("edit rejected")
+				}
+			}
+			launches := 0
+			switch stage {
+			case "running":
+				amp.execute = func(ctx context.Context, key string, j Job, onThread func(string) error) (string, error) {
+					retarget()
+					return (&fakeAmp{}).Execute(ctx, key, ReviewMode, j, onThread, func(string, StreamUsage) {})
+				}
+				step()
+				amp.execute = nil
+				launches = 1
+			case "queued":
+				retarget()
+				step()
+			default:
+				step()
+				if !external {
+					launches = 1
+				}
+				if stage == "approved" {
+					if err := s.Approve(ctx, original.ID, p.Head.SHA); err != nil {
+						t.Fatal(err)
+					}
+				}
+				retarget()
+				if stage == "approved" {
+					step()
+				}
+			}
+			if stage != "missed webhook" && len(history(t, s)) != 2 {
+				t.Error("edit did not queue a replacement")
+			}
+			s.Reconcile(ctx)
+			jobs := history(t, s)
+			if len(jobs) != 2 || jobs[0].Context.BaseRef != p.Base.Ref || jobs[0].BaseSHA != p.Base.SHA || len(amp.modes) != launches {
+				t.Fatalf("live=%s newest=%s status=%s jobs=%d launches=%d checks=%d", p.Base.Ref, jobs[0].Context.BaseRef, jobs[0].Status, len(jobs), len(amp.modes), f.created)
+			}
+			old := jobs[1]
+			if stage == "running" && (old.Status != "cancelled" || f.concludes != 1 || f.checks[old.CheckID]["conclusion"] != "cancelled") {
+				t.Fatal("stale result published")
+			}
+			step()
+			if external {
+				j := history(t, s)[0]
+				if j.Status != "unapproved" || j.ApprovedAt != 0 || f.created != 0 || len(amp.modes) != 0 || s.Approve(ctx, original.ID, p.Head.SHA) == nil {
+					t.Fatal("retarget did not require fresh approval")
+				}
+				if err := s.Approve(ctx, j.ID, p.Head.SHA); err != nil {
+					t.Fatal(err)
+				}
+				step()
+			}
+			p.Base.SHA = strings.Repeat("d", 40)
+			f.pulls["lox/repo"] = p
+			for _, id := range []string{"retarget", "title-edit"} {
+				deliver(t, s, a, p, id, "pull_request", "edited", nil)
+			}
+			deliver(t, s, a, p, "same-head", "pull_request", "synchronize", nil)
+			s.Reconcile(ctx)
+			jobs = history(t, s)
+			j := jobs[0]
+			if launches == 0 && (jobs[1].Status != "cancelled" || jobs[1].CheckID != 0) {
+				t.Fatal("stale work was not retired before check creation")
+			}
+			t.Logf("target=%s jobs=%d launches=%d old=%s new=%s check=%v", j.Context.BaseRef, len(jobs), len(amp.modes), jobs[1].Status, j.Status, f.checks[j.CheckID]["conclusion"])
+			if len(jobs) != 2 || len(amp.modes) != launches+1 || j.Status != "succeeded" || j.CheckID == old.CheckID || f.checks[j.CheckID]["conclusion"] != "failure" {
+				t.Fatal("expected one replacement check")
+			}
+		})
+	}
+}
+
+func TestRetargetBackAfterDelayedEdit(t *testing.T) {
+	ctx := t.Context()
+	f, gh := newGitHub(t)
+	amp := &fakeAmp{}
+	s, _, _, _ := fixtureService(t, "owner", amp, gh, semaphore.NewWeighted(1))
+	a := fixtureApp(t, "lox")
+	if err := s.Save(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	// Both branches point at the same commit. Only a ref change matters.
+	main := f.pulls["lox/repo"]
+	release := main
+	release.Base.Ref = "release"
+	deliver(t, s, a, main, "metadata", "pull_request", "edited", func(payload map[string]any) {
+		payload["changes"] = map[string]any{"title": map[string]string{"from": "Old title"}}
+	})
+	if len(history(t, s)) != 0 {
+		t.Fatal("title edit started a review")
+	}
+	for _, p := range []pull{main, release} {
+		f.pulls["lox/repo"] = p
+		s.Reconcile(ctx)
+		if err := s.Step(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deliver(t, s, a, main, "delayed", "pull_request", "edited", nil)
+	s.Reconcile(ctx)
+	if err := s.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s.Reconcile(ctx)
+	if jobs := history(t, s); len(jobs) != 3 || jobs[0].Status != "cancelled" || len(amp.modes) != 2 {
+		t.Fatal("delayed edit repeated the current comparison")
+	}
+	f.pulls["lox/repo"] = main
+	s.Reconcile(ctx)
+	if err := s.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s.Reconcile(ctx)
+	if jobs := history(t, s); len(jobs) != 4 || jobs[0].Context.BaseRef != "main" || jobs[0].Status != "succeeded" || len(amp.modes) != 3 {
+		t.Fatal("switching back did not replace the release check exactly once")
+	}
+}
+
 func TestReconciliationDoesNotRepeatKnownHeads(t *testing.T) {
 	t.Parallel()
 	f, gh := newGitHub(t)
@@ -2350,7 +2506,7 @@ func TestLegacyNumericCheckRerun(t *testing.T) {
 	j.InstallationID, j.CheckID = 11, 101
 	j.Project, j.Delivery, j.Status = "old/project", "old-delivery", "succeeded"
 	j.Created = time.Date(2026, 10, 1, 1, 2, 3, 0, time.UTC).UnixNano()
-	if err := st.InsertReview(t.Context(), j.record(), false); err != nil {
+	if err := st.InsertReview(t.Context(), j.record(), nil); err != nil {
 		t.Fatal(err)
 	}
 	status := deliver(t, s, a, p, "legacy-rerun", "check_run", "rerequested", func(m map[string]any) {
@@ -2608,7 +2764,7 @@ func TestQueueCapacityAndUnknownHeadDoNotLaunchDuplicates(t *testing.T) {
 	}
 	completed := p.job("lox/repo", 44)
 	completed.ID, completed.App, completed.OwnerID, completed.Delivery, completed.Number, completed.Status = "legacy-lox-18", a.ID, "user", "historical", 900, "succeeded"
-	if err := st.InsertReview(t.Context(), completed.record(), false); err != nil {
+	if err := st.InsertReview(t.Context(), completed.record(), nil); err != nil {
 		t.Fatalf("full queue blocked historical insertion: %v", err)
 	}
 	if err := s.Step(t.Context()); err != nil {
@@ -2775,7 +2931,7 @@ func TestHistoryFilterMatchesExactlyBeyondLatestPage(t *testing.T) {
 	insert := func(id, repo string, number int, status string, created time.Time) {
 		t.Helper()
 		j := Job{ID: id, App: "app", Delivery: id, OwnerID: "owner", Repository: repo, Number: number, Status: status, Created: created.UnixNano()}
-		if err := st.InsertReview(t.Context(), j.record(), false); err != nil {
+		if err := st.InsertReview(t.Context(), j.record(), nil); err != nil {
 			t.Fatal(err)
 		}
 	}

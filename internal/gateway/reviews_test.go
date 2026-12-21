@@ -120,7 +120,7 @@ func TestReviewRerunReturnsToPullHistory(t *testing.T) {
 		}
 		if err := st.InsertReview(t.Context(), store.ReviewRecord{ID: job.ID, Scope: job.App, Delivery: job.Delivery,
 			Head: digest([]any{job.RepositoryID, job.Number, job.HeadSHA}), Pull: digest([]any{job.RepositoryID, job.Number}),
-			Status: job.Status, Created: job.Created, Payload: raw}, false); err != nil {
+			Status: job.Status, Created: job.Created, Payload: raw}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -379,7 +379,7 @@ func TestReviewToolsAdmitWorkspaceThreadsAndStatuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InsertReview(t.Context(), store.ReviewRecord{ID: j.ID, Scope: j.App, Status: store.ReviewSucceeded, Head: digest([]any{12, 7, "abc"}), Pull: digest([]any{12, 7}), Payload: payload}, false); err != nil {
+	if err := st.InsertReview(t.Context(), store.ReviewRecord{ID: j.ID, Scope: j.App, Status: store.ReviewSucceeded, Head: digest([]any{12, 7, "abc"}), Pull: digest([]any{12, 7}), Payload: payload}, nil); err != nil {
 		t.Fatal(err)
 	}
 	failed, text := call("private", "get_review", map[string]any{"id": j.ID})

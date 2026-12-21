@@ -472,7 +472,7 @@ func (s *Service) get(ctx context.Context, id string) (Job, error) {
 	return s.decode(r)
 }
 
-func (s *Service) enqueue(ctx context.Context, a App, j Job, missing bool) error {
+func (s *Service) enqueue(ctx context.Context, a App, j Job) error {
 	j.Author, j.ApprovedAt = "", 0
 	j.ID, j.App, j.OwnerID, j.Binding = rand.Text(), a.ID, s.owner, a.binding()
 	j.InstallationID, j.Project = a.InstallationID, a.Projects[strings.ToLower(j.Repository)]
@@ -488,7 +488,37 @@ func (s *Service) enqueue(ctx context.Context, a App, j Job, missing bool) error
 		}
 		j.Previous = previous
 	}
-	return s.store.InsertReview(ctx, j.record(), missing)
+	if j.Event == "reconcile.missing_review" {
+		j.Delivery = "reconcile:" + j.ID
+	}
+	// Keep the existing head index readable. The target branch, unlike its
+	// moving tip, is part of the comparison and lives in the encrypted job.
+	checkLatest := j.Event == "reconcile.missing_review" || j.Event == "pull_request.edited" || j.Event == "pull_request.synchronize"
+	return s.store.InsertReview(ctx, j.record(), func(r store.ReviewRecord) error {
+		active := r.Status == store.ReviewQueued || r.Status == store.ReviewRunning || r.Status == store.ReviewUnapproved || r.Status == store.ReviewUnknown
+		if !active && !checkLatest {
+			return nil
+		}
+		old, err := s.decode(r)
+		if err != nil {
+			return err
+		}
+		// A stale delivery rejected before creating a check didn't replace
+		// the previous comparison. Otherwise only the latest target counts,
+		// so switching back to an earlier branch can replace its check too.
+		if old.Status == store.ReviewCancelled && old.CheckID == 0 && old.Error == superseded.message {
+			return nil
+		}
+		// A delayed webhook can leave a different target queued ahead of
+		// the current one. It hasn't displaced the last check yet.
+		if !active || old.CheckID != 0 || old.Status == store.ReviewUnapproved || old.ApprovedAt != 0 {
+			checkLatest = false
+		}
+		if old.Context.BaseRef == j.Context.BaseRef || old.Context.BaseRef == "" {
+			return store.ErrReviewConflict
+		}
+		return nil
+	})
 }
 
 // previous returns the pull request's latest successful review when it
@@ -505,6 +535,9 @@ func (s *Service) previous(ctx context.Context, j Job) (*Previous, error) {
 	// An unchanged head (reopened, ready for review) has no interdiff;
 	// an older head's findings would drop the latest review's.
 	if old.Result == nil || old.HeadSHA == j.HeadSHA || !shaPattern.MatchString(old.HeadSHA) {
+		return nil, nil
+	}
+	if old.Context.BaseRef != "" && old.Context.BaseRef != j.Context.BaseRef {
 		return nil, nil
 	}
 	// Legacy imports have only the published result. For recorded executions,
@@ -573,7 +606,7 @@ func (s *Service) rerun(ctx context.Context, id, delivery string, ack bool, chec
 	}
 	j.ID, j.CheckID, j.Threads, j.Result, j.Attempts, j.Error, j.Phase, j.Conclusion, j.Completed, j.CleanupAt, j.Started, j.Attempted, j.Stopped, j.Previous, j.Escalation, j.Accepted = "", 0, nil, nil, 0, "", "", "", 0, 0, 0, 0, false, nil, nil, nil
 	j.Delivery, j.Event, j.Pauses = delivery, "check_run.rerequested", nil
-	return s.enqueue(ctx, a, j, false)
+	return s.enqueue(ctx, a, j)
 }
 
 func (j Job) String() string { return fmt.Sprintf("%s#%d", j.Repository, j.Number) }

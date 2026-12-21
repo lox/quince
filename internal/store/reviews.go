@@ -37,24 +37,29 @@ var ReviewStatuses = []string{ReviewQueued, ReviewRunning, ReviewUnapproved, Rev
 // ErrReviewConflict means a delivery/head already exists or a worker lost its claim.
 var ErrReviewConflict = errors.New("review already exists or changed")
 
-// InsertReview atomically deduplicates deliveries and heads and bounds each
-// account's queue. Missing-webhook reconciliation never repeats a known head.
-func (s *Store) InsertReview(ctx context.Context, r ReviewRecord, missing bool) error {
+// InsertReview checks deliveries and queue capacity atomically with the caller's
+// comparison of encrypted snapshots for the same head, newest first.
+func (s *Store) InsertReview(ctx context.Context, r ReviewRecord, check func(ReviewRecord) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	var count int
-	query := `SELECT count(*) FROM reviews WHERE customer_id=? AND scope=? AND (delivery=? OR (head=? AND status IN ('queued','running','unknown','unapproved')))`
-	if missing {
-		query = `SELECT count(*) FROM reviews WHERE customer_id=? AND scope=? AND (delivery=? OR head=?)`
-	}
-	if err = tx.QueryRowContext(ctx, query, s.customer, r.Scope, r.Delivery, r.Head).Scan(&count); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM reviews WHERE customer_id=? AND scope=? AND delivery=?`, s.customer, r.Scope, r.Delivery).Scan(&count); err != nil {
 		return err
 	}
 	if count != 0 {
 		return ErrReviewConflict
+	}
+	if check != nil {
+		rows, err := tx.QueryContext(ctx, `SELECT `+reviewColumns+` FROM reviews WHERE customer_id=? AND scope=? AND head=? ORDER BY created DESC,id DESC`, s.customer, r.Scope, r.Head)
+		if err != nil {
+			return err
+		}
+		if err := s.visitReviewRows(rows, check); err != nil {
+			return err
+		}
 	}
 	if r.Status == ReviewQueued || r.Status == ReviewRunning {
 		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM reviews WHERE customer_id=? AND status IN ('queued','running')`, s.customer).Scan(&count); err != nil {
@@ -166,6 +171,10 @@ func (s *Store) visitReviews(ctx context.Context, visit func(ReviewRecord) error
 	if err != nil {
 		return err
 	}
+	return s.visitReviewRows(rows, visit)
+}
+
+func (s *Store) visitReviewRows(rows *sql.Rows, visit func(ReviewRecord) error) error {
 	defer rows.Close()
 	for rows.Next() {
 		r, err := s.scanReview(rows)

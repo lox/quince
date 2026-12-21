@@ -46,7 +46,7 @@ func TestDefaultAndRemovalAreOwnerLocal(t *testing.T) {
 		t.Fatal("adding a key changed another default")
 	}
 	j := Job{ID: "review", App: "shared", OwnerID: "owner", ExecutionCredential: "second", ExecutionBinding: hash("sgamp_sa_second"), Status: store.ReviewQueued, Revision: 1}
-	if err := st.InsertReview(ctx, j.record(), false); err != nil {
+	if err := st.InsertReview(ctx, j.record(), nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, status := range []string{store.ReviewQueued, store.ReviewRunning, store.ReviewUnknown, store.ReviewSucceeded} {
@@ -169,7 +169,7 @@ func TestRepositoryAccountSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	pinned := Job{ID: "pinned", App: in.ID, OwnerID: "admin", Repository: "lox/other", RepositoryID: 88, InstallationID: 11, Status: store.ReviewRunning, Binding: other.binding()}
-	if err := st.InsertReview(t.Context(), pinned.record(), false); err != nil {
+	if err := st.InsertReview(t.Context(), pinned.record(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SaveWorkspace(t.Context(), in, nil, rev); err != nil {
