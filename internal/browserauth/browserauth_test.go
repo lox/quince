@@ -38,6 +38,16 @@ func TestPublicSiteKeepsDashboardPrivate(t *testing.T) {
 		if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
 			t.Errorf("%s: %d %v", path, w.Code, w.Header())
 		}
+		for _, tag := range []string{`property="og:image" content="https://quince.sh/assets/quince-social.png`, `name="twitter:card" content="summary_large_image"`} {
+			if !strings.Contains(w.Body.String(), tag) {
+				t.Errorf("%s: missing %s", path, tag)
+			}
+		}
+	}
+	image := httptest.NewRecorder()
+	mux.ServeHTTP(image, httptest.NewRequest("GET", "/assets/quince-social.png", nil))
+	if image.Code != http.StatusOK || image.Header().Get("Content-Type") != "image/png" {
+		t.Errorf("social image: %d %v", image.Code, image.Header())
 	}
 	for path, login := range map[string]string{
 		"/dashboard": "/login", "/dashboard?pr=42": "/login?pr=42",
