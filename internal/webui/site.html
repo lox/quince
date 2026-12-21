@@ -59,8 +59,8 @@ CSS moves Dashboard to the first row, but it’s still the last link in the HTML
 <section class="wrap note baseline" id="quince-bench">
 <div><div class="kicker">Quince Bench · December 2026</div>
 <h2>Quince suggested fixes for <em>{{.HighWithFixPerJudge}} of {{.High}}</em> known high-severity bugs.</h2>
-<p>We tested Quince on {{.PRs}} real pull requests across {{.Repositories}} repositories. Two AI judges scored the reviews independently.</p>
-<div class="setup-links"><a class="more" href="/benchmarks">Explore the results →</a><a href="{{template "reportURL"}}">Source data ↗</a></div></div>
+<p>We tested Quince on {{.PRs}} real pull requests from <a href="https://review-bench.ai/">ReviewBench</a>, an open benchmark for AI code review. Under our scoring rules, two AI judges checked whether Quince explained what went wrong and how to fix it.</p>
+<div class="setup-links"><a class="more" href="/benchmarks">Explore the results →</a><a href="/benchmarks#reviewbench-snapshot">Compare reviewers →</a><a href="{{template "reportURL"}}">Source data ↗</a></div></div>
 {{template "tally" .}}</section>
 {{end}}
 {{else if eq .Path "/how-it-works"}}
@@ -79,9 +79,26 @@ CSS moves Dashboard to the first row, but it’s still the last link in the HTML
 {{else}}
 <div class="wrap research">
 {{template "bench" .Bench}}
+<section class="breakdown" id="reviewbench-snapshot">
+<div><div class="kicker">ReviewBench · 21 December 2026</div>
+<h2>How does Quince compare?</h2>
+<p>With {{.Full.Model}} alone, an earlier version of Quince scored <b>{{printf "%.1f" .Full.F1}}% F1</b> on high-severity issues across all {{.Full.Usable}} ReviewBench pull requests.</p>
+<p>That’s one local run. Quince has no official rank. The <a href="https://review-bench.ai/">ReviewBench leaderboard</a> averages three runs for each of the five other reviewers shown here.</p>
+<p>F1 balances precision and recall. ReviewBench’s <a href="https://review-bench.ai/methodology/#71-grounded-precision-and-recall">grounded precision</a> excludes unmatched comments. Quince Bench uses different scoring rules on {{.Bench.PRs}} of those PRs.</p></div>
+<table aria-label="Selected ReviewBench high-severity grounded scores and Quince’s local run">
+<thead><tr><th scope="col">Reviewer</th><th scope="col">F1</th><th scope="col">Precision</th><th scope="col">Recall</th></tr></thead>
+<tbody>
+<tr><th scope="row">OhMyBug</th><td>83.0%</td><td>92.0%</td><td>75.6%</td></tr>
+<tr><th scope="row">Copilot code review <small>Max</small></th><td>75.7%</td><td>96.8%</td><td>62.2%</td></tr>
+<tr class="local"><th scope="row"><b>Quince</b> <small>{{.Full.Model}} only · local run</small></th><td>{{printf "%.1f" .Full.F1}}%</td><td>{{.Full.PrecisionLabel}}</td><td>{{printf "%.1f" .Full.Recall}}%</td></tr>
+<tr><th scope="row">Laude RevEngine <small>Claude Opus 5.5</small></th><td>73.3%</td><td>92.8%</td><td>60.6%</td></tr>
+<tr><th scope="row">Codex <small>GPT-5.6 Sol · Max</small></th><td>70.2%</td><td>96.3%</td><td>55.3%</td></tr>
+<tr><th scope="row">Qodo</th><td>68.3%</td><td>95.3%</td><td>53.3%</td></tr>
+</tbody></table>
+</section>
 <details id="reviewbench" {{if .ShowHistory}}open{{end}}>
-<summary>Earlier results on ReviewBench</summary>
-<p>We tested an earlier version of Quince on the full ReviewBench corpus. ReviewBench weights each eligible PR equally. Quince Bench weights each known bug equally on a subset of those PRs, so the percentages aren’t directly comparable.</p>
+<summary>Our local ReviewBench runs and scoring</summary>
+<p>ReviewBench weights each eligible PR equally. Quince Bench weights each known bug equally, so the percentages aren’t directly comparable.</p>
 <p>{{.Full.Model}} averaged <b>{{.Standard.Recall}}% recall</b> on high-severity bugs across our {{.Standard.Usable}}-PR standard set. Including the four stress cases brought recall to <b>{{.Full.Recall}}%</b>.</p>
 <table aria-label="High-severity results from one Sol run">
 <thead><tr><th scope="col">Set</th><th scope="col">PRs</th><th scope="col">Found</th><th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">F1</th></tr></thead>

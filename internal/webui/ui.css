@@ -1420,12 +1420,18 @@
 .site .plot .estimate { stroke-width: 14; }
 .site .interval-key { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; margin: 10px 0 18px; }
 .site .interval-key::before { content: ''; width: 28px; height: 9px; border-inline: 2px solid; background: linear-gradient(currentColor 0 0) center / 100% 2px no-repeat, linear-gradient(currentColor 0 0) center / 10px 100% no-repeat; }
-.site .blocking { display: grid; grid-template-columns: 1fr 1.1fr; column-gap: 7%; }
-.site .blocking table { align-self: start; font-size: 15px; }
+.site .breakdown { display: grid; grid-template-columns: 1fr 1.1fr; column-gap: 7%; }
+.site .breakdown table { align-self: start; font-size: 15px; }
+.site .breakdown tbody th { font-weight: 450; }
 .site .blocking th { padding-right: 12px; }
-.site .blocking tbody th { font-weight: 450; }
 .site .blocking td:last-child { padding-left: 12px; font-weight: 700; }
 .site .blocking details { grid-column: 1 / -1; }
+.site #reviewbench-snapshot p { text-wrap: pretty; }
+.site #reviewbench-snapshot b { white-space: nowrap; }
+.site #reviewbench-snapshot th, .site #reviewbench-snapshot td { padding: 10px clamp(4px, 1vw, 12px); }
+.site #reviewbench-snapshot td:nth-child(2) { font-weight: 700; }
+.site #reviewbench-snapshot small { display: block; color: var(--muted); text-wrap: balance; }
+.site #reviewbench-snapshot .local { background: var(--green-100); }
 @media (max-width: 1110px) {
   .site .recall { font-size: 14px; }
   .site .recall .plot { padding-inline: 18px; }
@@ -1433,7 +1439,7 @@
   .site .judge span + span { display: inline; }
 }
 @media (max-width: 960px) {
-  .site .blocking { display: block; }
+  .site .breakdown { display: block; }
   .site .recall thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .site .recall { display: block; border-top: 1px solid var(--green-900); }
   .site .recall tbody { display: block; padding: 15px 0; }
@@ -1474,7 +1480,7 @@
   .site .recall .heads, .site .axis { font-size: 11px; }
   .site .recall tbody tr, .site .recall .heads { grid-template-columns: 1fr 1fr 2.4fr .65fr 1fr; }
   .site .plot .estimate { stroke-width: 10; }
-  .site .blocking table { font-size: 14px; }
+  .site .breakdown table { font-size: 14px; }
 }
 @media (max-width: 400px) {
   .site .recall { font-size: 12px; }
