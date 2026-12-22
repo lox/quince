@@ -67,6 +67,7 @@ func TestTrunkReview(t *testing.T) {
 	}}
 	s, st, _, _ := fixtureService(t, "user", amp, gh, semaphore.NewWeighted(3))
 	a := fixtureApp(t, "lox")
+	a.TimeoutMinutes = 30 // Leave room for escalation on the recovered push.
 	if err := s.Save(ctx, a); err != nil {
 		t.Fatal(err)
 	}
@@ -241,6 +242,44 @@ func TestTrunkReview(t *testing.T) {
 	if j := request("after-policy-change"); j.ReusedFrom != "" || len(amp.modes) != 8 {
 		t.Fatal("reused a different policy")
 	}
+	// Wait for a queued push. If check creation fails, leave that range
+	// for manual retry and recover only the subsequent missed push.
+	f.mu.Lock()
+	delete(f.pulls, "lox/repo")
+	f.rejectCreate = 422
+	f.mu.Unlock()
+	git("commit", "-qm", "queued", "--allow-empty")
+	queued := git("rev-parse", "HEAD")
+	push("main", p.Head.SHA, queued, "queued")
+	if err := os.WriteFile(dir+"/main.go", []byte("package main\nfunc main() { println(1) }\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git("commit", "-qam", "missed")
+	s.Reconcile(ctx)
+	if j := history(t, s)[0]; j.HeadSHA != queued {
+		t.Errorf("recovery raced queued push: %s", j)
+	}
+	if err := s.Step(ctx); err != nil || history(t, s)[0].Status != store.ReviewFailed {
+		t.Fatal("expected check rejection", err)
+	}
+	f.mu.Lock()
+	f.rejectCreate = 0
+	f.mu.Unlock()
+	s.Reconcile(ctx)
+	if j := history(t, s)[0]; j.BaseSHA != queued || j.HeadSHA != git("rev-parse", "HEAD") {
+		t.Errorf("recovery included an earlier range: %s", j)
+	}
+	amp.byMode = func(_ context.Context, mode string, onThread func(string) error) (string, error) {
+		if mode == EscalationMode {
+			return `{"summary":"Second","findings":[{"severity":"high","title":"Second caller","message":"m","suggestion":"s","path":"other.go","startLine":5}]}`, onThread("T-00000000-0000-0000-0000-000000000456")
+		}
+		return `{"summary":"First","findings":[{"severity":"high","title":"A","message":"m","suggestion":"s","path":"main.go","startLine":2},{"severity":"high","title":"B","message":"m","suggestion":"s","path":"main.go","startLine":2},{"severity":"high","title":"First caller","message":"m","suggestion":"s","path":"caller.go","startLine":3}]}`, onThread(testThread)
+	}
+	j := step()
+	output := fmt.Sprint(f.checks[j.CheckID]["output"])
+	if j.Omitted != 2 || !strings.Contains(output, "First caller") || !strings.Contains(output, "Second caller") || len(amp.modes) != 10 {
+		t.Fatalf("lost escalated findings: %s", output)
+	}
 	if code := deliver(t, s, a, p, "reset", "push", "", func(v map[string]any) { v["forced"], v["ref"], v["after"] = true, "refs/heads/main", base }); code != 202 {
 		t.Fatal(code)
 	}
@@ -251,7 +290,7 @@ func TestTrunkReview(t *testing.T) {
 	if err := s.Step(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if j := history(t, s)[0]; j.Status != store.ReviewFailed || j.Error != errGap.Error() || len(amp.modes) != 8 {
+	if j := history(t, s)[0]; j.Status != store.ReviewFailed || j.Error != errGap.Error() || len(amp.modes) != 10 {
 		t.Fatal("reviewed across a reset")
 	}
 }

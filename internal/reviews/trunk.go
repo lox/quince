@@ -145,16 +145,21 @@ func (s *Service) reconcileTrunk(ctx context.Context, gh *githubSession, a App) 
 	if err != nil || tip == start {
 		return false
 	}
-	// Advance across completed pushes first, even if the webhook for the
-	// current tip never arrived. A blocking verdict still covers its range.
+	// This cursor tracks delivery, not verdicts. Never bill again for a
+	// failed or cancelled range: leave it in history for manual retry.
 	for range store.ReviewCapacity {
 		j := pushJob(a, gh.repo, "trunk", start, tip, ref)
-		rows, err := s.decodeAll(s.store.PullReviews(ctx, a.ID, j.pullKey(), store.ReviewSucceeded, 1))
+		rows, err := s.decodeAll(s.store.PullReviews(ctx, a.ID, j.pullKey(), "", 1))
 		if err != nil {
 			return false
 		}
 		if len(rows) == 0 {
 			break
+		}
+		switch rows[0].Status {
+		case store.ReviewSucceeded, store.ReviewFailed, store.ReviewCancelled:
+		default:
+			return false // An aggregate would overlap work still in flight.
 		}
 		start = rows[0].HeadSHA
 		if err := s.store.SaveToken(ctx, a.cursorKey(), []byte(start)); err != nil || start == tip {

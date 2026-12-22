@@ -129,9 +129,11 @@ func (s *Store) MaintenanceReviews(ctx context.Context, limit int) ([]ReviewReco
 	return s.queryReviews(ctx, limit, `(cleanup=1 OR status='unknown') ORDER BY maintenance_at,created,id LIMIT ?`, limit)
 }
 
-// PullReviews returns one App's latest snapshots for a pull request in one
-// status, newest first.
+// PullReviews returns one App's snapshots newest first. Empty status includes all states.
 func (s *Store) PullReviews(ctx context.Context, scope, pull, status string, limit int) ([]ReviewRecord, error) {
+	if status == "" {
+		return s.queryReviews(ctx, limit, `scope=? AND pull=? ORDER BY created DESC,id DESC LIMIT ?`, scope, pull, limit)
+	}
 	return s.queryReviews(ctx, limit, `scope=? AND pull=? AND status=? ORDER BY created DESC,id DESC LIMIT ?`, scope, pull, status, limit)
 }
 

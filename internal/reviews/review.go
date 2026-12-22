@@ -255,7 +255,7 @@ func (r *reviewRun) run(changed map[string]map[int]bool) outcome {
 			}
 			result, j.Escalation.Added = Merge(first, added)
 			if j.ContentOnly && dropped > 0 {
-				result.Summary = added.Summary
+				result.Summary += "\n\n" + added.Summary
 			}
 			j.Conclusion = result.conclusion(j.FailOn)
 		}
