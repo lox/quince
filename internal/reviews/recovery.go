@@ -146,7 +146,7 @@ func (s *Service) recoverLaunch(ctx context.Context, gh *githubSession, key stri
 	}
 	first, second := launchTitle(*j, ReviewMode), launchTitle(*j, EscalationMode)
 	legacy := first + " · second" // Interrupted before the title format changed.
-	found, covered, err := s.executor(key).Launched(ctx, key, []string{first, second, legacy}, time.Unix(0, j.Started))
+	found, covered, err := s.executor(key, *j).Launched(ctx, key, []string{first, second, legacy}, time.Unix(0, j.Started))
 	if err != nil {
 		return nil
 	}
@@ -207,7 +207,7 @@ func (s *Service) recoverAnswer(ctx context.Context, gh *githubSession, key stri
 	if first < 0 {
 		return true, nil
 	}
-	text, err := s.executor(key).Answer(ctx, key, j.Threads[first].ID)
+	text, err := s.executor(key, *j).Answer(ctx, key, j.Threads[first].ID)
 	if errors.Is(err, errReviewSource) {
 		return true, s.recoverClose(ctx, gh, j, store.ReviewFailed, err.Error())
 	}
@@ -310,7 +310,7 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 		// published, or when an answer is still pending past the attempt's
 		// job timeout.
 		expired := time.Now().After(j.attemptDeadline())
-		runner := s.executor(key)
+		runner := s.executor(key, *j)
 		running, archived, confirmed := false, false, true
 		for i := range j.Threads {
 			t := &j.Threads[i]

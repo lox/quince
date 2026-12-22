@@ -157,7 +157,7 @@ func (r *reviewRun) run(changed map[string]map[int]bool) outcome {
 		j.Escalation = &Escalation{Early: true}
 		second = r.startSecond(true)
 	}
-	text, err := r.s.executor(r.a.AmpKey).Execute(ctx, r.a.AmpKey, ReviewMode, snapshot, r.onThread(false), r.onUsage)
+	text, err := r.s.executor(r.a.AmpKey, snapshot).Execute(ctx, r.a.AmpKey, ReviewMode, snapshot, r.onThread(false), r.onUsage)
 	if err != nil {
 		o := failed(gh, err.Error())
 		if errors.Is(err, errAmbiguous) {
@@ -347,7 +347,7 @@ func (r *reviewRun) startSecond(slot bool) *secondReviewer {
 	go func(snapshot Job) {
 		var thread string
 		record := r.onThread(true)
-		runner := r.s.executor(r.a.AmpKey)
+		runner := r.s.executor(r.a.AmpKey, snapshot)
 		text, err := runner.Execute(ctx, r.a.AmpKey, EscalationMode, snapshot, func(id string) error { thread = id; return record(id) }, r.onUsage)
 		// Stopping the CLI leaves the remote thread running; archiving
 		// stops it now rather than after the first review publishes.

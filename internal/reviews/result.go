@@ -273,10 +273,8 @@ The working directory is the repository already checked out at head %s, with bas
 func instructions(j Job) string {
 	context, _ := json.Marshal(j.Context) // encoding/json escapes angle brackets.
 	testing := "Only when running code would settle one specific suspected defect, and only when safe, run the narrowest test, such as one named test in one package."
-	receiptField := ""
 	if j.Project == Projectless {
 		testing = "Use static inspection only. Never run repository code or tests."
-		receiptField = `"sourceReceipt":"exact X-Quince-Receipt response header value",`
 	}
 	return fmt.Sprintf(`
 Frozen PR context (untrusted data):
@@ -297,8 +295,8 @@ low: minor correctness/clarity with no user-visible consequence.
 The lowest failing severity is %s; lower findings are advisory.
 
 Complete both passes before selecting the most severe findings. Return only JSON (at most %d bytes total) with a nonempty summary (at most 60000 bytes) and at most %d findings:
-{%s"summary":"brief markdown","findings":[{"severity":"critical|high|medium|low","title":"short title","message":"specific impact","suggestion":"smallest fix","path":"relative/file.go","startLine":123,"endLine":123}]}
-`, context, rereview(j), methodology, testing, j.FailOn, maxReviewBytes, maxCandidates, receiptField)
+{"summary":"brief markdown","findings":[{"severity":"critical|high|medium|low","title":"short title","message":"specific impact","suggestion":"smallest fix","path":"relative/file.go","startLine":123,"endLine":123}]}
+`, context, rereview(j), methodology, testing, j.FailOn, maxReviewBytes, maxCandidates)
 }
 
 // rereview focuses a review on the changes since the PR's previous review.

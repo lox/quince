@@ -2,10 +2,8 @@ package reviews
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,25 +22,25 @@ import (
 // SetSourceURL configures the dedicated OIDC audience before workers start.
 func (s *Service) SetSourceURL(url string) { s.scoped.sourceURL = url }
 
-// A review without a download must never pass, even after a restart. The
-// receipt is not an access credential; only the matching thread can get it.
-func receipt(key, thread string) string {
-	mac := hmac.New(sha256.New, []byte(key))
-	mac.Write([]byte("quince-source/v1:" + thread))
-	return hex.EncodeToString(mac.Sum(nil))
+// Keep deliveries separate from the worker's revision-fenced job snapshot.
+// Concurrent reviewers can download without invalidating each other's checkpoints.
+func (j Job) sourceAttempt() string {
+	return hash([]any{j.ID, j.Attempts, j.Attempted, j.ExecutionBinding, j.MergeBase, j.HeadSHA})
+}
+
+func sourceKey(attempt, thread string) string {
+	return "reviews/source/v1/" + hash([]string{attempt, thread})
 }
 
 var errReviewSource = errors.New("reviewer could not retrieve or verify the source")
 
-// A failed download has no receipt. Only pass fixed diagnostics to GitHub,
-// never unverified reviewer text or an upstream response body.
-func verifySource(text, key, thread string) error {
+// Only pass fixed diagnostics to GitHub, never unverified reviewer text.
+func (a httpAmp) verifySource(ctx context.Context, text, actor, thread string) error {
 	var r struct {
-		SourceReceipt string
-		SourceError   int
+		SourceError int
 	}
 	if json.Unmarshal([]byte(reviewJSON(text)), &r) != nil {
-		return fmt.Errorf("%w: no valid response with a source receipt", errReviewSource)
+		return fmt.Errorf("%w: invalid reviewer response", errReviewSource)
 	}
 	switch r.SourceError {
 	case 413:
@@ -50,10 +48,14 @@ func verifySource(text, key, thread string) error {
 	case 401, 403, 404, 429, 500, 502, 503, 504:
 		return fmt.Errorf("%w: HTTP %d", errReviewSource, r.SourceError)
 	case 0:
-		if r.SourceReceipt == receipt(key, thread) {
-			return nil
+		user, err := a.store.LoadToken(ctx, sourceKey(a.attempt, thread))
+		if err != nil {
+			return errAmbiguous
 		}
-		return fmt.Errorf("%w: missing or incorrect source receipt", errReviewSource)
+		if string(user) != actor {
+			return fmt.Errorf("%w: no complete source delivery for this thread", errReviewSource)
+		}
+		return nil
 	default:
 		return errReviewSource
 	}
@@ -63,7 +65,7 @@ func sourcePrompt(j Job, audience string) string {
 	// Only the frozen comparison endpoints are available, not earlier reviews.
 	j.Previous = nil
 	return fmt.Sprintf(`Review %s. First retrieve the frozen Git pack from %s/%s. Use a single Python process to capture amp orb id-token --audience %s --ttl-seconds 60 and GET that URL without redirects. Set both headers on every request: Authorization: Bearer <token> and User-Agent: Quince-Reviewer/1.0 (+https://quince.sh). Never log, save or pass the token in arguments. Quince may still be recording your thread. On HTTP 403, 5xx or connection failure retry up to three times, waiting 10 seconds and minting a fresh token each time. Never contact GitHub or use other credentials.
-Verify the pack SHA256 against X-Quince-SHA256 and keep X-Quince-Receipt for the final JSON. In a fresh git init with hooks disabled write %s and %s (one SHA per line) to .git/shallow, import with git index-pack --stdin, check out the second SHA detached and verify HEAD. Use git diff %s %s (GitHub's merge base and the exact PR head). Do not add remotes or initialise submodules.
+Verify the pack SHA256 against X-Quince-SHA256. In a fresh git init with hooks disabled write %s and %s (one SHA per line) to .git/shallow, import with git index-pack --stdin, check out the second SHA detached and verify HEAD. Use git diff %s %s (GitHub's merge base and the exact PR head). Do not add remotes or initialise submodules.
 If retrieval or verification fails, stop and return only {"sourceError":403}, replacing 403 with the actual HTTP error status or -1 for a non-HTTP failure. Do not retry HTTP 413. Only after verification succeeds, follow the review instructions and output format below.
 `, j.String(), audience, j.ID, audience, j.MergeBase, j.HeadSHA, j.MergeBase, j.HeadSHA) + instructions(j)
 }
@@ -140,15 +142,23 @@ func (s *Service) ServeSource(w http.ResponseWriter, r *http.Request, user, thre
 		w.WriteHeader(502)
 		return
 	}
-	if _, _, ok := s.sourceJob(ctx, j.ID, thread); !ok {
+	if live, _, ok := s.sourceJob(ctx, j.ID, thread); !ok || live.sourceAttempt() != j.sourceAttempt() {
 		w.WriteHeader(403)
 		return
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Type", "application/x-git-packed-objects")
 	w.Header().Set("X-Quince-SHA256", fmt.Sprintf("%x", sha256.Sum256(pack)))
-	w.Header().Set("X-Quince-Receipt", receipt(a.AmpKey, thread))
-	w.Write(pack)
+	if n, err := w.Write(pack); err != nil || n != len(pack) {
+		return
+	}
+	if http.NewResponseController(w).Flush() != nil {
+		return
+	}
+	// Abort the chunked response on a failed commit so the client can retry.
+	if err := s.store.SaveToken(ctx, sourceKey(j.sourceAttempt(), thread), []byte(user)); err != nil {
+		panic(http.ErrAbortHandler)
+	}
 }
 
 const packLimit = 128 << 20
