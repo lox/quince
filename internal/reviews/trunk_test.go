@@ -42,10 +42,11 @@ func TestTrunkReview(t *testing.T) {
 	git("switch", "-q", "main")
 	f, gh := newGitHub(t)
 	protected := true
+	defaultBranch := "main"
 	f.pushResponse = func(path string) any {
 		switch {
 		case path == "":
-			return map[string]any{"id": 44, "full_name": "lox/repo", "default_branch": "main"}
+			return map[string]any{"id": 44, "full_name": "lox/repo", "default_branch": defaultBranch}
 		case strings.HasPrefix(path, "/branches/"):
 			ref := strings.TrimPrefix(path, "/branches/")
 			return map[string]any{"name": ref, "protected": protected, "commit": map[string]string{"sha": git("rev-parse", ref)}}
@@ -395,5 +396,24 @@ func TestTrunkReview(t *testing.T) {
 	}
 	if j := history(t, s)[0]; j.Status != store.ReviewFailed || j.Error != errGap.Error() || len(amp.modes) != 15 {
 		t.Fatal("reviewed across a reset")
+	}
+	// Start a fresh epoch and rename the default branch without moving HEAD.
+	for _, enabled := range []bool{false, true} {
+		r.Trunk, r.ContentOnly = enabled, enabled
+		if err := s.SaveIntegration(ctx, in, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := len(history(t, s))
+	git("branch", "-m", "trunk")
+	defaultBranch = "trunk"
+	s.Reconcile(ctx)
+	s.Reconcile(ctx)
+	rows := history(t, s)
+	if len(rows) != count+1 || rows[0].Error != errGap.Error() || rows[0].HeadSHA != last || len(amp.modes) != 15 {
+		t.Fatal("expected one coverage warning after default branch rename")
+	}
+	if _, err := s.LocalReviewPolicy(ctx, caller, snapshot); err != errGap {
+		t.Fatal("local reviews still enabled after rename", err)
 	}
 }

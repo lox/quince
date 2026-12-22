@@ -120,13 +120,18 @@ func (s *Service) cursor(ctx context.Context, a App) (string, error) {
 // If only B..C arrived between A and D, recover A..B first, then C..D.
 func (s *Service) reconcileTrunk(ctx context.Context, gh *githubSession, a App) bool {
 	ref, tip, err := gh.protectedTip(ctx, a.RepositoryID)
-	if err != nil || ref != a.TrunkRef {
+	if err != nil {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	current, ok := s.config.resolve(a.ID, a.InstallationID, gh.repo)
 	if !ok || current.binding() != a.binding() {
+		return false
+	}
+	if ref != a.TrunkRef {
+		// A rename can leave the tip unchanged. Retry failed writes next scan.
+		_ = s.markGap(ctx, a, gh.repo, tip, "default-branch:"+a.TrunkEpoch)
 		return false
 	}
 	start, err := s.cursor(ctx, a)
