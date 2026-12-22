@@ -68,8 +68,8 @@ Store the key once under a name such as `reviews-bot`. Repositories on the same
 or different installations can share one credential, or use separate service
 accounts for different trust/billing boundaries. Full-access keys start with `sgamp_sa_`.
 The first connection becomes this owner's default. In **Repositories**, use
-**Keep current review status** to pin an account or return to the default without
-turning reviews on. New repositories start off. When you edit only new repositories,
+**Keep reviews off** (or **Keep current review status** for a batch) to pin an account
+or return to the default without turning reviews on. New repositories start off. When you edit only new repositories,
 Quince suggests the default account if it supports projectless reviews. Otherwise
 it suggests pinning the only scoped account, or asks you to choose if there are
 several. Without a scoped account, Quince keeps the mapped default. An account

@@ -328,6 +328,13 @@
 .workspace .ws-line .actions { gap:16px; margin:0; }
 .workspace .sub + form > .ws-list { margin-top:16px; }
 .workspace .ws-line :is(h1,h2,label) { margin:0; }
+.ws-assignment { max-width:640px; margin:auto; }
+.ws-assignment h1 { margin-bottom:20px; }
+.ws-assignment .ws-list { padding-inline:20px; }
+.ws-assignment .ws-list details { border-top:1px solid var(--divider-soft); }
+.ws-assignment .ws-list summary { color:var(--link); font-size:14px; }
+.ws-assignment .help, .ws-assignment details p { font-size:14px; color:var(--muted); }
+.ws-assignment .ws-line > span:first-child { color:var(--muted); }
 .ws-filters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
 .ws-list { border:1px solid var(--divider); background:var(--surface); padding:0 16px; border-radius:12px; margin-bottom:16px; box-shadow:var(--shadow); }
 .ws-list > :is(.ws-line,.ws-repo) { border-top:1px solid var(--divider-soft); }

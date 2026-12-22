@@ -482,10 +482,16 @@ func TestRepositoryReviewScope(t *testing.T) {
 	}
 	// Configure the triggers while off, without calling GitHub to pin the branch.
 	form.Set("action", "disable")
+	if back := post("back", 200); !strings.Contains(back, `value="disable" selected`) {
+		t.Fatal("back lost the requested action")
+	}
 	post("confirm", 303)
 	form.Set("action", "assign")
 	form.Set("scope", "content")
 	preview := post("preview", 200)
+	if !strings.Contains(preview, `name="project:lox/repo" value="lox/repo"`) || strings.Contains(preview, "Matched projects") {
+		t.Fatal("single repository must submit the matching project without a separate project list")
+	}
 	if strings.Count(preview, `type="checkbox"`) != 1 || !strings.Contains(preview, `name="billing" required`) || strings.Contains(preview, "trusted writers") {
 		t.Fatal("expected only billing confirmation")
 	}

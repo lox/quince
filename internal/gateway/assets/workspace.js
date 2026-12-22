@@ -1,12 +1,21 @@
 (() => {
-  const scope = document.querySelector('select[name="scope"]');
-  if (scope) {
+  const options = document.querySelector('#assignment-options');
+  if (options) {
+    const form = options.closest('form');
+    const scope = form.elements.scope;
     const setup = document.querySelector('#local-setup');
-    if (!setup) return;
     function updateSetup() {
-      setup.hidden = setup.disabled = scope.value === 'pr' || scope.form.elements.action.value === 'disable';
+      options.hidden = form.elements.action.value === 'disable';
+      if (!scope) return;
+      form.elements.minutes.disabled = options.hidden;
+      document.querySelector('#trunk-help').hidden = scope.value === 'pr';
+      document.querySelector('#content-help').hidden = scope.value !== 'content';
+      if (setup) {
+        setup.hidden = scope.value === 'pr';
+        form.elements.local_user.disabled = setup.hidden || options.hidden;
+      }
     }
-    scope.form.addEventListener('change', updateSetup);
+    form.addEventListener('change', updateSetup);
     window.addEventListener('pageshow', updateSetup);
     updateSetup();
     return;
