@@ -69,6 +69,20 @@ func TestUnmappedRepositoriesAwaitApproval(t *testing.T) {
 		t.Fatalf("approved a renamed repository: %v", err)
 	}
 	f.pulls["lox/repo"] = p
+	// Even a matching lookup is stale if a signed webhook replaces the
+	// pending repository while GitHub is issuing the verification token.
+	f.onToken = func() bool {
+		deliver(t, s, a, fixturePull("lox/repo", 77), "replacement", "pull_request", "opened", nil)
+		return false
+	}
+	if err := approve(); err == nil {
+		t.Fatal("committed an approval after the pending identity changed")
+	}
+	f.onToken = nil
+	if pending := s.Pending("lox"); len(pending) != 1 || pending[0].RepositoryID != 77 {
+		t.Fatalf("lost replacement during verification: %+v", pending)
+	}
+	deliver(t, s, a, p, "original", "pull_request", "synchronize", nil)
 	if err := approve(); err != nil {
 		t.Fatal(err)
 	}
