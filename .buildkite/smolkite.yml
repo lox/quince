@@ -1,1 +1,10 @@
 mise: [go, node]
+checkout: snapshot
+prepare:
+  inputs: [mise.toml, go.mod, go.sum, package.json, package-lock.json]
+  commands:
+    - |
+      export GOCACHE=/tmp/objects GOTOOLCHAIN=local GOFLAGS=-trimpath GOMAXPROCS=4
+      go test -race -vet=all -run '^$' ./...
+      go build ./cmd/...
+    - npm ci --ignore-scripts --no-audit --no-fund
