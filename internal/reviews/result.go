@@ -156,7 +156,7 @@ func (j Job) anchor(raw Result, changed map[string]map[int]bool) (Result, int) {
 			fmt.Fprintf(&summary, "\n- %s: %s (%s:%d)", f.Severity, f.Title, f.Path, f.StartLine)
 		}
 	}
-	result.Summary = summary.String()
+	result.Summary = summary.String() + "\n\n" + raw.Summary
 	return result, omitted
 }
 

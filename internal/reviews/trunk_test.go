@@ -55,7 +55,11 @@ func TestTrunkReview(t *testing.T) {
 		case strings.HasPrefix(path, "/compare/"):
 			from, to, _ := strings.Cut(strings.TrimPrefix(path, "/compare/"), "...")
 			merge := git("merge-base", from, to)
-			return map[string]any{"status": "ahead", "merge_base_commit": map[string]string{"sha": merge}, "files": []any{map[string]string{"filename": "main.go", "patch": git("diff", merge, to, "--", "main.go")}}}
+			var commits []map[string]string
+			for _, sha := range strings.Fields(git("rev-list", "--reverse", from+".."+to)) {
+				commits = append(commits, map[string]string{"sha": sha})
+			}
+			return map[string]any{"status": "ahead", "merge_base_commit": map[string]string{"sha": merge}, "commits": commits, "total_commits": len(commits), "files": []any{map[string]string{"filename": "main.go", "patch": git("diff", merge, to, "--", "main.go")}}}
 		}
 		return nil
 	}
@@ -173,6 +177,10 @@ func TestTrunkReview(t *testing.T) {
 	git("commit", "-qm", "metadata", "--allow-empty")
 	empty := git("rev-parse", "HEAD")
 	s.Reconcile(ctx)
+	if history(t, s)[0].HeadSHA == empty {
+		t.Error("recovered before allowing a delivery interval")
+	}
+	s.Reconcile(ctx)
 	if j := step(); !j.NoChange || j.BaseSHA != squash || len(amp.modes) != 1 {
 		t.Fatal("missed empty push launched a reviewer")
 	}
@@ -182,6 +190,8 @@ func TestTrunkReview(t *testing.T) {
 	push("main", empty, revert, "reverse")
 	if j := step(); j.ReusedFrom != "" || len(amp.modes) != 2 || j.Conclusion != "neutral" || j.ResultDigest != "" || !strings.Contains(j.Result.Summary, "main.go:1") {
 		t.Fatal("reversed snapshots matched or an unchanged-line finding was silently dropped")
+	} else if !strings.Contains(j.Result.Summary, "Issue") || !strings.Contains(fmt.Sprint(f.checks[j.CheckID]["output"]), "Issue") {
+		t.Error("lost reviewer summary")
 	}
 	git("restore", "--source="+squash, "--staged", "--worktree", "main.go")
 	git("commit", "-qm", "again")
@@ -310,6 +320,7 @@ func TestTrunkReview(t *testing.T) {
 	f.rejectCreate = 0
 	f.mu.Unlock()
 	s.Reconcile(ctx)
+	s.Reconcile(ctx)
 	if j := history(t, s)[0]; j.BaseSHA != queued || j.HeadSHA != git("rev-parse", "HEAD") {
 		t.Errorf("recovery included an earlier range: %s", j)
 	}
@@ -346,6 +357,36 @@ func TestTrunkReview(t *testing.T) {
 	if got := step(); got.ReusedFrom != "" || len(amp.modes) != 11 {
 		t.Fatal("local pass survived a change to the head tree")
 	}
+	middle := commit("package main\nfunc main() { println(5) }\n")
+	tip := commit("package main\nfunc main() { println(6) }\n")
+	s.Reconcile(ctx)
+	s.Reconcile(ctx)
+	aggregate := history(t, s)[0]
+	if aggregate.BaseSHA != changed || aggregate.HeadSHA != tip || aggregate.Event != "reconcile.trunk" {
+		t.Fatal("expected aggregate recovery")
+	}
+	push("main", changed, middle, "late-first")
+	push("main", middle, tip, "late-second")
+	if history(t, s)[0].ID != aggregate.ID {
+		t.Fatal("late webhooks overlapped recovered range")
+	}
+	step()
+	s.Reconcile(ctx)
+	next := commit("package main\nfunc main() { println(7) }\n")
+	known := commit("package main\nfunc main() { println(8) }\n")
+	last := commit("package main\nfunc main() { println(9) }\n")
+	push("main", next, known, "isolated-middle")
+	step()
+	s.Reconcile(ctx)
+	s.Reconcile(ctx)
+	if got := step(); got.BaseSHA != tip || got.HeadSHA != next || len(amp.modes) != 14 {
+		t.Fatal("recovery did not continue from the aggregate tip")
+	}
+	s.Reconcile(ctx)
+	s.Reconcile(ctx)
+	if got := step(); got.BaseSHA != known || got.HeadSHA != last || len(amp.modes) != 15 {
+		t.Fatal("recovery overlapped the delivered middle push")
+	}
 	if code := deliver(t, s, a, p, "reset", "push", "", func(v map[string]any) { v["forced"], v["ref"], v["after"] = true, "refs/heads/main", base }); code != 202 {
 		t.Fatal(code)
 	}
@@ -356,7 +397,7 @@ func TestTrunkReview(t *testing.T) {
 	if err := s.Step(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if j := history(t, s)[0]; j.Status != store.ReviewFailed || j.Error != errGap.Error() || len(amp.modes) != 11 {
+	if j := history(t, s)[0]; j.Status != store.ReviewFailed || j.Error != errGap.Error() || len(amp.modes) != 15 {
 		t.Fatal("reviewed across a reset")
 	}
 }

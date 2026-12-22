@@ -368,6 +368,8 @@ type Service struct {
 	// acceptNext is the first pending acceptance the last maintenance pass
 	// had no read budget left for; the next pass reads it first.
 	acceptNext string
+	// First observation of a missing range, keyed by repository assignment.
+	trunkGaps map[string]string
 }
 
 // activeReview's cancel is an explicit stop: owner cancellation, revoked
@@ -507,6 +509,17 @@ func (s *Service) Review(ctx context.Context, id string) (Job, error) {
 }
 
 func (s *Service) enqueue(ctx context.Context, a App, j Job) error {
+	// A protected branch has one successor per push boundary. An aggregate
+	// reserves both ends, even if its original webhooks arrive much later.
+	if j.Kind == "trunk" && j.Event != "check_run.rerequested" {
+		rows, err := s.store.PullReviews(ctx, a.ID, j.pullKey(), "", 1)
+		if err != nil {
+			return err
+		}
+		if len(rows) != 0 {
+			return store.ErrReviewConflict
+		}
+	}
 	j.Author, j.ApprovedAt = "", 0
 	j.ID, j.App, j.OwnerID, j.Binding = rand.Text(), a.ID, s.owner, a.binding()
 	j.InstallationID, j.Project = a.InstallationID, a.Projects[strings.ToLower(j.Repository)]
@@ -546,8 +559,8 @@ func (s *Service) enqueue(ctx context.Context, a App, j Job) error {
 		if err != nil {
 			return err
 		}
-		if j.Kind != "" && old.BaseSHA != j.BaseSHA {
-			return nil
+		if j.Kind == "trunk" {
+			return store.ErrReviewConflict
 		}
 		// A stale delivery rejected before creating a check didn't replace
 		// the previous comparison. Otherwise only the latest target counts,

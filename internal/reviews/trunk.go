@@ -117,8 +117,7 @@ func (s *Service) cursor(ctx context.Context, a App) (string, error) {
 	return string(b), nil
 }
 
-// Walk back from the live tip through frozen ranges. For B..C delivered
-// before A..B, fill only A..B. Never infer a pass from the current tip.
+// If only B..C arrived between A and D, recover A..B first, then C..D.
 func (s *Service) reconcileTrunk(ctx context.Context, gh *githubSession, a App) bool {
 	ref, tip, err := gh.protectedTip(ctx, a.RepositoryID)
 	if err != nil || ref != a.TrunkRef {
@@ -150,34 +149,105 @@ func (s *Service) reconcileTrunk(ctx context.Context, gh *githubSession, a App) 
 		default:
 			return false // An aggregate would overlap work still in flight.
 		}
+		delete(s.trunkGaps, a.TrunkEpoch)
 		start = rows[0].HeadSHA
 		if err := s.store.SaveToken(ctx, a.cursorKey(), []byte(start)); err != nil || start == tip {
 			return false
 		}
 	}
+	// Allow one reconciliation interval for delayed deliveries. A restart
+	// only delays recovery; it never creates coverage.
+	if s.trunkGaps == nil {
+		s.trunkGaps = make(map[string]string)
+	}
+	if s.trunkGaps[a.TrunkEpoch] != start {
+		s.trunkGaps[a.TrunkEpoch] = start
+		return false
+	}
+	s.mu.Unlock()
+	commits := gh.trunkCommits(ctx, start, tip)
+	s.mu.Lock()
+	current, ok = s.config.resolve(a.ID, a.InstallationID, gh.repo)
+	cursor, err := s.cursor(ctx, a)
+	if len(commits) == 0 || !ok || current.binding() != a.binding() || err != nil || cursor != start {
+		return false
+	}
+	// Check the ledger after the network read, under the admission lock.
+	// Stop before the first delivered range, even if it isn't linked to tip.
 	head := tip
-	for range store.ReviewCapacity + 1 {
-		j := pushJob(a, gh.repo, "trunk", start, head, ref)
+	seen := make(map[string]bool)
+	for _, sha := range commits {
+		j := pushJob(a, gh.repo, "trunk", start, sha, ref)
 		rows, err := s.decodeAll(s.store.HeadReviews(ctx, a.ID, j.headKey(), 1))
 		if err != nil {
 			return false
 		}
-		if len(rows) == 0 {
-			j.Event, j.Delivery = "reconcile.trunk", "trunk:"+hash([]string{j.pullKey(), j.HeadSHA})
-			j.Context.Title = "Recovered aggregate: " + j.Context.Title
-			return s.enqueue(ctx, a, j) == nil
+		if len(rows) != 0 {
+			head = rows[0].BaseSHA
+			if !seen[head] {
+				return false
+			}
+			break
 		}
-		head = rows[0].BaseSHA
-		if head == start {
-			return false
+		seen[sha] = true
+	}
+	j := pushJob(a, gh.repo, "trunk", start, head, ref)
+	j.Event, j.Delivery = "reconcile.trunk", "trunk:"+hash([]string{j.pullKey(), j.HeadSHA})
+	j.Context.Title = "Recovered aggregate: " + j.Context.Title
+	return s.enqueue(ctx, a, j) == nil
+}
+
+// GitHub returns paginated comparison commits oldest first. Never recover
+// from an incomplete list or a comparison that crosses a branch reset.
+func (g *githubSession) trunkCommits(ctx context.Context, start, tip string) []string {
+	var commits []string
+	for page := 1; ; page++ {
+		var comparison struct {
+			Status    string
+			MergeBase struct{ SHA string } `json:"merge_base_commit"`
+			Total     int                  `json:"total_commits"`
+			Commits   []struct{ SHA string }
+		}
+		path := fmt.Sprintf("/compare/%s...%s?per_page=100&page=%d", start, tip, page)
+		if err := g.request(ctx, "GET", path, nil, &comparison); err != nil || comparison.Status != "ahead" || comparison.MergeBase.SHA != start || len(comparison.Commits) == 0 {
+			return nil
+		}
+		for _, c := range comparison.Commits {
+			if !shaPattern.MatchString(c.SHA) || c.SHA == start {
+				return nil
+			}
+			commits = append(commits, c.SHA)
+		}
+		if len(commits) >= comparison.Total {
+			if len(commits) != comparison.Total || commits[len(commits)-1] != tip {
+				return nil
+			}
+			return commits
 		}
 	}
-	return false
 }
 
 func (s *Service) verifyPush(ctx context.Context, gh *githubSession, a App, j Job) error {
-	if _, err := s.cursor(ctx, a); err != nil {
+	start, err := s.cursor(ctx, a)
+	if err != nil {
 		return err
+	}
+	// A late push can lie entirely inside a recovered range and share
+	// neither endpoint. Check the reserved range before spending credits.
+	if j.Event == "push" && start != j.BaseSHA {
+		boundary := pushJob(a, j.Repository, "trunk", start, j.HeadSHA, a.TrunkRef)
+		rows, err := s.decodeAll(s.store.PullReviews(ctx, a.ID, boundary.pullKey(), "", 1))
+		if err != nil {
+			return err
+		}
+		if len(rows) != 0 {
+			start = rows[0].HeadSHA
+		}
+		if ok, err := gh.ancestor(ctx, start, j.BaseSHA); err != nil {
+			return err
+		} else if !ok {
+			return errors.New("push overlaps a previously admitted trunk range")
+		}
 	}
 	ok, err := gh.currentPush(ctx, j)
 	if err != nil {
