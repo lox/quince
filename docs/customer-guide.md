@@ -1,10 +1,28 @@
-# Reviewing pull requests with Quince
+# Reviewing changes with Quince
 
 [Connect GitHub and Amp](https://quince.sh/setup/), then enable reviews in **Repositories**. Saving a token alone starts no reviews. Once you confirm billing, eligible open pull requests updated in the last seven days can spend credits immediately.
 
+## Can I push straight to main?
+
+Yes. Edit a single repository and choose **Main**. This follows your protected default branch, even if it has a different name. Only enable this where you trust everyone with push access to spend credits. Quince starts from the current tip. Each push gets a **Quince / trunk** check on its last commit. This happens after landing, so don't require this check before merging.
+
+Open the check on GitHub for line annotations and suggested fixes, or find the push in [Reviews](https://quince.sh/dashboard). Quince doesn’t send a separate alert. If the check fails, read the summary to see whether Quince found a blocking issue or couldn’t finish the review.
+
+For earlier feedback, install the [Amp plugin](trunk/setup.md). Trunk reviews use your linked Amp identity. If you signed up with GitHub, expand **Local reviews** and enter your Amp user ID first. Commit locally and ask Amp to run `quince_pre_push_review`. A fresh Amp thread reviews the change without pushing a branch. If you fix anything, commit and ask again. Quince can publish the last matching result on trunk, including blocking findings, without running another review.
+
+Only enable this if you trust the designated Amp user and their plugins. Quince verifies the submitting identity and checks the Git trees when you push. It cannot prove that a reviewer ran. The local review uses the developer’s Amp account. Hosted reviews use the configured service account.
+
+Choose **Pull requests** for incremental PR reviews with PR text and history. Choose **Both** to review PRs and pushes to the default branch. With **Both**, Quince reviews the full PR diff without PR text or history. It automatically reuses a result only when both snapshots and review policy match. A squash can qualify. A different starting tree cannot. Blocking findings still block the check. Re-running the check requests a fresh review.
+
+## How can I verify a review?
+
+Expand a review in [Reviews](https://quince.sh/dashboard) and choose **Verify signature**. Quince checks the signature against your account’s key and the stored result. A valid signature can describe a blocking review. Accepting findings later doesn’t rewrite the signed verdict.
+
+Download the attestation. Open **Verification details** for the full commit IDs and your account’s public key for [offline verification](reviews.md#verify-a-signed-review). For a reused result, follow the link to the original and download both. A local submission confirms who sent the report, not that an independent reviewer ran. Older reviews have no signature.
+
 ## Who pays?
 
-Your Amp service account’s workspace pays. The name in Quince is the label you gave the token. Verify the workspace in [Amp billing](https://ampcode.com/workspace/billing) before you confirm.
+Hosted reviews use the connected Amp account’s workspace credits. Check usage in [Amp billing](https://ampcode.com/workspace/billing).
 
 The [scoped token](reviews.md#projectless-reviews) lets Quince manage review threads but doesn’t give it access to usage charges. Missing usage doesn’t mean zero cost. A partial total includes only recorded usage. A provider estimate is not an extra charge.
 

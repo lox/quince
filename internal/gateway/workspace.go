@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,9 +19,22 @@ import (
 //go:embed workspace.html
 var workspaceHTML string
 
+var localUserID = regexp.MustCompile(`^user_[A-Za-z0-9]{1,100}$`)
+
 type assignment struct {
 	Before, After reviews.Repository
 	Matches       []string
+}
+
+func (a assignment) Scope() string {
+	switch {
+	case a.After.SkipPR:
+		return "trunk"
+	case a.After.Trunk:
+		return "both"
+	default:
+		return "pr"
+	}
 }
 
 type workspace struct {
@@ -35,6 +49,7 @@ type workspace struct {
 	Discovered                                   map[string]reviews.Repository
 	Public                                       map[string]bool
 	RequestedVisibility                          string
+	RequestedAction                              string
 	Usage                                        map[string]int
 	Overrides                                    map[string]int
 	Default, NewAccount                          string
@@ -44,6 +59,9 @@ type workspace struct {
 	Changes                                      []assignment
 	Matched, Ambiguous, Missing, Indexed         int
 	TurningOn                                    int
+	HasPR                                        bool
+	LocalOrigin                                  string
+	LocalInstallation                            int64
 	Blocked, Saved, Discover                     bool
 }
 
@@ -277,6 +295,9 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 		return errors.New("select repositories to edit")
 	}
 	v.Account = f.Get("account")
+	if f.Get("step") == "back" {
+		v.RequestedAction = f.Get("action")
+	}
 	initial := f.Get("step") == ""
 	suggest := initial && v.Account == "" && !slices.ContainsFunc(names, func(name string) bool { return v.Rows[name].Name != "" })
 	v.ChooseProjectless = suggest && v.ChooseProjectless
@@ -333,6 +354,10 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 		}
 		seen[name] = true
 		i := &v.App.Installations[n]
+		if len(names) == 1 && g.cfg.AmpUserID == "" {
+			v.LocalOrigin = strings.TrimSuffix(g.cfg.BaseURL, "/")
+			v.LocalInstallation = i.ID
+		}
 		before := v.Rows[name]
 		after := before
 		after.Name = name
@@ -354,9 +379,26 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 				return errors.New("unconfigured repositories are already off")
 			}
 		}
-		if len(names) == 1 && !subset && (preview || confirm || f.Get("step") == "back") {
+		if len(names) == 1 && !subset && v.Action != "disable" && (preview || confirm || f.Get("step") == "back") {
 			after.FailOn, after.Visibility = f.Get("severity"), f.Get("visibility")
 			after.TimeoutMinutes, _ = strconv.Atoi(f.Get("minutes"))
+			// Bulk edits and older forms leave each repository's triggers intact.
+			if scope := f.Get("scope"); scope != "" {
+				switch scope {
+				case "pr", "both", "trunk":
+					after.Trunk = scope != "pr"
+					after.SkipPR = scope == "trunk"
+					after.LocalUser = ""
+					if after.Trunk && g.cfg.AmpUserID == "" {
+						after.LocalUser = strings.TrimSpace(f.Get("local_user"))
+						if after.LocalUser != "" && !localUserID.MatchString(after.LocalUser) {
+							return errors.New("enter your Amp user ID: user_ followed by letters and numbers")
+						}
+					}
+				default:
+					return errors.New("choose a valid review scope")
+				}
+			}
 		}
 		// Back must restore the owner's choice, not a projectless-only override.
 		if len(names) == 1 {
@@ -389,6 +431,7 @@ func (v *workspace) addChange(before, after reviews.Repository, matches []string
 		v.SelectedOff++
 	}
 	if v.Action != "" && v.Action != "disable" {
+		v.HasPR = v.HasPR || !after.SkipPR
 		if v.Projectless[v.Payer()] && cmp.Or(after.Visibility, v.App.Visibility) != "private" {
 			v.NeedsPrivate = append(v.NeedsPrivate, after.Name)
 		}

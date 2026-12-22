@@ -74,7 +74,7 @@ func (s *Store) CopyReviews(ctx context.Context, src *Store, mode CopyMode) erro
 	if _, err = tx.ExecContext(ctx, `DELETE FROM reviews WHERE `+s.partition()+`=?`, s.customer); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM tokens WHERE `+s.partition()+`=? AND id IN (?,?)`, s.customer, KeyReviewsConfig, KeyReviewsPending); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM tokens WHERE `+s.partition()+`=? AND (id IN (?,?,?) OR id GLOB 'reviews/trunk/*')`, s.customer, KeyReviewsConfig, KeyReviewsPending, KeyReviewSigning); err != nil {
 		return err
 	}
 	if err := s.copyPartition(ctx, tx, src, mode); err != nil {
@@ -87,14 +87,18 @@ func (s *Store) copyPartition(ctx context.Context, tx *sql.Tx, src *Store, mode 
 	if err := copyTokens(ctx, tx, src, s, mode); err != nil {
 		return err
 	}
-	rows, err := src.db.QueryContext(ctx, `SELECT `+reviewColumns+`,cleanup,maintenance_at FROM reviews WHERE `+src.partition()+`=?`, src.customer)
+	from := `'' FROM reviews`
+	if src.hasEvidence && s.hasEvidence {
+		from = `coalesce(evidence,'') FROM reviews LEFT JOIN review_evidence USING(customer_id,id)`
+	}
+	rows, err := src.db.QueryContext(ctx, `SELECT `+reviewColumns+`,cleanup,maintenance_at,`+from+` WHERE `+src.partition()+`=?`, src.customer)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var r ReviewRecord
-		if err = rows.Scan(&r.ID, &r.Scope, &r.Delivery, &r.Head, &r.Pull, &r.Status, &r.Revision, &r.Created, &r.Payload, &r.Cleanup, &r.MaintenanceAt); err != nil {
+		if err = rows.Scan(&r.ID, &r.Scope, &r.Delivery, &r.Head, &r.Pull, &r.Status, &r.Revision, &r.Created, &r.Payload, &r.Cleanup, &r.MaintenanceAt, &r.Evidence); err != nil {
 			return err
 		}
 		if mode != importCustomer && (r.Status == ReviewRunning || r.Status == ReviewUnknown) {
@@ -114,13 +118,16 @@ func (s *Store) copyPartition(ctx context.Context, tx *sql.Tx, src *Store, mode 
 		if _, err = tx.ExecContext(ctx, query, args...); err != nil {
 			return err
 		}
+		if err := s.indexEvidence(ctx, tx, r); err != nil {
+			return err
+		}
 	}
 	return rows.Err()
 }
 
 func copyTokens(ctx context.Context, tx *sql.Tx, src, dst *Store, mode CopyMode) error {
-	query := `SELECT id,payload FROM tokens WHERE id IN (?,?)`
-	args := []any{KeyReviewsConfig, KeyReviewsPending}
+	query := `SELECT id,payload FROM tokens WHERE (id IN (?,?,?) OR id GLOB 'reviews/trunk/*')`
+	args := []any{KeyReviewsConfig, KeyReviewsPending, KeyReviewSigning}
 	if mode == importCustomer {
 		query = `SELECT id,payload FROM tokens WHERE 1`
 		args = nil

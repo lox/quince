@@ -31,6 +31,7 @@ type GitHub struct {
 }
 
 var errGitHubRejected = errors.New("GitHub rejected request")
+var errGitHubUnavailable = errors.New("GitHub unavailable")
 var errPatchExpired = errors.New("deadline expired before GitHub PATCH dispatch")
 
 type githubSession struct {
@@ -137,7 +138,7 @@ func (g *GitHub) request(ctx context.Context, token, method, path string, input,
 			if method == "GET" && attempt < 2 && sleep(ctx, time.Duration(attempt+1)*time.Second) == nil {
 				continue
 			}
-			return errors.New("GitHub request outcome unavailable")
+			return fmt.Errorf("%w: request outcome unknown", errGitHubUnavailable)
 		}
 		raw, readErr := io.ReadAll(io.LimitReader(res.Body, (8<<20)+1))
 		res.Body.Close()
@@ -147,14 +148,20 @@ func (g *GitHub) request(ctx context.Context, token, method, path string, input,
 			}
 			continue
 		}
-		if readErr != nil || len(raw) > 8<<20 {
-			return errors.New("GitHub response unavailable or too large")
+		if readErr != nil {
+			return fmt.Errorf("%w: incomplete response", errGitHubUnavailable)
+		}
+		if len(raw) > 8<<20 {
+			return errors.New("GitHub response too large")
 		}
 		if res.StatusCode < 200 || res.StatusCode >= 300 {
 			// Authentication/validation/rate-limit rejections are definite. A
 			// timeout or server/proxy error can follow a successful write.
 			if res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != 408 {
 				return fmt.Errorf("%w: HTTP %d", errGitHubRejected, res.StatusCode)
+			}
+			if res.StatusCode == 408 || res.StatusCode >= 500 {
+				return fmt.Errorf("%w: HTTP %d", errGitHubUnavailable, res.StatusCode)
 			}
 			return fmt.Errorf("GitHub returned HTTP %d", res.StatusCode)
 		}
@@ -308,6 +315,9 @@ func (g *githubSession) request(ctx context.Context, method, suffix string, inpu
 }
 
 func (g *githubSession) current(ctx context.Context, j Job) (bool, error) {
+	if j.Kind != "" {
+		return g.currentPush(ctx, j)
+	}
 	_, current, err := g.currentPull(ctx, j)
 	return current, err
 }
@@ -322,7 +332,11 @@ func (g *githubSession) currentPull(ctx context.Context, j Job) (pull, bool, err
 
 func (g *githubSession) createCheck(ctx context.Context, j Job) (int64, error) {
 	var check struct{ ID int64 }
-	err := g.request(ctx, "POST", "/check-runs", map[string]any{"name": "Quince", "head_sha": j.HeadSHA, "status": "in_progress", "external_id": j.ID, "started_at": time.Now().UTC().Format(time.RFC3339)}, &check)
+	body := map[string]any{"name": "Quince", "head_sha": j.HeadSHA, "status": "in_progress", "external_id": j.ID, "started_at": time.Now().UTC().Format(time.RFC3339)}
+	if j.Kind != "" {
+		body["name"] = "Quince / " + j.Kind
+	}
+	err := g.request(ctx, "POST", "/check-runs", body, &check)
 	if err == nil && check.ID <= 0 {
 		err = errors.New("GitHub returned no check ID")
 	}
@@ -343,7 +357,10 @@ func (g *githubSession) changed(ctx context.Context, j *Job) (map[string]map[int
 	if len(comparison.Files) >= 300 {
 		return nil, errors.New("comparison reaches GitHub's 300-file limit; review cannot safely annotate it")
 	}
-	if j.Project == Projectless {
+	if j.Kind != "" && comparison.MergeBase.SHA != j.BaseSHA {
+		return nil, errors.New("push is not a fast-forward; review coverage interrupted")
+	}
+	if j.Project == Projectless || j.ContentOnly {
 		if !shaPattern.MatchString(comparison.MergeBase.SHA) || j.MergeBase != "" && j.MergeBase != comparison.MergeBase.SHA {
 			return nil, errors.New("GitHub did not confirm the review merge base")
 		}
@@ -375,6 +392,14 @@ func (g *githubSession) finish(ctx context.Context, j Job, conclusion, message s
 			annotations = append(annotations, map[string]any{"path": f.Path, "start_line": f.StartLine, "end_line": f.EndLine, "annotation_level": level, "title": f.Title, "message": f.Message + "\n\nSuggested fix: " + f.Suggestion})
 		}
 		output = map[string]any{"title": fmt.Sprintf("%d blocking, %d advisory issues", blocking, len(annotations)-blocking), "summary": j.Result.Summary, "annotations": annotations}
+	}
+	if j.LocalThread != "" {
+		output["summary"] = fmt.Sprintf("Trusted local Amp review (%s). Both Git trees match. No hosted review ran.\n\n%s", j.ReusedFrom, output["summary"])
+	} else if j.ReusedFrom != "" {
+		output["summary"] = fmt.Sprintf("Identical snapshots reviewed by Quince (%s). No new Amp run.\n\n%s", j.ReusedFrom, output["summary"])
+	}
+	if j.Event == "reconcile.trunk" {
+		output["summary"] = fmt.Sprintf("Recovered aggregate %.8s..%.8s.\n\n%s", j.BaseSHA, j.HeadSHA, output["summary"])
 	}
 	body := map[string]any{"status": "completed", "conclusion": conclusion, "completed_at": time.Now().UTC().Format(time.RFC3339), "output": output}
 	// Link the latest first-reviewer thread; the summary credits the second.

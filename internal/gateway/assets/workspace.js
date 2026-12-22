@@ -1,4 +1,26 @@
 (() => {
+  const options = document.querySelector('#assignment-options');
+  if (options) {
+    const form = options.closest('form');
+    const scope = form.elements.scope;
+    const setup = document.querySelector('#local-setup');
+    function updateSetup() {
+      options.hidden = form.elements.action.value === 'disable';
+      if (!scope) return;
+      form.elements.minutes.disabled = options.hidden;
+      document.querySelector('#trunk-help').hidden = scope.value === 'pr';
+      document.querySelector('#both-help').hidden = scope.value !== 'both';
+      if (setup) {
+        setup.hidden = scope.value === 'pr';
+        form.elements.local_user.disabled = setup.hidden || options.hidden;
+      }
+    }
+    form.addEventListener('change', updateSetup);
+    window.addEventListener('pageshow', updateSetup);
+    updateSetup();
+    return;
+  }
+
   const rows = [...document.querySelectorAll('.ws-repo')];
   const search = document.querySelector('#search');
   const owner = document.querySelector('#owner');

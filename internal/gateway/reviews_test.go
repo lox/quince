@@ -238,6 +238,58 @@ func TestReviewThreadShowsStreamUsageWithBilledUsage(t *testing.T) {
 	}
 }
 
+func TestLocalReviewHistory(t *testing.T) {
+	j := reviews.Job{ID: "local-1", Kind: "local", Repository: "example/repo", HeadSHA: "abcdef0", BaseSHA: "0123456", Status: "succeeded", Conclusion: "failure", LocalThread: "T-example", Result: &reviews.Result{Summary: "Missing guard"}}
+	var body strings.Builder
+	if err := page.ExecuteTemplate(&body, "review-history", map[string]any{"ReviewJobs": []reviews.Job{j}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"Trusted local review", "https://ampcode.com/threads/T-example", "Missing guard", "Blocking issues", "abcdef0"} {
+		if !strings.Contains(body.String(), text) {
+			t.Errorf("local review missing %q", text)
+		}
+	}
+	for _, text := range []string{"github.com", "GitHub check", "method=\"post\"", "Re-run", "Amp account", "Usage pending", "$0", "#0"} {
+		if strings.Contains(body.String(), text) {
+			t.Errorf("local review showed %q", text)
+		}
+	}
+}
+
+func TestBranchReviewHistory(t *testing.T) {
+	const kind = "trunk"
+	for _, reused := range []bool{true, false} {
+		j := reviews.Job{ID: "review-2", Kind: kind, Repository: "example/repo", HeadSHA: "abcdef0", BaseSHA: "0123456", Status: "succeeded", Context: reviews.Context{BaseRef: "main"}}
+		want := []string{j.String(), "main", "example/repo/compare/0123456..abcdef0", "Re-run frozen review"}
+		if reused {
+			j.ReusedFrom = "review-1"
+			j.LocalThread = "T-local"
+			want = append(want, "review-1", "Reused local review", "https://ampcode.com/threads/T-local")
+		} else {
+			j.NoChange = true
+			want = append(want, "No changes")
+		}
+		var body strings.Builder
+		if err := page.ExecuteTemplate(&body, "reviews", map[string]any{"ReviewJobs": []reviews.Job{j}}); err != nil {
+			t.Fatal(err)
+		}
+		for _, text := range want {
+			if !strings.Contains(body.String(), text) {
+				t.Errorf("%s missing %q", kind, text)
+			}
+		}
+		for _, text := range []string{"#0", "/pull/0", "pr=0"} {
+			if strings.Contains(body.String(), text) {
+				t.Errorf("%s showed %q", kind, text)
+			}
+		}
+		m := summarizeReview(j)
+		if m.Kind != kind || m.BaseRef != "main" || m.BaseSHA != j.BaseSHA || m.ReusedFrom != j.ReusedFrom || m.NoChange != j.NoChange {
+			t.Fatalf("MCP summary: %+v", m)
+		}
+	}
+}
+
 func TestReviewHistoryAtAGlance(t *testing.T) {
 	created := time.Date(2026, 11, 15, 8, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {

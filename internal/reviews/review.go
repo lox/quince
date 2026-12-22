@@ -50,38 +50,47 @@ func (s *Service) review(ctx context.Context, a App, j *Job, stop *atomic.Bool) 
 // means the review may launch.
 func (s *Service) prepare(ctx context.Context, a App, j *Job) (outcome, map[string]map[int]bool) {
 	gh, err := s.github.session(ctx, a, j.Repository)
-	if err != nil {
-		return failed(nil, err.Error()), nil
+	if err == nil && j.Kind == "trunk" {
+		err = s.verifyPush(ctx, gh, a, *j)
 	}
-	p, current, err := gh.currentPull(ctx, *j)
 	if err != nil {
+		// Only retry before a check write or an Amp launch is possible.
+		if j.Kind == "trunk" && j.CheckID == 0 && j.Attempts < 3 && errors.Is(err, errGitHubUnavailable) {
+			return outcome{status: store.ReviewQueued, message: err.Error()}, nil
+		}
 		return failed(gh, err.Error()), nil
 	}
-	if !current {
-		o := superseded
-		o.gh = gh
-		return o, nil
-	}
-	// Only a live head can retire the previous request. Webhooks can arrive
-	// out of order, and the worker serializes claims for each pull request.
-	pending, err := s.decodeAll(s.store.PullReviews(ctx, j.App, j.pullKey(), store.ReviewUnapproved, 1))
-	if err != nil {
-		return failed(gh, incomplete), nil
-	}
-	if len(pending) != 0 {
-		old := pending[0]
-		old.Status, old.Error, old.Completed = store.ReviewCancelled, superseded.message, time.Now().Unix()
-		if err := s.update(ctx, &old); err != nil && !errors.Is(err, store.ErrReviewConflict) {
+	if j.Kind == "" {
+		p, current, err := gh.currentPull(ctx, *j)
+		if err != nil {
+			return failed(gh, err.Error()), nil
+		}
+		if !current {
+			o := superseded
+			o.gh = gh
+			return o, nil
+		}
+		// Only a live head can retire the previous request. Webhooks can arrive
+		// out of order, and the worker serializes claims for each pull request.
+		pending, err := s.decodeAll(s.store.PullReviews(ctx, j.App, j.pullKey(), store.ReviewUnapproved, 1))
+		if err != nil {
 			return failed(gh, incomplete), nil
 		}
-	}
-	if !p.trusted() && j.ApprovedAt == 0 {
-		// A recovered check cannot stay in progress while waiting for an owner.
-		if j.CheckID != 0 {
-			return outcome{status: store.ReviewCancelled, message: "Contributor requires approval. Request a fresh review.", gh: gh}, nil
+		if len(pending) != 0 {
+			old := pending[0]
+			old.Status, old.Error, old.Completed = store.ReviewCancelled, superseded.message, time.Now().Unix()
+			if err := s.update(ctx, &old); err != nil && !errors.Is(err, store.ErrReviewConflict) {
+				return failed(gh, incomplete), nil
+			}
 		}
-		j.Author = p.User.Login
-		return outcome{status: store.ReviewUnapproved, gh: gh}, nil
+		if !p.trusted() && j.ApprovedAt == 0 {
+			// A recovered check cannot stay in progress while waiting for an owner.
+			if j.CheckID != 0 {
+				return outcome{status: store.ReviewCancelled, message: "Contributor requires approval. Request a fresh review.", gh: gh}, nil
+			}
+			j.Author = p.User.Login
+			return outcome{status: store.ReviewUnapproved, gh: gh}, nil
+		}
 	}
 	if j.CheckID == 0 {
 		if err := s.checkpoint(ctx, j, "creating_check"); err != nil {
@@ -99,6 +108,22 @@ func (s *Service) prepare(ctx context.Context, a App, j *Job) (outcome, map[stri
 	changed, err := gh.changed(ctx, j)
 	if err != nil {
 		return failed(gh, err.Error()), nil
+	}
+	j.PolicyDigest = j.policyDigest()
+	if j.ContentOnly {
+		if err := s.resolveEvidence(ctx, gh, j, changed); err != nil {
+			return failed(gh, err.Error()), nil
+		}
+		if j.ReusedFrom != "" || j.NoChange {
+			current, err := gh.current(ctx, *j)
+			if err != nil {
+				return failed(gh, err.Error()), nil
+			}
+			if !current {
+				return outcome{status: store.ReviewCancelled, message: "Review target changed.", gh: gh}, nil
+			}
+			return s.complete(ctx, gh, j), nil
+		}
 	}
 	if scopedToken(a.AmpKey) {
 		if _, err := s.scoped.actor(ctx, a.AmpKey); err != nil {
@@ -172,7 +197,7 @@ func (r *reviewRun) run(changed map[string]map[int]bool) outcome {
 	if err != nil {
 		return failed(gh, err.Error())
 	}
-	first, omitted := Anchor(result, changed)
+	first, omitted := snapshot.anchor(result, changed)
 	result = first.Single()
 	conclusion := result.conclusion(j.FailOn)
 	escalated := Escalate(first) && (second != nil || timeToEscalate())
@@ -227,13 +252,27 @@ func (r *reviewRun) run(changed map[string]map[int]bool) outcome {
 		if err != nil {
 			j.Escalation.Error = err.Error()
 		} else {
-			added, _ = Anchor(added, changed)
+			var dropped int
+			added, dropped = j.anchor(added, changed)
+			if j.ContentOnly {
+				j.Omitted += dropped
+			}
 			result, j.Escalation.Added = Merge(first, added)
+			if j.ContentOnly && dropped > 0 {
+				result.Summary += "\n\n" + added.Summary
+			}
 			j.Conclusion = result.conclusion(j.FailOn)
 		}
 	}
 	j.Result = &result
-	status, message, err := r.s.publish(ctx, gh, j)
+	if j.ContentOnly && j.Omitted == 0 && len(result.Findings) < maxPublished && (!Escalate(first) || escalated && j.Escalation.Error == "") {
+		j.ResultDigest = hash(j.Result)
+	}
+	return r.s.complete(ctx, gh, j)
+}
+
+func (s *Service) complete(ctx context.Context, gh *githubSession, j *Job) outcome {
+	status, message, err := s.publish(ctx, gh, j)
 	if err != nil {
 		return failed(gh, incomplete)
 	}
@@ -241,8 +280,10 @@ func (r *reviewRun) run(changed map[string]map[int]bool) outcome {
 		return outcome{status: status, message: message, gh: gh, rejected: status == store.ReviewFailed}
 	}
 	j.Status, j.Completed, j.Phase, j.Error = store.ReviewSucceeded, time.Now().Unix(), "completed", ""
-	if err := r.s.update(ctx, j); err != nil {
+	s.attest(j)
+	if err := s.update(ctx, j); err != nil {
 		// Published but not saved: recovery confirms it from the check.
+		j.Attestation = nil
 		j.Status = store.ReviewUnknown
 		return outcome{status: store.ReviewUnknown, message: incomplete, gh: gh}
 	}
@@ -449,6 +490,11 @@ func (s *Service) finish(ctx context.Context, a App, j *Job, stop *atomic.Bool, 
 		}
 	}
 	j.Status, j.Error, j.Completed = status, message, time.Now().Unix()
+	if status == store.ReviewQueued {
+		// Wait two minutes after the first outage and four after the second.
+		j.RetryAt = j.Completed + int64(j.Attempts)*120
+		j.Completed = 0
+	}
 	if status == store.ReviewUnapproved {
 		j.Completed, j.Started, j.Attempted = 0, 0, 0
 		j.Attempts--
@@ -459,9 +505,8 @@ func (s *Service) finish(ctx context.Context, a App, j *Job, stop *atomic.Bool, 
 	// write gets its own budget: closing the check may have used finishCtx's.
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// A configuration save may have finished after preflight but before
-	// this request appeared in the ledger as waiting for approval.
-	if j.Status == store.ReviewUnapproved {
+	// A configuration save may have revoked this job during preflight.
+	if j.Status == store.ReviewUnapproved || j.Status == store.ReviewQueued {
 		if _, ok := s.authorized(*j); !ok {
 			j.Status, j.Completed, j.Error = store.ReviewCancelled, time.Now().Unix(), "Review configuration changed or authorization revoked"
 		}

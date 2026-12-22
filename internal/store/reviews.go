@@ -14,6 +14,7 @@ type ReviewRecord struct {
 	Payload                                 []byte
 	Cleanup                                 bool
 	MaintenanceAt                           int64
+	Evidence                                string // Optional scoped hash; empty writes leave the index unchanged.
 }
 
 // ReviewCapacity bounds queued and running reviews per account.
@@ -73,10 +74,38 @@ func (s *Store) InsertReview(ctx context.Context, r ReviewRecord, check func(Rev
 	if err != nil {
 		return err
 	}
+	if err := s.indexEvidence(ctx, tx, r); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
 const reviewColumns = `id,scope,delivery,head,pull,status,revision,created,payload`
+
+func (s *Store) indexEvidence(ctx context.Context, tx *sql.Tx, r ReviewRecord) error {
+	if r.Evidence == "" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO review_evidence(customer_id,id,evidence,review_created)
+ SELECT customer_id,id,?,created FROM reviews WHERE customer_id=? AND id=?
+ ON CONFLICT(customer_id,id) DO UPDATE SET evidence=excluded.evidence`, r.Evidence, s.customer, r.ID)
+	return err
+}
+
+// LatestEvidence returns the newest snapshot of any status for this scoped hash,
+// or sql.ErrNoRows if no review has been indexed under it.
+func (s *Store) LatestEvidence(ctx context.Context, key string) (ReviewRecord, error) {
+	if !s.hasEvidence || key == "" {
+		return ReviewRecord{}, sql.ErrNoRows
+	}
+	r, err := s.scanReview(s.db.QueryRowContext(ctx, `SELECT `+reviewColumns+`
+ FROM review_evidence JOIN reviews USING(customer_id,id)
+ WHERE customer_id=? AND evidence=? ORDER BY review_created DESC,id DESC LIMIT 1`, s.customer, key))
+	if err == nil {
+		r.Evidence = key
+	}
+	return r, err
+}
 
 // Reviews returns a bounded page, newest first. An empty status lists all states.
 func (s *Store) Reviews(ctx context.Context, status string, before int64, limit int) ([]ReviewRecord, error) {
@@ -100,10 +129,17 @@ func (s *Store) MaintenanceReviews(ctx context.Context, limit int) ([]ReviewReco
 	return s.queryReviews(ctx, limit, `(cleanup=1 OR status='unknown') ORDER BY maintenance_at,created,id LIMIT ?`, limit)
 }
 
-// PullReviews returns one App's latest snapshots for a pull request in one
-// status, newest first.
+// PullReviews returns one App's snapshots newest first. Empty status includes all states.
 func (s *Store) PullReviews(ctx context.Context, scope, pull, status string, limit int) ([]ReviewRecord, error) {
+	if status == "" {
+		return s.queryReviews(ctx, limit, `scope=? AND pull=? ORDER BY created DESC,id DESC LIMIT ?`, scope, pull, limit)
+	}
 	return s.queryReviews(ctx, limit, `scope=? AND pull=? AND status=? ORDER BY created DESC,id DESC LIMIT ?`, scope, pull, status, limit)
+}
+
+// HeadReviews returns one App's snapshots for an exact head, newest first.
+func (s *Store) HeadReviews(ctx context.Context, scope, head string, limit int) ([]ReviewRecord, error) {
+	return s.queryReviews(ctx, limit, `scope=? AND head=? ORDER BY created DESC,id DESC LIMIT ?`, scope, head, limit)
 }
 
 func (s *Store) queryReviews(ctx context.Context, limit int, query string, args ...any) ([]ReviewRecord, error) {
@@ -199,7 +235,21 @@ func (s *Store) scanReview(row interface{ Scan(...any) error }) (ReviewRecord, e
 
 // UpdateReview claims or transitions a snapshot only if its revision still owns it.
 func (s *Store) UpdateReview(ctx context.Context, r ReviewRecord) error {
-	return s.updateReview(ctx, s.db.ExecContext, r)
+	if r.Evidence == "" {
+		return s.updateReview(ctx, s.db.ExecContext, r)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := s.updateReview(ctx, tx.ExecContext, r); err != nil {
+		return err
+	}
+	if err := s.indexEvidence(ctx, tx, r); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) updateReview(ctx context.Context, exec func(context.Context, string, ...any) (sql.Result, error), r ReviewRecord) error {
@@ -208,10 +258,13 @@ func (s *Store) updateReview(ctx context.Context, exec func(context.Context, str
 		return err
 	}
 	n, err := result.RowsAffected()
-	if err == nil && n != 1 {
+	if err != nil {
+		return err
+	}
+	if n != 1 {
 		return ErrReviewConflict
 	}
-	return err
+	return nil
 }
 
 // RecoverReviews never replays an ambiguous external write after a crash.

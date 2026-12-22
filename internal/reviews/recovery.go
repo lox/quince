@@ -200,10 +200,11 @@ func (s *Service) recordRecovery(ctx context.Context, j *Job, status, message st
 	if err != nil {
 		return err
 	}
+	j.Status, j.Error, j.Completed = status, message, time.Now().Unix()
 	if status == store.ReviewSucceeded {
 		j.Phase = "completed"
+		s.attest(j)
 	}
-	j.Status, j.Error, j.Completed = status, message, time.Now().Unix()
 	return s.update(ctx, j)
 }
 
@@ -231,7 +232,7 @@ func (s *Service) recoverAnswer(ctx context.Context, gh *githubSession, key stri
 	if err != nil {
 		return true, nil
 	}
-	result, j.Omitted = Anchor(result, changed)
+	result, j.Omitted = j.anchor(result, changed)
 	result = result.Single()
 	j.Conclusion = result.conclusion(j.FailOn)
 	j.Result = &result

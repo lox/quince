@@ -105,30 +105,70 @@
 {{template "repository-rows" .}}{{end}}
 
 {{define "repository-rows"}}{{range .Rows}}
-<div class="ws-repo" data-state="{{if .Enabled}}On{{else}}Off{{end}}"><label><input type="checkbox" name="repository" value="{{.Name}}"><span><strong data-repo="{{.Name}}">{{.Name}}</strong> {{if index $.Public .Name}}{{template "public-badge" .Name}}{{end}}<small>{{or .Project "No project assigned"}}</small></span></label>
+<div class="ws-repo" data-state="{{if .Enabled}}On{{else}}Off{{end}}"><label><input type="checkbox" name="repository" value="{{.Name}}"><span><strong data-repo="{{.Name}}">{{.Name}}</strong> {{if index $.Public .Name}}{{template "public-badge" .Name}}{{end}}<small>{{or .Project "No project assigned"}}{{if .Trunk}} · {{template "scope-label" .}}{{end}}</small></span></label>
 <span>{{if .UseDefault}}Default · {{else if and (index $.Discovered .Name).Name .ExecutionCredential}}Suggested · {{end}}{{or .ExecutionCredential "No Amp account"}}</span><span class="badge {{if .Enabled}}succeeded">● On{{else}}neutral">Off{{end}}</span><button name="edit" value="{{.Name}}">Edit</button></div>{{end}}{{end}}
 
+{{define "scope-label"}}{{if .SkipPR}}Main{{else if .Trunk}}Pull requests + Main{{else}}Pull requests{{end}}{{end}}
+
 {{define "assignment"}}
+<div class="ws-assignment">
 <a href="/repositories">← Repositories</a>
 {{$one := eq (len .Changes) 1}}{{$first := (index .Changes 0).After}}
 {{range .Changes}}<input type="hidden" name="repository" value="{{.After.Name}}">{{end}}
 {{if not .Action}}
 <h1>{{if $one}}{{$first.Name}}{{else}}Edit {{len .Changes}} repositories{{end}}</h1>
-<p class="sub">{{.SelectedOn}} on · {{.SelectedOff}} off{{if $one}}{{with $first.Project}} · {{.}}{{end}}{{end}}</p>
-<label>Reviews<select name="action"><option value="assign">Keep current review status</option><option value="enable">Enable reviews</option><option value="disable">Disable reviews</option></select></label>
-<label>Amp service account<select name="account" {{if .ChooseProjectless}}required{{end}}>
+{{if or (not $one) (not $first.Enabled)}}<p class="sub">{{.SelectedOn}} on · {{.SelectedOff}} off</p>{{end}}
+<div class="ws-list">
+<label>Reviews<select name="action"><option value="assign">{{if $one}}{{if $first.Enabled}}On{{else}}Off{{end}}{{else}}Keep current status{{end}}</option>{{if or (not $one) (not $first.Enabled)}}<option value="enable" {{if eq .RequestedAction "enable"}}selected{{end}}>On</option>{{end}}{{if or (not $one) $first.Enabled}}<option value="disable" {{if eq .RequestedAction "disable"}}selected{{end}}>Off</option>{{end}}</select></label>
+<div id="assignment-options">
+<label>Amp account<select name="account" {{if .ChooseProjectless}}required{{end}}>
 {{if .ChooseProjectless}}<option value="" disabled selected>Choose a projectless account</option>{{end}}
 {{if .Default}}<option value="">Default · {{.Default}}{{if index .Projectless .Default}} · Projectless{{end}}</option>{{else if not .ChooseProjectless}}<option value="">Choose an account</option>{{end}}
 {{range .Accounts}}<option value="{{.}}" {{if eq . $.Account}}selected{{end}}>Pin to {{.}}{{if index $.Projectless .}} · Projectless{{end}}</option>{{end}}</select></label>
-<p class="help">Pinned repositories keep their account when the default changes. Disabling reviews keeps the current assignment. <a href="/setup/">Connect account</a></p>
-{{if $one}}<details><summary>Review rules</summary>{{template "rules" $first}}</details>{{end}}
+{{if not .Accounts}}<a href="/setup/">Connect account</a>{{end}}
+{{if $one}}
+{{$scope := (index .Changes 0).Scope}}
+<label>Review scope<select name="scope" aria-describedby="scope-help">
+<option value="pr" {{if eq $scope "pr"}}selected{{end}}>Pull requests</option>
+<option value="trunk" {{if eq $scope "trunk"}}selected{{end}}>Main</option>
+<option value="both" {{if eq $scope "both"}}selected{{end}}>Both</option>
+</select></label>
+<div class="help" id="scope-help"><p id="trunk-help">Main follows your protected default branch.<span id="both-help"> Quince reviews the full diff without PR text or history and reuses matching results.</span></p></div>
+{{if .LocalInstallation}}<details id="local-setup"><summary>Local reviews{{if $first.LocalUser}} · Configured{{end}}</summary>
+<label>Amp user ID (optional)<input type="text" name="local_user" value="{{$first.LocalUser}}" pattern="user_[A-Za-z0-9]{1,100}" placeholder="user_…" aria-describedby="local-setup-help"></label>
+<p class="help" id="local-setup-help">Ask Amp for your ID to reuse local reviews. Leave blank for hosted reviews only.</p>
+<details><summary>Connect the Amp plugin</summary><p>Set the <code>quince</code> MCP URL to <code>{{.LocalOrigin}}/mcp/local/{{.LocalInstallation}}</code> and use workload identity for <code>{{.LocalOrigin}}</code>.</p></details>
+</details>{{end}}
+<details><summary>Review rules</summary>{{template "rules" $first}}</details>{{end}}
+</div></div>
+<script src="{{workspaceJS}}" defer></script>
 <div class="ws-line"><a class="button" href="/repositories">Cancel</a><button class="primary" name="step" value="preview">Review changes</button></div>
 {{if not $one}}<details class="ws-list"><summary>Selected repositories ({{len .Changes}})</summary>{{range .Changes}}<div class="ws-line"><strong>{{.After.Name}}</strong><span>{{if .Before.Enabled}}On{{else}}Off{{end}} · {{or .Before.ExecutionCredential "Unassigned"}}</span></div>{{end}}</details>{{end}}
 {{else}}
 <input type="hidden" name="action" value="{{.Action}}"><input type="hidden" name="account" value="{{.Account}}">
-{{if $one}}<input type="hidden" name="severity" value="{{$first.FailOn}}"><input type="hidden" name="visibility" value="{{.RequestedVisibility}}"><input type="hidden" name="minutes" value="{{$first.TimeoutMinutes}}">{{end}}
+{{if $one}}{{with $first.LocalUser}}<input type="hidden" name="local_user" value="{{.}}">{{end}}{{end}}
+{{if $one}}<input type="hidden" name="scope" value="{{(index .Changes 0).Scope}}"><input type="hidden" name="severity" value="{{$first.FailOn}}"><input type="hidden" name="visibility" value="{{.RequestedVisibility}}"><input type="hidden" name="minutes" value="{{$first.TimeoutMinutes}}">{{end}}
 {{if .NeedsPrivate}}<h1>Private visibility required</h1>{{template "private-required" .}}
 <button name="step" value="back" formnovalidate>Back</button>
+{{else}}
+{{if and $one (not .Missing)}}
+<h1>{{$first.Name}}</h1>
+{{if eq .Action "disable"}}<p>Turn off reviews for this repository? Your account and review history will stay in place.</p>
+{{else}}
+<div class="ws-list">
+<div class="ws-line"><span>Reviews</span><strong>{{if .TurningOn}}Off → On{{else if $first.Enabled}}On{{else}}Off{{end}}</strong></div>
+<div class="ws-line"><span>Review scope</span><strong>{{template "scope-label" $first}}</strong></div>
+<div class="ws-line"><span>Amp account</span><strong>{{.Payer}} {{if .Account}}(pinned){{else}}(default){{end}}</strong></div>
+{{if .Ambiguous}}{{template "matches" .}}{{else}}
+<input type="hidden" name="project:{{$first.Name}}" value="{{$first.Project}}">
+{{if and (not (index .Projectless .Payer)) (ne $first.Project $first.Name)}}<div class="ws-line"><span>Amp project</span><strong>{{$first.Project}}</strong></div>{{end}}{{end}}
+{{with $first.LocalUser}}<div class="ws-line"><span>Local reviews</span><code>{{.}}</code></div>{{end}}
+{{if and $first.Trunk $first.Enabled}}<p class="help">Look for <strong>Quince / trunk</strong> on the last commit of each push.</p>{{end}}
+<details><summary>Review details</summary>
+<p>Fail on {{or $first.FailOn .App.FailOn}} or above · {{or $first.Visibility .App.Visibility}} · {{or $first.TimeoutMinutes .App.TimeoutMinutes}} min</p>
+{{if index .Projectless .Payer}}<p>No Amp project is required. <a href="https://ampcode.com/workspace/billing" target="_blank" rel="noreferrer">View scoped token usage ↗</a></p>{{end}}
+{{if and $first.Trunk (or (not .LocalInstallation) $first.LocalUser)}}<p>Quince reuses matching reviews from private Amp threads.</p>{{end}}
+</details></div>{{end}}
 {{else}}
 <h1>{{if .Missing}}Review project matches{{else}}Confirm changes{{end}}</h1><p class="sub">{{len .Changes}} selected · All other repositories stay unchanged.</p>
 {{if ne .Action "disable"}}<h2>{{if .Account}}Pin to {{else}}Default · {{end}}{{.Payer}}{{if not (index .Projectless .Payer)}} · {{.Matched}} matched · {{.Ambiguous}} to choose · {{.Missing}} missing{{end}}</h2>{{end}}
@@ -141,16 +181,16 @@
 {{end}}
 {{if eq .Action "disable"}}<h2>Disable reviews for {{.SelectedOn}} enabled {{if eq .SelectedOn 1}}repository{{else}}repositories{{end}}</h2>
 <details class="ws-list" {{if le .SelectedOn 5}}open{{end}}><summary>Repositories turning off ({{.SelectedOn}})</summary>{{range .Changes}}{{if .Before.Enabled}}<div class="ws-line"><strong>{{.After.Name}}</strong><span>{{.After.ExecutionCredential}}</span></div>{{end}}{{end}}</details>{{else}}{{template "matches" .}}{{end}}
-{{if $one}}
-<p>Fail on {{or $first.FailOn .App.FailOn}} or above · {{or $first.Visibility .App.Visibility}} · {{or $first.TimeoutMinutes .App.TimeoutMinutes}} min</p>{{end}}
-{{if not .Missing}}
-{{if .TurningOn}}<p><strong>This will turn on reviews for {{.TurningOn}} {{if eq .TurningOn 1}}repository{{else}}repositories{{end}}.</strong> To change accounts only, choose Keep current review status.</p>{{end}}
-<p class="note">Changing assignments or rules can stop active and queued reviews. Completed reviews keep their original account.</p>
-{{if ne .Action "disable"}}<p><strong>{{.Payer}}</strong> is a saved key label. {{if index .Projectless .Payer}}Its scoped token can’t read charges. {{end}}Verify the workspace in <a href="https://ampcode.com/workspace/billing" target="_blank" rel="noreferrer">Amp billing ↗</a>.</p>
-<label><input type="checkbox" name="billing" required>I agree to use credits through <strong>{{.Payer}}</strong>. Eligible open PRs updated in the last seven days can trigger charges as soon as reviews are on.</label>{{end}}
-<div class="ws-line"><button name="step" value="back" formnovalidate>Back</button><button class="primary" name="step" value="confirm">Update {{len .Changes}} {{if $one}}repository{{else}}repositories{{end}}</button></div>
+{{if and .TurningOn (not .Missing)}}<p>This will turn on reviews for {{.TurningOn}} {{if eq .TurningOn 1}}repository{{else}}repositories{{end}}.</p>{{end}}
 {{end}}
-{{end}}{{end}}{{end}}
+{{if not .Missing}}
+{{if .SelectedOn}}<p class="help">Saving can stop queued or running reviews.</p>{{end}}
+{{if ne .Action "disable"}}
+{{if and .HasPR .TurningOn}}<p class="help">Reviews can start immediately on open PRs updated in the last seven days.</p>{{end}}
+<label><input type="checkbox" name="billing" required>Use Amp credits for reviews</label>{{end}}
+<div class="ws-line"><button name="step" value="back" formnovalidate>Back</button><button class="primary" name="step" value="confirm">{{if eq .Action "disable"}}Disable reviews{{else if $one}}Save changes{{else}}Update {{len .Changes}} repositories{{end}}</button></div>
+{{end}}
+{{end}}{{end}}</div>{{end}}
 
 {{define "private-required"}}
 <p class="error" role="alert">Projectless reviews require private threads. In <a href="/repositories">Repositories</a>, edit each repository below and set Review rules → Thread visibility to Private before switching accounts.</p>

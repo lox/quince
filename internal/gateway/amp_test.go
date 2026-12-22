@@ -10,9 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"ampcode.com/lox/quince/internal/reviews"
+	"ampcode.com/lox/quince/internal/store"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/sync/semaphore"
 )
 
 func TestAmpIdentity(t *testing.T) {
@@ -141,9 +144,112 @@ func TestAmpIdentity(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names[tool.Name] = true
 	}
-	if len(names) != 2 || !names["list_reviews"] || !names["get_review"] {
+	if len(names) != 4 || !names["list_reviews"] || !names["get_review"] || !names["local_review_policy"] || !names["record_local_review"] {
 		t.Fatalf("unexpected tools %v", names)
 	}
+	t.Run("GitHub signup local reviews", func(t *testing.T) {
+		ctx := t.Context()
+		primary, st, in := workspaceFixture(t, &reviews.GitHub{})
+		repo := &in.Installations[0].Repositories[0]
+		repo.Trunk, repo.LocalUser = true, "user_trusted"
+		repo.TrunkRef, repo.TrunkEpoch, repo.TrunkStart = "main", "epoch", strings.Repeat("a", 40)
+		repo.Project = reviews.Projectless
+		raw, _ := json.Marshal(reviews.Configuration{Version: 4, Integrations: map[string]reviews.Integration{in.ID: in}, Credentials: map[string]string{"old": "fixture"}})
+		if err := st.SaveToken(ctx, store.KeyReviewsConfig, raw); err != nil {
+			t.Fatal(err)
+		}
+		service, err := reviews.New(ctx, "github:42", st, reviews.CLI{}, &reviews.GitHub{}, semaphore.NewWeighted(1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := service.ShareApp(ctx, primary.Reviews, true); err != nil {
+			t.Fatal(err)
+		}
+		mux := http.NewServeMux()
+		v := AmpVerifier{verifier: verifier}
+		v.RegisterLocalReviews(mux, func(int64) *reviews.Service { return service })
+		local := httptest.NewServer(mux)
+		defer local.Close()
+		connect := func(installation string, claims map[string]any) *mcp.ClientSession {
+			t.Helper()
+			raw := mint(func(c map[string]any) {
+				c["user_id"] = "user_trusted"
+				for k, val := range claims {
+					c[k] = val
+				}
+			})
+			s, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: local.URL + "/mcp/local/" + installation, HTTPClient: &http.Client{Transport: bearer{raw}}, MaxRetries: -1, DisableStandaloneSSE: true}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { s.Close() })
+			return s
+		}
+		s := connect("11", nil)
+		tools, err := s.ListTools(ctx, nil)
+		if err != nil || len(tools.Tools) != 2 {
+			t.Fatal("expected only the two local tools", err)
+		}
+		call := func(s *mcp.ClientSession, name string, args any, wantError bool) string {
+			t.Helper()
+			res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+			if err != nil || res.IsError != wantError {
+				t.Fatalf("%s: %+v %v", name, res, err)
+			}
+			return res.Content[0].(*mcp.TextContent).Text
+		}
+		snapshot := reviews.LocalSnapshot{Repository: repo.Name, BaseSHA: repo.TrunkStart, HeadSHA: strings.Repeat("b", 40), BaseTree: strings.Repeat("c", 40), HeadTree: strings.Repeat("d", 40)}
+		var policy reviews.LocalPolicy
+		text := call(s, "local_review_policy", snapshot, false)
+		if json.Unmarshal([]byte(text), &policy) != nil || policy.Policy == "" || strings.Contains(policy.Instructions, "sourceReceipt") {
+			t.Fatal("missing or unusable local policy")
+		}
+		inReview := reviews.LocalReview{LocalSnapshot: snapshot, Policy: policy.Policy, ThreadID: "T-00000000-0000-0000-0000-000000000001", Result: `{"summary":"Clean","findings":[]}`}
+		for _, claims := range []map[string]any{{"user_id": "user_other"}, {"thread_visibility": "thread_workspace_shared"}, {"thread_multiplayer": true}, {"thread_non_owner_can_influence": true}, {"thread_multiplayer": nil}} {
+			other := connect("11", claims)
+			call(other, "local_review_policy", snapshot, true)
+			call(other, "record_local_review", inReview, true)
+		}
+		call(connect("22", nil), "record_local_review", inReview, true)
+		changed := inReview
+		changed.HeadTree = strings.Repeat("e", 40)
+		call(s, "record_local_review", changed, true)
+		var receipt reviews.LocalReceipt
+		text = call(s, "record_local_review", inReview, false)
+		if json.Unmarshal([]byte(text), &receipt) != nil || !receipt.Reusable || receipt.Conclusion != "success" {
+			t.Fatal(text)
+		}
+		inReview.ThreadID = "T-00000000-0000-0000-0000-000000000002"
+		call(s, "record_local_review", inReview, true)
+		j, err := service.Review(ctx, receipt.ID)
+		if err != nil || j.Kind != "local" || j.Result.Summary != "Clean" || j.CheckID != 0 || j.OwnerID != "github:42" {
+			t.Fatal("receipt was not stored in the GitHub owner's ledger", err)
+		}
+		primary.Reviews = service
+		ui, cookie := adminUI(t, primary)
+		path := "/integrations/reviews/" + receipt.ID + "/attestation"
+		for _, suffix := range []string{"", "?download=json", "?download=key"} {
+			if w := formRequest(ui, nil, "GET", path+suffix, nil); w.Code != http.StatusSeeOther {
+				t.Fatal("anonymous attestation access", w.Code)
+			}
+		}
+		if w := formRequest(ui, cookie, "GET", path, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "user_trusted") || !strings.Contains(w.Body.String(), "Signature verified") {
+			t.Fatal("missing verified local submitter", w.Code)
+		}
+		w := formRequest(ui, cookie, "GET", path+"?download=json", nil)
+		downloaded := j
+		downloaded.Attestation = nil
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &downloaded.Attestation) != nil {
+			t.Fatal("invalid download", w.Code)
+		}
+		if _, ok := service.VerifyAttestation(downloaded); !ok {
+			t.Fatal("download does not match stored review")
+		}
+		payload, err := downloaded.Attestation.DecodeB64Payload()
+		if err != nil || strings.Contains(string(payload), "Clean") || strings.Contains(string(payload), j.LocalThread) {
+			t.Fatal("export exposed report text or private thread")
+		}
+	})
 }
 
 type bearer struct{ token string }

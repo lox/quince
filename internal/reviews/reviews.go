@@ -4,6 +4,7 @@ package reviews
 import (
 	"cmp"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"ampcode.com/lox/quince/internal/store"
+	"github.com/secure-systems-lab/go-securesystemslib/dsse"
 	"golang.org/x/sync/semaphore"
 )
 
@@ -37,6 +39,12 @@ type App struct {
 	PrivateKey, WebhookSecret, AmpKey string
 	Projects                          map[string]string
 	Enabled                           bool
+	Trunk                             bool   `json:",omitempty"`
+	SkipPR                            bool   `json:",omitempty"`
+	LocalUser                         string `json:",omitempty"`
+	TrunkRef                          string `json:",omitempty"`
+	TrunkStart                        string `json:",omitempty"`
+	TrunkEpoch                        string `json:",omitempty"`
 	FailOn, Visibility                string
 	TimeoutMinutes                    int
 }
@@ -90,6 +98,15 @@ type Job struct {
 	InstallationID, RepositoryID          int64
 	Repository                            string
 	Number                                int
+	Kind                                  string         `json:",omitempty"`
+	TrunkEpoch                            string         `json:",omitempty"`
+	ContentOnly                           bool           `json:",omitempty"`
+	BaseTree, HeadTree                    string         `json:",omitempty"`
+	Evidence, ResultDigest, ReusedFrom    string         `json:",omitempty"`
+	PolicyDigest, SourceDigest, Submitter string         `json:",omitempty"`
+	Attestation                           *dsse.Envelope `json:",omitempty"`
+	LocalThread                           string         `json:",omitempty"`
+	NoChange                              bool           `json:",omitempty"`
 	BaseSHA, HeadSHA, Project             string
 	MergeBase                             string `json:",omitempty"`
 	Author                                string `json:",omitempty"`
@@ -104,6 +121,7 @@ type Job struct {
 	// from run time. Restart requeues keep it; reruns reset it. Attempted is
 	// the latest claim, from which recovery counts the job timeout.
 	Started, Attempted int64
+	RetryAt            int64 `json:",omitempty"` // Earliest trunk preflight retry, in Unix seconds.
 	// Stopped records that an owner stop or the job timeout ended an
 	// attempt whose Amp outcome is unknown: recovery stops its threads and
 	// closes the check rather than publishing a late answer.
@@ -251,8 +269,21 @@ func (j Job) Timing(now time.Time) Timing {
 	return Timing{Queued: max(0, claimed.Sub(created)), Running: max(0, end.Sub(claimed)), Waited: true, Ran: true}
 }
 
-func (j Job) headKey() string { return hash([]any{j.RepositoryID, j.Number, j.HeadSHA}) }
-func (j Job) pullKey() string { return hash([]any{j.RepositoryID, j.Number}) }
+func (j Job) headKey() string {
+	if j.Kind != "" {
+		return hash([]any{j.RepositoryID, j.TrunkEpoch, j.Kind, j.Context.HeadRef, j.HeadSHA})
+	}
+	return hash([]any{j.RepositoryID, j.Number, j.HeadSHA})
+}
+func (j Job) pullKey() string {
+	if j.Kind == "trunk" {
+		return hash([]any{j.RepositoryID, j.TrunkEpoch, j.BaseSHA})
+	}
+	if j.Kind != "" {
+		return hash([]any{j.headKey(), j.BaseSHA})
+	}
+	return hash([]any{j.RepositoryID, j.Number})
+}
 
 func (j Job) dispatched() bool {
 	return j.Phase == "starting_thread" || j.Phase == "reviewing" || j.Phase == "escalating"
@@ -270,7 +301,7 @@ func (j Job) record() store.ReviewRecord {
 	b, _ := json.Marshal(j)
 	pending := j.Status != store.ReviewQueued && j.Status != store.ReviewRunning && j.needsThreadCleanup()
 	pending = pending || j.Accepted != nil && j.Accepted.Pending
-	return store.ReviewRecord{ID: j.ID, Scope: j.App, Delivery: j.Delivery, Head: j.headKey(), Pull: j.pullKey(), Status: j.Status, Created: j.Created, Revision: j.Revision, Payload: b, Cleanup: pending, MaintenanceAt: j.CleanupAt}
+	return store.ReviewRecord{ID: j.ID, Scope: j.App, Delivery: j.Delivery, Head: j.headKey(), Pull: j.pullKey(), Evidence: j.Evidence, Status: j.Status, Created: j.Created, Revision: j.Revision, Payload: b, Cleanup: pending, MaintenanceAt: j.CleanupAt}
 }
 
 // decode opens a stored review, refusing one whose identity or owner does
@@ -286,7 +317,7 @@ func (s *Service) decode(r store.ReviewRecord) (Job, error) {
 	}
 	// Older jobs included internal diagnostics in the published text. Strip
 	// only Quince's exact suffix so history and re-publication agree.
-	if j.Result != nil && j.Escalation != nil && j.Escalation.Added > 0 {
+	if j.Attestation == nil && j.Result != nil && j.Escalation != nil && j.Escalation.Added > 0 {
 		note := fmt.Sprintf("\n\n_A second reviewer, run because this review found two or more high or critical issues, added %d finding(s)._", j.Escalation.Added)
 		j.Result.Summary = strings.TrimSuffix(j.Result.Summary, note)
 	}
@@ -326,6 +357,7 @@ type Service struct {
 	scopedOnly  bool
 	mu          sync.Mutex
 	owner       string
+	signingKey  ed25519.PrivateKey
 	store       *store.Store
 	config      Configuration
 	pending     pendingState
@@ -340,6 +372,8 @@ type Service struct {
 	// acceptNext is the first pending acceptance the last maintenance pass
 	// had no read budget left for; the next pass reads it first.
 	acceptNext string
+	// First observation of a missing range, keyed by repository assignment.
+	trunkGaps map[string]string
 }
 
 // activeReview's cancel is an explicit stop: owner cancellation, revoked
@@ -382,6 +416,9 @@ func New(ctx context.Context, owner string, st *store.Store, amp Executor, githu
 	}
 	if s.pending, err = readPending(b); err != nil {
 		return nil, errors.New("invalid pending reviews state")
+	}
+	if s.signingKey, err = signingKey(ctx, st); err != nil {
+		return nil, err
 	}
 	s.restarted = time.Now().UnixNano()
 	if err := st.RecoverReviews(ctx); err != nil {
@@ -479,6 +516,17 @@ func (s *Service) Review(ctx context.Context, id string) (Job, error) {
 }
 
 func (s *Service) enqueue(ctx context.Context, a App, j Job) error {
+	// A protected branch has one successor per push boundary. An aggregate
+	// reserves both ends, even if its original webhooks arrive much later.
+	if j.Kind == "trunk" && j.Event != "check_run.rerequested" {
+		rows, err := s.store.PullReviews(ctx, a.ID, j.pullKey(), "", 1)
+		if err != nil {
+			return err
+		}
+		if len(rows) != 0 {
+			return store.ErrReviewConflict
+		}
+	}
 	j.Author, j.ApprovedAt = "", 0
 	j.ID, j.App, j.OwnerID, j.Binding = rand.Text(), a.ID, s.owner, a.binding()
 	j.InstallationID, j.Project = a.InstallationID, a.Projects[strings.ToLower(j.Repository)]
@@ -487,7 +535,17 @@ func (s *Service) enqueue(ctx context.Context, a App, j Job) error {
 	j.ExecutionBinding = hash(a.AmpKey)
 	j.ExecutionCredential = a.ExecutionCredential
 	j.PromptVersion = "gateway-review-v1"
-	if j.Event != "check_run.rerequested" {
+	// With both triggers enabled, review the full diff so a matching push can reuse it.
+	j.ContentOnly = j.Kind != "" || a.Trunk
+	if j.ContentOnly {
+		j.PromptVersion = contentVersion
+		// Mask the previous answer from admission, even when a rerun of a
+		// reused check fails before the worker can fetch either tree.
+		if j.Event == "check_run.rerequested" && j.BaseTree != "" && j.HeadTree != "" {
+			j.Evidence = j.evidenceKey()
+		}
+	}
+	if !j.ContentOnly && j.Event != "check_run.rerequested" {
 		previous, err := s.previous(ctx, j)
 		if err != nil {
 			return err
@@ -499,7 +557,7 @@ func (s *Service) enqueue(ctx context.Context, a App, j Job) error {
 	}
 	// Keep the existing head index readable. The target branch, unlike its
 	// moving tip, is part of the comparison and lives in the encrypted job.
-	checkLatest := j.Event == "reconcile.missing_review" || j.Event == "pull_request.edited" || j.Event == "pull_request.synchronize"
+	checkLatest := j.Event == "reconcile.missing_review" || j.Event == "pull_request.edited" || j.Event == "pull_request.synchronize" || j.Kind != "" && j.Event != "check_run.rerequested"
 	return s.store.InsertReview(ctx, j.record(), func(r store.ReviewRecord) error {
 		active := r.Status == store.ReviewQueued || r.Status == store.ReviewRunning || r.Status == store.ReviewUnapproved || r.Status == store.ReviewUnknown
 		if !active && !checkLatest {
@@ -508,6 +566,9 @@ func (s *Service) enqueue(ctx context.Context, a App, j Job) error {
 		old, err := s.decode(r)
 		if err != nil {
 			return err
+		}
+		if j.Kind == "trunk" {
+			return store.ErrReviewConflict
 		}
 		// A stale delivery rejected before creating a check didn't replace
 		// the previous comparison. Otherwise only the latest target counts,
@@ -555,7 +616,7 @@ func (s *Service) previous(ctx context.Context, j Job) (*Previous, error) {
 }
 
 func validJob(j Job) bool {
-	return j.RepositoryID > 0 && j.Number > 0 && validRepository(j.Repository) && shaPattern.MatchString(j.BaseSHA) && shaPattern.MatchString(j.HeadSHA) && len(j.Context.Title) > 0 && len(j.Context.Title) <= 1024 && len(j.Context.Body) <= 65536 && len(j.Context.BaseRef) > 0 && len(j.Context.BaseRef) <= 1000 && len(j.Context.HeadRef) > 0 && len(j.Context.HeadRef) <= 1000
+	return j.RepositoryID > 0 && (j.Number > 0 || j.Kind == "trunk") && validRepository(j.Repository) && shaPattern.MatchString(j.BaseSHA) && shaPattern.MatchString(j.HeadSHA) && len(j.Context.Title) > 0 && len(j.Context.Title) <= 1024 && len(j.Context.Body) <= 65536 && len(j.Context.BaseRef) > 0 && len(j.Context.BaseRef) <= 1000 && len(j.Context.HeadRef) > 0 && len(j.Context.HeadRef) <= 1000
 }
 
 // Approve releases only the frozen job the owner inspected. The worker checks
@@ -611,8 +672,16 @@ func (s *Service) rerun(ctx context.Context, id, delivery string, ack bool, chec
 		}
 	}
 	j.ID, j.CheckID, j.Threads, j.Result, j.Attempts, j.Error, j.Phase, j.Conclusion, j.Completed, j.CleanupAt, j.Started, j.Attempted, j.Stopped, j.Previous, j.Escalation, j.Accepted = "", 0, nil, nil, 0, "", "", "", 0, 0, 0, 0, false, nil, nil, nil
-	j.Delivery, j.Event, j.Pauses = delivery, "check_run.rerequested", nil
+	j.Delivery, j.Event, j.Pauses, j.RetryAt = delivery, "check_run.rerequested", nil, 0
+	j.ReusedFrom, j.ResultDigest, j.NoChange, j.Omitted = "", "", false, 0
+	j.Evidence, j.LocalThread = "", ""
+	j.Attestation, j.SourceDigest, j.PolicyDigest, j.Submitter = nil, "", "", ""
 	return s.enqueue(ctx, a, j)
 }
 
-func (j Job) String() string { return fmt.Sprintf("%s#%d", j.Repository, j.Number) }
+func (j Job) String() string {
+	if j.Kind != "" {
+		return fmt.Sprintf("%s %s %.8s..%.8s", j.Repository, j.Kind, j.BaseSHA, j.HeadSHA)
+	}
+	return fmt.Sprintf("%s#%d", j.Repository, j.Number)
+}

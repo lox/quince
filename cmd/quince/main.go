@@ -179,6 +179,7 @@ func serveAccounts(ctx context.Context, group *errgroup.Group, c accountConfig, 
 		return err
 	}
 	mux.HandleFunc("/mcp", registry.workload)
+	verifier.RegisterLocalReviews(mux, registry.installationOwner)
 	verifier.RegisterSource(mux, registry.source)
 	mux.HandleFunc("POST /webhooks/reviews/{owner}/{app}", registry.reviewWebhook)
 	mux.Handle("GET /health", health(ctx, registry.accounts, "/proc/meminfo"))

@@ -2,7 +2,10 @@ package gateway
 
 import (
 	"crypto/rand"
+	"database/sql"
 	_ "embed"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"html/template"
@@ -84,7 +87,8 @@ func reviewStats(j reviews.Job) any {
 	if j.Status == "running" || j.Status == "queued" {
 		end = time.Now()
 	}
-	if j.Created > 0 && (j.Completed > 0 || j.Status == "running" || j.Status == "queued") {
+	// Local timestamps describe submission, not the duration of the review.
+	if j.Kind != "local" && j.Created > 0 && (j.Completed > 0 || j.Status == "running" || j.Status == "queued") {
 		elapsed := end.Sub(time.Unix(0, j.Created))
 		if elapsed >= 0 {
 			v.Elapsed = elapsed.Round(time.Second).String()
@@ -109,6 +113,9 @@ func reviewStats(j reviews.Job) any {
 				}{severity, count})
 			}
 		}
+	}
+	if j.LocalThread != "" {
+		return v // Quince has no usage data for the local review.
 	}
 	cost := j.Cost()
 	credits, estimate, known, estimates := cost.Credits, cost.ProviderEstimate, cost.Known, cost.Estimates
@@ -279,7 +286,42 @@ func reviewUsage(days []reviews.DailyUsage) any {
 	return v
 }
 
+func (g *Gateway) attestation(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if g.Reviews == nil {
+		http.NotFound(w, r)
+		return
+	}
+	j, err := g.Reviews.Review(r.Context(), r.PathValue("id"))
+	if errors.Is(err, sql.ErrNoRows) || err == nil && j.Attestation == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Could not read this review.", http.StatusInternalServerError)
+		return
+	}
+	claim, ok := g.Reviews.VerifyAttestation(j)
+	if !ok {
+		http.Error(w, "Quince could not verify this attestation. Do not rely on it.", http.StatusConflict)
+		return
+	}
+	switch r.URL.Query().Get("download") {
+	case "json":
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", `attachment; filename="quince-`+j.ID+`.json"`)
+		json.NewEncoder(w).Encode(j.Attestation)
+	case "key":
+		w.Header().Set("Content-Type", "application/x-pem-file")
+		w.Header().Set("Content-Disposition", `attachment; filename="quince.pem"`)
+		pem.Encode(w, &pem.Block{Type: "PUBLIC KEY", Bytes: g.Reviews.PublicKeyDER()})
+	default:
+		g.render(w, r, map[string]any{"Start": time.Now(), "Claim": claim, "KeyID": j.Attestation.Signatures[0].KeyID, "Digest": j.AttestationDigest()})
+	}
+}
+
 func (g *Gateway) registerReviews(mux *http.ServeMux) {
+	mux.HandleFunc("GET /integrations/reviews/{id}/attestation", g.attestation)
 	mux.HandleFunc("GET /{$}", g.reviewsPage)
 	mux.HandleFunc("GET /dashboard", g.reviewsPage)
 	mux.HandleFunc("GET /integrations/reviews", func(w http.ResponseWriter, r *http.Request) {
@@ -316,7 +358,7 @@ func (g *Gateway) registerReviews(mux *http.ServeMux) {
 				by = "the owner"
 			}
 			err = g.Reviews.Accept(r.Context(), r.PathValue("id"), by, r.PostForm.Get("reason"))
-			message = "Could not accept these findings. The pull request may have a newer commit; refresh to see its state."
+			message = "Could not accept these findings. The reviewed branch may have changed; refresh to see its state."
 			if errors.Is(err, reviews.ErrReason) {
 				message = fmt.Sprintf("Give a reason of at most %d characters.", reviews.MaxReason)
 			}
@@ -331,10 +373,14 @@ func (g *Gateway) registerReviews(mux *http.ServeMux) {
 			return
 		}
 		destination := "/"
-		if repo, pr := r.URL.Query().Get("repo"), r.URL.Query().Get("pr"); repo != "" && pr != "" {
+		if repo := r.URL.Query().Get("repo"); repo != "" {
 			// Presentation only: actions still use the stored job and its authorization.
 			// Do not retain a status filter that would hide the new attempt.
-			destination += "?" + url.Values{"repo": {repo}, "pr": {pr}}.Encode() + "#review-history"
+			filter := url.Values{"repo": {repo}}
+			if pr := r.URL.Query().Get("pr"); pr != "" {
+				filter.Set("pr", pr)
+			}
+			destination += "?" + filter.Encode() + "#review-history"
 		}
 		http.Redirect(w, r, destination, http.StatusSeeOther)
 	})

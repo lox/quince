@@ -114,6 +114,8 @@ func (f *fakeAmp) Launched(_ context.Context, _ string, titles []string, _ time.
 
 type fakeGitHub struct {
 	mu                sync.Mutex
+	pushResponse      func(string) any
+	branchUnavailable bool
 	checks            map[int64]map[string]any
 	pulls             map[string]pull
 	created, finished int
@@ -179,6 +181,16 @@ func newGitHub(t *testing.T) (*fakeGitHub, *GitHub) {
 			}
 			write(map[string]any{"id": installation, "app_id": appID, "account": map[string]any{"login": owner, "id": installation + 100}})
 			return
+		}
+		if f.pushResponse != nil && r.Method == "GET" {
+			if f.branchUnavailable && strings.Contains(r.URL.Path, "/branches/") {
+				http.Error(w, "unavailable", 503)
+				return
+			}
+			if v := f.pushResponse(strings.TrimPrefix(r.URL.Path, "/repos/lox/repo")); v != nil {
+				write(v)
+				return
+			}
 		}
 		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/repos/"), "/")
 		if len(parts) == 2 {
@@ -777,6 +789,10 @@ func TestSignedLifecycleAndReruns(t *testing.T) {
 	if j.Status != "succeeded" || j.Conclusion != "failure" || j.Omitted != 1 || len(j.Result.Findings) != 1 || j.Result.Findings[0].EndLine != 3 {
 		t.Fatalf("wrong review: %+v", j)
 	}
+	claim, ok := s.VerifyAttestation(j)
+	if !ok || claim.PullRequest != p.Number || claim.HeadCommit != p.Head.SHA || claim.Verdict != "failure" || claim.Omitted != 1 || claim.Scope != "pull-request" {
+		t.Fatal("PR-only review must attest its actual scope and verdict")
+	}
 	f.mu.Lock()
 	check := f.checks[j.CheckID]
 	f.mu.Unlock()
@@ -797,6 +813,9 @@ func TestSignedLifecycleAndReruns(t *testing.T) {
 		t.Fatal(err)
 	}
 	rerun := history(t, s)[0]
+	if rerun.Attestation != nil {
+		t.Fatal("queued rerun inherited the original signature")
+	}
 	if rerun.Context != j.Context || rerun.BaseSHA != j.BaseSHA || rerun.HeadSHA != j.HeadSHA || rerun.CheckID != 0 {
 		t.Fatal("rerun changed frozen context")
 	}
@@ -1800,6 +1819,9 @@ func TestRestartMidReviewPublishesThreadAnswer(t *testing.T) {
 					amp.answer = review
 				}
 				j := maintain()
+				if _, signed := s.VerifyAttestation(j); signed != valid {
+					t.Fatalf("recovered answer: valid=%t signed=%t", valid, signed)
+				}
 				check := f.checks[j.CheckID]
 				output, _ := check["output"].(map[string]any)
 				if valid && (j.Status != "succeeded" || j.Result == nil || len(j.Result.Findings) != 20 || j.Result.Findings[0].Title != "39" || check["conclusion"] != j.Conclusion || output["annotations"] == nil) {
@@ -3071,6 +3093,10 @@ func TestOwnerAcceptsBlockingFindingsOnlyForCurrentHead(t *testing.T) {
 	}
 	if got := history(t, s)[0].Accepted; got == nil || got.By != "Lachlan" || got.Reason != "Known gap" {
 		t.Fatalf("acceptance not recorded: %+v", got)
+	}
+	accepted := history(t, s)[0]
+	if claim, ok := s.VerifyAttestation(accepted); !ok || claim.Verdict != "failure" || !reflect.DeepEqual(accepted.Attestation, j.Attestation) {
+		t.Fatal("owner acceptance changed the original signed review")
 	}
 	if s.Accept(t.Context(), j.ID, "Lachlan", "Again") == nil {
 		t.Fatal("accepted twice")

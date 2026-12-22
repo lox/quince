@@ -68,8 +68,8 @@ Store the key once under a name such as `reviews-bot`. Repositories on the same
 or different installations can share one credential, or use separate service
 accounts for different trust/billing boundaries. Full-access keys start with `sgamp_sa_`.
 The first connection becomes this owner's default. In **Repositories**, use
-**Keep current review status** to pin an account or return to the default without
-turning reviews on. New repositories start off. When you edit only new repositories,
+**Keep reviews off** (or **Keep current review status** for a batch) to pin an account
+or return to the default without turning reviews on. New repositories start off. When you edit only new repositories,
 Quince suggests the default account if it supports projectless reviews. Otherwise
 it suggests pinning the only scoped account, or asks you to choose if there are
 several. Without a scoped account, Quince keeps the mapped default. An account
@@ -123,7 +123,7 @@ and cleanup work. Revoke the old key in Amp only if nothing else uses it.
 
 1. Install the GitHub App on selected repositories. Required repository permissions: **Checks: read/write**,
    **Contents: read**, **Pull requests: read** (plus GitHub's mandatory metadata
-   read). Subscribe to **Pull request**, **Check run** and **Check suite** events.
+   read). Subscribe to **Pull request**, **Check run**, **Check suite** and **Push** events.
    GitHub sends **Re-run all checks** as a **Check suite** rerequest.
 2. In **Connections → Connect GitHub**, confirm the accounts you administer.
    Choose a saved Amp service account or save a new key. Neither action
@@ -261,16 +261,20 @@ later usage collection; this is not a billing-date ledger. Totals show usage
 coverage and mark missing attempts as partial. Expand the daily breakdown for
 exact values; a dash means no reported usage, not zero. Refresh to update.
 
-- Signed `opened`, `reopened`, `synchronize` and `ready_for_review` events enqueue
+- [Trunk reviews](customer-guide.md#can-i-push-straight-to-main) use signed pushes to the protected default branch. The repository owner authorizes its writers to spend credits. No GitHub writer permissions are required for Quince beyond Checks write. Projectless reviewers get the same thread-bound source grant, using the two push endpoints. Snapshot reviews never request tests.
+- Every five minutes Quince checks for missing pushes on the protected branch. It gives delayed webhooks another scan to arrive, waits for pending reviews and stops each recovered range before the next known push. Failed and cancelled ranges stay in history for manual rerun. Quince skips them during recovery without treating them as passes. An aggregate comparison doesn't certify intermediate commits. A reported reset or a change to a different protected default branch stops trunk and local reviews. Quince records **Trunk coverage interrupted** in review history. Disable and re-enable trunk reviews to start from the current protected tip.
+- Snapshot evidence lives in the encrypted review ledger with a customer-scoped lookup index. Quince compares the merge-base and head trees under the same repository assignment and review instructions. It never chains separate results or reuses owner acceptance. Bump `contentVersion` when changing reviewer modes, validation or escalation policy outside the prompt. After changing the service account's model externally, reset the repository's trunk baseline to invalidate previous evidence.
+- For repositories with PR reviews enabled, signed `opened`, `reopened`, `synchronize` and `ready_for_review` events enqueue
   non-draft PRs. `closed` and `converted_to_draft` are accepted; the live GitHub
   state check cancels closed/draft work, so delayed events cannot cancel a reopened
   PR. Other actions do not launch reviews. Delivery IDs deduplicate; an active, unapproved or unknown head cannot
   be enqueued again. GitHub's **Re-run** on the Quince check and **Re-run all
   checks** (a `check_suite` rerequest) both rerun the head's latest review; the
   suite's own checks name its PRs, so fork PRs rerun too.
-  Explicit reruns use stored base/head SHAs and PR text, while
+  Explicit reruns use stored base/head SHAs and the current review scope, while
   reauthorising against current mappings/settings. Superseded heads do not execute.
-- A new head on a PR that already has a successful review is an incremental
+- **Both** reviews the full PR diff without PR text or previous findings so the same change can reuse the review on the protected default branch.
+- With **Pull requests**, a new head on a PR that already has a successful review is an incremental
   re-review: the job freezes that review's head and published findings, and the
   prompt asks for an in-depth review of the changes since, a re-check of each
   earlier finding and the complete set of findings for the PR. A force-push or
@@ -297,7 +301,10 @@ exact values; a dash means no reported usage, not zero. Refresh to update.
   the source check publisher so discarded claims do not remain in the summary.
   If the publication checkpoint fails, closing the check sends only a failure or
   cancellation message, never the findings; any computed result stays in history.
-- Safe GitHub reads retry at most three times. Check creation/publication never
+- Safe GitHub reads make up to three attempts. If GitHub times out, drops the
+  connection or returns a server error before Quince tries to create a trunk
+  check, Quince retries the same push after two minutes, then four minutes later.
+  After that, rerun the failed review from history. Check creation/publication never
   automatically replays an ambiguous write. Definite HTTP rejections (such as
   401/403/422) fail the job without pausing the account; timeouts, transport errors
   and server errors remain ambiguous. Only an explicit terminal transient
@@ -383,7 +390,7 @@ exact values; a dash means no reported usage, not zero. Refresh to update.
 
 ## Inspect reviews from an agent
 
-The standalone `/mcp` endpoint exposes exactly two read-only tools. They admit only the account owner’s own Amp threads and read only that account’s reviews. Private, thread-group-shared
+The standalone `/mcp` endpoint includes two read-only tools. They admit only the account owner’s own Amp threads and read only that account’s reviews. Private, thread-group-shared
 and workspace-shared threads can read them, so workspace members who can open
 such a thread see its review state, including findings on private repositories.
 Public threads are refused.
@@ -404,3 +411,26 @@ partial or missing total is visible; a thread's `credits_usd` is null until its
 usage is recorded. Neither tool returns the PR body or any
 credential. Resolving, accepting, rerunning, cancelling and closing checks stay
 in the browser.
+
+## Verify a signed review
+
+Open a review, choose **Verify signature**, then **Download attestation**. Get the Ed25519 public key from **Verification details** on the expected account over a trusted connection. Pin that key. Don’t accept a replacement supplied alongside a report. The [offline verifier](reviews/verify.mjs) needs Node.js and no packages:
+
+```sh
+node docs/reviews/verify.mjs quince.pem review.json
+node docs/reviews/verify.mjs quince.pem coverage.json original.json
+```
+
+The second command verifies both signatures and the link between statements. Exit zero means the signatures and supplied link check out. It does **not** mean approval or freshness. Check the repository ID, commits, policy and verdict yourself. For snapshot coverage, compare the two trees with `git rev-parse <merge-base>^{tree} <head>^{tree}`. Check Quince for superseding reviews. A local submission records the authenticated Amp user and their claim; only a hosted review records a Quince-run review. A no-change statement records identical trees. Neither coverage nor no-change represents a new reviewer run.
+
+Quince stores a DSSE envelope with the encrypted review. Its in-toto v1 statement names the head commit and uses the Quince `https://quince.sh/attestations/review/v1` predicate. PR-only reviews include the frozen PR coordinates and any incremental starting head, and are never reusable. Snapshot reviews include the merge base and both trees. The result digest covers the stored summary and findings encoded as Go JSON. The source digest hashes the original signed payload bytes. The file excludes source code, finding text and private thread IDs, but includes repository metadata and, for local submissions, the submitter ID.
+
+Each account has a separate encrypted signing seed. Keep it with the database and storage key during backups and transfers. The key ID is the SHA-256 fingerprint of the public key’s DER SubjectPublicKeyInfo. This is an account signature, not a GitHub or Sigstore publication. History from before signing remains unsigned and cannot satisfy reuse.
+
+## Record a local review
+
+The [Amp plugin](trunk/setup.md) uses `local_review_policy` and `record_local_review` in a private, single-user thread. Amp-linked owners use `/mcp` for any repository with trunk reviews enabled. GitHub signups use `/mcp/local/{installation}`, which exposes only those two tools. The installation selects the account. Only the Amp user named on the repository can submit through this endpoint. A blank ID allows no submissions. Quince checks the verified caller and current repository settings on both calls.
+
+The plugin sends the commit and tree IDs, then records the separate reviewer thread ID and report against that policy. This trusts the submitting user, not a signed statement from the reviewer. Quince does not fetch the local code, control the developer's thread or collect its usage. Report text can contain code and can appear on GitHub when the change lands. A local receipt never satisfies a PR check.
+
+Quince signs and publishes each local finding on its first line, even if the reviewer selected a range. For trunk, Quince checks GitHub’s trees, verifies that each first line changed and recomputes the verdict. It runs a hosted review if a finding starts outside the patch, the report needs escalation or it reaches the publication limit.
