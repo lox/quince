@@ -308,9 +308,6 @@ func (g *githubSession) createCheck(ctx context.Context, j Job) (int64, error) {
 	if j.Kind != "" {
 		body["name"] = "Quince / " + j.Kind
 	}
-	if j.Kind == "candidate" {
-		body["output"] = map[string]string{"title": "Reviewing candidate", "summary": "Candidate: " + j.Context.HeadRef}
-	}
 	err := g.request(ctx, "POST", "/check-runs", body, &check)
 	if err == nil && check.ID <= 0 {
 		err = errors.New("GitHub returned no check ID")
@@ -368,11 +365,10 @@ func (g *githubSession) finish(ctx context.Context, j Job, conclusion, message s
 		}
 		output = map[string]any{"title": fmt.Sprintf("%d blocking, %d advisory issues", blocking, len(annotations)-blocking), "summary": j.Result.Summary, "annotations": annotations}
 	}
-	if j.ReusedFrom != "" {
+	if j.LocalThread != "" {
+		output["summary"] = fmt.Sprintf("Trusted local Amp review (%s). Both Git trees match. No hosted review ran.\n\n%s", j.ReusedFrom, output["summary"])
+	} else if j.ReusedFrom != "" {
 		output["summary"] = fmt.Sprintf("Identical snapshots reviewed by Quince (%s). No new Amp run.\n\n%s", j.ReusedFrom, output["summary"])
-	}
-	if j.Kind == "candidate" {
-		output["summary"] = fmt.Sprintf("Candidate: %s\n\n%s", j.Context.HeadRef, output["summary"])
 	}
 	if j.Event == "reconcile.trunk" {
 		output["summary"] = fmt.Sprintf("Recovered aggregate %.8s..%.8s.\n\n%s", j.BaseSHA, j.HeadSHA, output["summary"])

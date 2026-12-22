@@ -12,8 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Review tools let the owner's agents read review state. They never change
-// it: resolving, accepting, rerunning and cancelling stay in the browser.
+// Resolving, accepting, rerunning and cancelling stay in the browser.
 
 type listReviewsInput struct {
 	Repository string `json:"repository,omitempty" jsonschema:"exact owner/name; empty matches all"`
@@ -36,6 +35,7 @@ type reviewSummary struct {
 	HeadSHA     string         `json:"head_sha"`
 	ContentOnly bool           `json:"content_only,omitempty"`
 	ReusedFrom  string         `json:"reused_from,omitempty"`
+	LocalThread string         `json:"local_thread,omitempty"`
 	NoChange    bool           `json:"no_change,omitempty"`
 	Status      string         `json:"status"`
 	Phase       string         `json:"phase,omitempty"`
@@ -98,7 +98,33 @@ type reviewList struct {
 	Reviews  []reviewSummary `json:"reviews"`
 }
 
+func registerLocalTools(s *mcp.Server, resolve func(context.Context) (*reviews.Service, reviews.LocalCaller, error)) {
+	mcp.AddTool(s, &mcp.Tool{Name: "local_review_policy", Description: "For the Quince plugin: get the current review instructions and policy for a committed local snapshot. Does not start a review."}, func(ctx context.Context, _ *mcp.CallToolRequest, in reviews.LocalSnapshot) (*mcp.CallToolResult, any, error) {
+		service, caller, err := resolve(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		policy, err := service.LocalReviewPolicy(ctx, caller, in)
+		return nil, policy, err
+	})
+	mcp.AddTool(s, &mcp.Tool{Name: "record_local_review", Description: "For the Quince plugin only. Store a separate local Amp reviewer's unmodified JSON result and thread ID. A matching trunk push may publish these findings and skip hosted review. Never invent a review or submit your own verdict."}, func(ctx context.Context, _ *mcp.CallToolRequest, in reviews.LocalReview) (*mcp.CallToolResult, any, error) {
+		service, caller, err := resolve(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		receipt, err := service.RecordLocalReview(ctx, caller, in)
+		return nil, receipt, err
+	})
+}
+
 func (g *Gateway) registerReviewTools(s *mcp.Server) {
+	registerLocalTools(s, func(ctx context.Context) (*reviews.Service, reviews.LocalCaller, error) {
+		identity, err := g.agent(ctx)
+		if err != nil {
+			return nil, reviews.LocalCaller{}, err
+		}
+		return identity.localReviewer(g.Reviews, 0)
+	})
 	mcp.AddTool(s, &mcp.Tool{Name: "list_reviews", Description: "Read this account's code reviews, newest first, up to 100. Filters match exactly. Also reports paused_by, the unknown review that stops new reviews from starting until the owner resolves it, and running and queued counts. Read-only: the owner resolves, accepts, reruns and cancels reviews on the Quince home page."}, func(ctx context.Context, _ *mcp.CallToolRequest, in listReviewsInput) (*mcp.CallToolResult, any, error) {
 		if err := g.reviewReader(ctx); err != nil {
 			return nil, nil, err
@@ -159,6 +185,16 @@ func (g *Gateway) registerReviewTools(s *mcp.Server) {
 	})
 }
 
+func (identity ampIdentity) localReviewer(service *reviews.Service, installation int64) (*reviews.Service, reviews.LocalCaller, error) {
+	if identity.ThreadVisibility != "private" || identity.ThreadMultiplayer == nil || *identity.ThreadMultiplayer || identity.ThreadNonOwnerCanInfluence == nil || *identity.ThreadNonOwnerCanInfluence {
+		return nil, reviews.LocalCaller{}, errors.New("local reviews require a private, owner-only Amp thread")
+	}
+	if service == nil || service.Deleted() {
+		return nil, reviews.LocalCaller{}, errors.New("reviews unavailable")
+	}
+	return service, reviews.LocalCaller{UserID: identity.UserID, ThreadID: identity.ThreadID, InstallationID: installation}, nil
+}
+
 // reviewReader admits the owner's private and workspace-shared threads, where
 // review data stays inside the workspace. Public threads, and any visibility
 // the gateway does not know, are refused.
@@ -178,7 +214,7 @@ func summarizeReview(j reviews.Job) reviewSummary {
 	c := j.Cost()
 	v := reviewSummary{ID: j.ID, Repository: j.Repository, Number: j.Number, HeadSHA: j.HeadSHA, Status: j.Status, Phase: j.Phase, Error: j.Error, Conclusion: j.Conclusion,
 		Kind: j.Kind, BaseRef: j.Context.BaseRef, HeadRef: j.Context.HeadRef, BaseSHA: j.BaseSHA,
-		ContentOnly: j.ContentOnly, ReusedFrom: j.ReusedFrom, NoChange: j.NoChange,
+		ContentOnly: j.ContentOnly, ReusedFrom: j.ReusedFrom, LocalThread: j.LocalThread, NoChange: j.NoChange,
 		Created: reviewInstant(time.Unix(0, j.Created)),
 		Cost:    reviewCost{CreditsUSD: c.Credits, ProviderEstimateUSD: c.ProviderEstimate, Attempts: len(j.Threads), AttemptsWithUsage: c.Known, AttemptsWithEstimate: c.Estimates}}
 	// Created and Started are nanoseconds; Completed and Accepted.At are seconds.

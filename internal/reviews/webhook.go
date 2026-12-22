@@ -146,23 +146,15 @@ func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner fu
 	}
 	switch r.Header.Get("X-GitHub-Event") {
 	case "push":
-		if !a.Trunk || !strings.HasPrefix(event.Ref, "refs/heads/") {
+		if !a.Trunk || event.Ref != "refs/heads/"+a.TrunkRef {
 			break
 		}
-		ref := strings.TrimPrefix(event.Ref, "refs/heads/")
-		kind, base := "trunk", event.Before
-		if ref != a.TrunkRef {
-			parts := candidateRef.FindStringSubmatch(ref)
-			if !event.Created || len(parts) == 0 {
-				break
-			}
-			kind, base = "candidate", parts[1]
-		} else if event.Forced || event.Created || event.Deleted {
+		if event.Forced || event.Created || event.Deleted {
 			err = s.markGap(r.Context(), a, strings.ToLower(event.Repository.FullName), event.After, delivery)
 			break
 		}
-		j := pushJob(a, strings.ToLower(event.Repository.FullName), kind, base, event.After, ref)
-		if !validJob(j) || base == event.After {
+		j := pushJob(a, strings.ToLower(event.Repository.FullName), "trunk", event.Before, event.After, a.TrunkRef)
+		if !validJob(j) || event.Before == event.After {
 			http.Error(w, "invalid push", 400)
 			return
 		}

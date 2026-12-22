@@ -1,4 +1,23 @@
 (() => {
+  const scope = document.querySelector('select[name="scope"]');
+  if (scope) {
+    const trust = scope.form.elements.trust_local;
+    const user = scope.form.elements.local_user;
+    function updateTrust() {
+      trust.disabled = scope.value === 'pr' || scope.form.elements.action.value === 'disable';
+      if (scope.value === 'pr') trust.checked = false;
+      if (user) {
+        user.required = trust.checked && !trust.disabled;
+        user.disabled = !user.required;
+        document.querySelector('#local-setup').hidden = user.disabled;
+      }
+    }
+    scope.form.addEventListener('change', updateTrust);
+    window.addEventListener('pageshow', updateTrust);
+    updateTrust();
+    return;
+  }
+
   const rows = [...document.querySelectorAll('.ws-repo')];
   const search = document.querySelector('#search');
   const owner = document.querySelector('#owner');

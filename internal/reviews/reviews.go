@@ -40,6 +40,8 @@ type App struct {
 	Trunk                             bool   `json:",omitempty"`
 	SkipPR                            bool   `json:",omitempty"`
 	ContentOnly                       bool   `json:",omitempty"`
+	TrustLocal                        bool   `json:",omitempty"`
+	LocalUser                         string `json:",omitempty"`
 	TrunkRef                          string `json:",omitempty"`
 	TrunkStart                        string `json:",omitempty"`
 	TrunkEpoch                        string `json:",omitempty"`
@@ -101,6 +103,7 @@ type Job struct {
 	ContentOnly                           bool   `json:",omitempty"`
 	BaseTree, HeadTree                    string `json:",omitempty"`
 	Evidence, ResultDigest, ReusedFrom    string `json:",omitempty"`
+	LocalThread                           string `json:",omitempty"`
 	NoChange                              bool   `json:",omitempty"`
 	BaseSHA, HeadSHA, Project             string
 	MergeBase                             string `json:",omitempty"`
@@ -592,7 +595,7 @@ func (s *Service) previous(ctx context.Context, j Job) (*Previous, error) {
 }
 
 func validJob(j Job) bool {
-	return j.RepositoryID > 0 && (j.Number > 0 || j.Kind == "trunk" || j.Kind == "candidate") && validRepository(j.Repository) && shaPattern.MatchString(j.BaseSHA) && shaPattern.MatchString(j.HeadSHA) && len(j.Context.Title) > 0 && len(j.Context.Title) <= 1024 && len(j.Context.Body) <= 65536 && len(j.Context.BaseRef) > 0 && len(j.Context.BaseRef) <= 1000 && len(j.Context.HeadRef) > 0 && len(j.Context.HeadRef) <= 1000
+	return j.RepositoryID > 0 && (j.Number > 0 || j.Kind == "trunk") && validRepository(j.Repository) && shaPattern.MatchString(j.BaseSHA) && shaPattern.MatchString(j.HeadSHA) && len(j.Context.Title) > 0 && len(j.Context.Title) <= 1024 && len(j.Context.Body) <= 65536 && len(j.Context.BaseRef) > 0 && len(j.Context.BaseRef) <= 1000 && len(j.Context.HeadRef) > 0 && len(j.Context.HeadRef) <= 1000
 }
 
 // Approve releases only the frozen job the owner inspected. The worker checks
@@ -650,7 +653,7 @@ func (s *Service) rerun(ctx context.Context, id, delivery string, ack bool, chec
 	j.ID, j.CheckID, j.Threads, j.Result, j.Attempts, j.Error, j.Phase, j.Conclusion, j.Completed, j.CleanupAt, j.Started, j.Attempted, j.Stopped, j.Previous, j.Escalation, j.Accepted = "", 0, nil, nil, 0, "", "", "", 0, 0, 0, 0, false, nil, nil, nil
 	j.Delivery, j.Event, j.Pauses = delivery, "check_run.rerequested", nil
 	j.ReusedFrom, j.ResultDigest, j.NoChange, j.Omitted = "", "", false, 0
-	j.Evidence = ""
+	j.Evidence, j.LocalThread = "", ""
 	return s.enqueue(ctx, a, j)
 }
 

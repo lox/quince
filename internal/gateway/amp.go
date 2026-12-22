@@ -13,6 +13,7 @@ import (
 
 	"ampcode.com/lox/quince/internal/reviews"
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/net/idna"
 )
 
@@ -142,6 +143,34 @@ func CanonicalOrigin(raw string) (string, error) {
 }
 
 func (g *Gateway) ampAuthenticated(verifier *oidc.IDTokenVerifier, next http.Handler) http.Handler {
+	return verifiedMCP(verifier, func(id ampIdentity) bool { return id.agentOf(g.cfg.AmpUserID) }, next)
+}
+
+// RegisterLocalReviews gives GitHub signups a submission-only MCP server.
+// The installation selects a ledger. Each call checks the verified user
+// against the repository's current grant under the configuration lock.
+func (v *AmpVerifier) RegisterLocalReviews(mux *http.ServeMux, owner func(int64) *reviews.Service) {
+	type installationKey struct{}
+	s := mcp.NewServer(&mcp.Implementation{Name: "quince", Version: "1"}, nil)
+	registerLocalTools(s, func(ctx context.Context) (*reviews.Service, reviews.LocalCaller, error) {
+		id := ctx.Value(installationKey{}).(int64)
+		identity := ctx.Value(ampIdentityKey{}).(ampIdentity)
+		return identity.localReviewer(owner(id), id)
+	})
+	h := serveMCP(s)
+	mux.Handle("/mcp/local/{installation}", verifiedMCP(v.verifier, func(identity ampIdentity) bool {
+		return identity.UserID != "" && reviews.ValidThreadID(identity.ThreadID)
+	}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("installation"), 10, 64)
+		if err != nil || id <= 0 {
+			http.NotFound(w, r)
+			return
+		}
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), installationKey{}, id)))
+	})))
+}
+
+func verifiedMCP(verifier *oidc.IDTokenVerifier, admit func(ampIdentity) bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if ok && len(raw) <= 16384 {
@@ -151,7 +180,7 @@ func (g *Gateway) ampAuthenticated(verifier *oidc.IDTokenVerifier, next http.Han
 			var identity ampIdentity
 			if err == nil && token.Subject != "" && token.Claims(&identity) == nil &&
 				identity.Subject == token.Subject &&
-				identity.agentOf(g.cfg.AmpUserID) &&
+				admit(identity) &&
 				identity.TokenUse == "mcp" {
 				next.ServeHTTP(w, r.WithContext(withAmpIdentity(r.Context(), identity)))
 				return

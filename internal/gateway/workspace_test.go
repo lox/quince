@@ -485,38 +485,123 @@ func TestRepositoryReviewScope(t *testing.T) {
 	post("confirm", 303)
 	form.Set("action", "assign")
 	form.Set("scope", "content")
+	if strings.Contains(post("preview", 200), `name="trust_local"`) {
+		t.Fatal("local trust must default to off")
+	}
+	form.Set("trust_local", "on")
 	preview := post("preview", 200)
-	for _, text := range []string{`name="scope" value="content"`, "quince/review/*", "trusted writers", "content-only"} {
+	for _, text := range []string{`name="scope" value="content"`, `name="trust_local" value="on"`, `name="confirm_local" required`, "skip hosted review", "trusted writers", "content-only"} {
 		if !strings.Contains(preview, text) {
 			t.Fatalf("missing %q from confirmation", text)
 		}
 	}
-	if !strings.Contains(post("back", 200), `value="content" selected`) {
-		t.Fatal("back lost selected scope")
+	if back := post("back", 200); !strings.Contains(back, `value="content" selected`) || !strings.Contains(back, `name="trust_local" checked`) {
+		t.Fatal("back lost selected scope or local trust")
 	}
 	post("confirm", 400)
 	form.Set("billing", "on")
+	post("confirm", 400)
+	form.Set("confirm_local", "on")
 	for _, tc := range []struct {
-		scope                  string
-		trunk, skipPR, content bool
+		scope                         string
+		trunk, skipPR, content, trust bool
 	}{
-		{"content", true, false, true}, {"", true, false, true}, {"trunk", true, true, false},
-		{"both", true, false, false}, {"pr", false, false, false},
+		{"content", true, false, true, true}, {"", true, false, true, true}, {"trunk", true, true, false, false},
+		{"both", true, false, false, true}, {"pr", false, false, false, false},
 	} {
 		if tc.scope == "" {
+			form.Del("trust_local")
 			form.Del("scope")
 			form.Set("minutes", "45")
 		} else {
 			form.Set("scope", tc.scope)
+			if tc.scope == "both" {
+				form.Set("trust_local", "on")
+			}
 		}
 		post("confirm", 303)
 		r := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]
-		if r.Trunk != tc.trunk || r.SkipPR != tc.skipPR || r.ContentOnly != tc.content {
+		if r.Trunk != tc.trunk || r.SkipPR != tc.skipPR || r.ContentOnly != tc.content || r.TrustLocal != tc.trust {
 			t.Fatalf("scope %q: %+v", tc.scope, r)
 		}
 	}
 	form.Set("scope", "invalid")
 	post("confirm", 400)
+}
+
+func TestRepositoryLocalUser(t *testing.T) {
+	g, st, in := workspaceFixture(t, &reviews.GitHub{})
+	h, cookie := adminUI(t, g)
+	g.cfg.BaseURL = "https://quince.example"
+	form := url.Values{"repository": {"lox/repo"}, "action": {"assign"}, "account": {"old"}, "project:lox/repo": {reviews.Projectless}, "billing": {"on"}}
+	post := func(step string, want int) string {
+		t.Helper()
+		_, rev := g.Reviews.Snapshot()
+		form.Set("revision", rev)
+		form.Set("step", step)
+		w := formRequest(h, cookie, "POST", "/repositories", form)
+		if w.Code != want {
+			t.Fatalf("%s: HTTP %d, want %d", step, w.Code, want)
+		}
+		return w.Body.String()
+	}
+	if strings.Contains(post("", 200), `name="local_user"`) {
+		t.Fatal("linked owner was asked for an Amp user ID")
+	}
+	// GitHub signups use a scoped token and have no linked Amp identity.
+	original := http.DefaultTransport
+	http.DefaultTransport = scopedActor{}
+	t.Cleanup(func() { http.DefaultTransport = original })
+	in.Installations = in.Installations[:1]
+	in.Installations[0].Repositories = []reviews.Repository{{ID: 44, Name: "lox/repo", Project: reviews.Projectless}}
+	raw, err := json.Marshal(reviews.Configuration{Version: 2, Integrations: map[string]reviews.Integration{"shared": in}, Credentials: map[string]string{"old": "amp_pat_fixture"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveToken(t.Context(), store.KeyReviewsConfig, raw); err != nil {
+		t.Fatal(err)
+	}
+	primary := g.Reviews
+	g.Reviews, err = reviews.New(t.Context(), "github:111", st, reviews.CLI{Binary: "/nonexistent"}, &reviews.GitHub{}, semaphore.NewWeighted(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Reviews.ShareApp(t.Context(), primary, true); err != nil {
+		t.Fatal(err)
+	}
+	g.Reviews.SetSourceURL("https://quince.example/review-source")
+	g.cfg.AmpUserID = ""
+	edit := post("", 200)
+	for _, want := range []string{`name="local_user"`, "https://quince.example/mcp/local/11", "workload identity"} {
+		if !strings.Contains(edit, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	form.Set("scope", "both")
+	form.Set("trust_local", "on")
+	form.Set("confirm_local", "on")
+	for _, invalid := range []string{"", "user_", "user_a-b", "other123"} {
+		form.Set("local_user", invalid)
+		post("confirm", 400)
+	}
+	for _, id := range []string{"user_Test1", "user_Test2"} {
+		form.Set("local_user", id)
+		form.Del("confirm_local")
+		if preview := post("preview", 200); !strings.Contains(preview, `<code>`+id+`</code>`) || !strings.Contains(preview, `name="confirm_local" required`) {
+			t.Fatal("missing local identity confirmation")
+		}
+		post("confirm", 400)
+		form.Set("confirm_local", "on")
+		post("confirm", 303)
+		if got := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]; !got.TrustLocal || got.LocalUser != id {
+			t.Fatalf("local trust not saved: %+v", got)
+		}
+	}
+	form.Del("trust_local")
+	post("confirm", 303)
+	if got := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]; got.TrustLocal || got.LocalUser != "" {
+		t.Fatalf("local trust not cleared: %+v", got)
+	}
 }
 
 func TestWorkspaceConfirmation(t *testing.T) {

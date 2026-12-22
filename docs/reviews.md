@@ -261,8 +261,8 @@ later usage collection; this is not a billing-date ledger. Totals show usage
 coverage and mark missing attempts as partial. Expand the daily breakdown for
 exact values; a dash means no reported usage, not zero. Refresh to update.
 
-- [Trunk reviews](customer-guide.md#can-i-push-straight-to-main) use signed pushes to the protected default branch or creation of a [candidate branch](trunk/setup.md). The repository owner authorizes its writers to spend credits. Branch protection alone does not restrict candidate creation. No GitHub writer permissions are required for Quince beyond Checks write. Projectless reviewers get the same thread-bound source grant, using the two push endpoints. Snapshot reviews never request tests.
-- Every five minutes Quince checks for missing pushes on the protected branch. It waits for pending reviews before recovering the next missing range. Failed and cancelled ranges stay in history for manual rerun. Quince skips them during recovery without treating them as passes. An aggregate comparison doesn't certify intermediate commits. A reported reset stops trunk and candidate reviews. Inspect the history and disable then re-enable trunk to pin a fresh baseline. Do the same after changing the default branch.
+- [Trunk reviews](customer-guide.md#can-i-push-straight-to-main) use signed pushes to the protected default branch. The repository owner authorizes its writers to spend credits. No GitHub writer permissions are required for Quince beyond Checks write. Projectless reviewers get the same thread-bound source grant, using the two push endpoints. Snapshot reviews never request tests.
+- Every five minutes Quince checks for missing pushes on the protected branch. It waits for pending reviews before recovering the next missing range. Failed and cancelled ranges stay in history for manual rerun. Quince skips them during recovery without treating them as passes. An aggregate comparison doesn't certify intermediate commits. A reported reset stops trunk and local reviews. Inspect the history and disable then re-enable trunk to pin a fresh baseline. Do the same after changing the default branch.
 - Snapshot evidence lives in the encrypted review ledger with a customer-scoped lookup index. Quince compares the merge-base and head trees under the same repository assignment and review instructions. It never chains separate results or reuses owner acceptance. Bump `contentVersion` when changing reviewer modes, validation or escalation policy outside the prompt. After changing the service account's model externally, reset the repository's trunk baseline to invalidate previous evidence.
 - For repositories with PR reviews enabled, signed `opened`, `reopened`, `synchronize` and `ready_for_review` events enqueue
   non-draft PRs. `closed` and `converted_to_draft` are accepted; the live GitHub
@@ -386,7 +386,7 @@ exact values; a dash means no reported usage, not zero. Refresh to update.
 
 ## Inspect reviews from an agent
 
-The standalone `/mcp` endpoint exposes exactly two read-only tools. They admit only the account owner’s own Amp threads and read only that account’s reviews. Private, thread-group-shared
+The standalone `/mcp` endpoint includes two read-only tools. They admit only the account owner’s own Amp threads and read only that account’s reviews. Private, thread-group-shared
 and workspace-shared threads can read them, so workspace members who can open
 such a thread see its review state, including findings on private repositories.
 Public threads are refused.
@@ -407,3 +407,9 @@ partial or missing total is visible; a thread's `credits_usd` is null until its
 usage is recorded. Neither tool returns the PR body or any
 credential. Resolving, accepting, rerunning, cancelling and closing checks stay
 in the browser.
+
+## Record a local review
+
+The [Amp plugin](trunk/setup.md) uses `local_review_policy` and `record_local_review` in a private, single-user thread. Amp-linked owners use `/mcp`. GitHub signups use `/mcp/local/{installation}`, which exposes only those two tools. The installation selects the account. The repository owner must separately enable trust for a specific Amp user. Quince checks the verified caller and current repository settings on both calls.
+
+The plugin sends the commit and tree IDs, then records the separate reviewer thread ID and report against that policy. This trusts the submitting user, not a signed statement from the reviewer. Quince does not fetch the local code, control the developer's thread or collect its usage. Report text can contain code and can appear on GitHub when the change lands. A local receipt never satisfies a PR check. For trunk, Quince checks GitHub's trees and changed lines, recomputes the verdict and runs a hosted review if the report needs escalation, reaches the publication limit or cannot be anchored.

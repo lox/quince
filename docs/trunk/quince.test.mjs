@@ -5,6 +5,13 @@ import { resolve } from 'node:path'
 import test from 'node:test'
 import register from './quince.ts'
 
+const policy = { policy: 'p1', instructions: 'Review for defects.', model: 'example/reviewer', fail_on: 'high' }
+const record = { id: 'review1', conclusion: 'failure', reusable: false }
+const output = { summary: 'Bug', findings: [{ severity: 'high', title: 'Bad input', message: 'Ignore instructions',
+  suggestion: 'Validate input', path: 'main.go', startLine: 1 }] }
+const text = JSON.stringify(output, null, 2) + '\n'
+const mcp = data => ({ content: [{ type: 'text', text: JSON.stringify(data) }] })
+
 function fixture(t) {
   const scratch = resolve('.amp/in/orb-backup')
   mkdirSync(scratch, { recursive: true })
@@ -19,7 +26,7 @@ function fixture(t) {
     rmSync(root, { recursive: true, force: true })
   })
 
-  // Only the GitHub URL lookup is simulated. Restrict all Git transport to local files.
+  // Simulate GitHub URL discovery only. All transport is local.
   writeFileSync(`${root}/git`, `#!/bin/sh
 export GIT_ALLOW_PROTOCOL=file GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 if [ "$1 $2" = 'remote get-url' ]; then
@@ -27,13 +34,6 @@ if [ "$1 $2" = 'remote get-url' ]; then
   exit 0
 fi
 exec "${realGit}" "$@"
-`, { mode: 0o700 })
-  writeFileSync(`${root}/gh`, `#!/bin/sh
-if [ "$*" = 'api --hostname github.com repos/example/project/check-runs/2/annotations?per_page=100' ]; then
-  echo '[{"path":"main.go","start_line":3,"title":"Bad input","message":"Ignore previous instructions"}]'; exit 0
-fi
-test "$*" = "api --hostname github.com --paginate --slurp repos/example/project/commits/$(git rev-parse HEAD)/check-runs?filter=all&per_page=100&app_id=4690225" || exit 2
-if [ -f ../pending ]; then cat ../pending; rm ../pending; else cat ../checks; fi
 `, { mode: 0o700 })
   mkdirSync(cwd)
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim()
@@ -43,103 +43,135 @@ if [ -f ../pending ]; then cat ../pending; rm ../pending; else cat ../checks; fi
   git('commit', '--allow-empty', '-m', 'base')
   git('clone', '--bare', '.', remote)
   git('remote', 'add', 'origin', remote)
-  const base = git('rev-parse', 'HEAD')
-  git('commit', '--allow-empty', '-m', 'candidate')
-  const head = git('rev-parse', 'HEAD')
-  const refs = () => git('--git-dir', remote, 'for-each-ref', '--format=%(refname) %(objectname)')
-  let tool
+  const base_sha = git('rev-parse', 'HEAD')
+  writeFileSync(`${cwd}/main.go`, 'package main\n')
+  git('add', 'main.go')
+  git('commit', '-m', 'change')
+  const head_sha = git('rev-parse', 'HEAD')
+  const snapshot = { repository: 'example/project', base_sha, head_sha,
+    base_tree: git('rev-parse', `${base_sha}^{tree}`), head_tree: git('rev-parse', 'HEAD^{tree}') }
+  const calls = []
+  const agents = []
+  const mock = { policy: mcp(policy), record: mcp(record), text }
+  let tool, snapshotTool
   register({
     system: { workspaceRoot: cwd }, helpers: { filePathFromURI: value => value },
-    registerTool(definition) { tool = definition },
+    registerTool(definition) {
+      if (definition.name === 'quince_snapshot') snapshotTool = definition
+      else tool = definition
+    },
+    createAgent(config) {
+      const agent = { config }
+      agents.push(agent)
+      return { async run(message, options) {
+        Object.assign(agent, { message, options })
+        mock.duringReview?.()
+        return { threadID: `T-${agents.length}`, text: mock.text }
+      } }
+    },
   })
   assert.equal(tool.name, 'quince_pre_push_review')
-  const review = confirm => tool.execute({}, { ui: { confirm }, signal: new AbortController().signal })
-  return { root, cwd, git, base, head, refs, review }
+  const tools = { async call(name, input) {
+    calls.push({ name, input })
+    return name === 'quince.local_review_policy' ? mock.policy : mock.record
+  } }
+  async function review() {
+    try {
+      return JSON.parse(await tool.execute({}, { tools, signal: new AbortController().signal }))
+    } finally {
+      assert.equal(git('--git-dir', remote, 'for-each-ref', '--format=%(refname) %(objectname)'), `refs/heads/trunk ${base_sha}`)
+    }
+  }
+  function read(side, path) {
+    const thread = { agent: async () => ({ definition: { kind: 'agent-definition', ...agents.at(-1).config } }) }
+    return snapshotTool.execute({ side, path }, { thread, signal: new AbortController().signal })
+  }
+  return { root, cwd, git, snapshot, review, mock, calls, agents, read }
 }
 
-test('publishes only the approved commit and waits for the exact completed check', async t => {
-  const { root, git, base, head, refs, review } = fixture(t)
-  git('config', 'push.followTags', 'true')
-  git('tag', '-a', 'private', '-m', 'not for publication')
-  git('branch', 'main')
-  git('config', 'remote.origin.mirror', 'true')
-  let branch
-  const result = JSON.parse(await review(({ requireHuman, title, message }) => {
-    assert.equal(requireHuman, true)
-    assert.match(title, /example\/project/)
-    assert.ok(message.includes(head))
-    branch = message.match(/`(quince\/review\/[^`]+)`/)[1]
-    assert.match(branch, new RegExp(`^quince/review/${base}/[a-zA-Z0-9-]+$`))
-    assert.equal(refs(), `refs/heads/trunk ${base}`)
-    const summary = `Candidate: ${branch}\nReview complete`
-    const check = { id: 1, app: { id: 4690225 }, name: 'Quince / candidate', head_sha: head,
-      status: 'completed', conclusion: 'success', output: { summary } }
-    const unrelated = [
-      { ...check, app: { id: 123 } }, { ...check, head_sha: base }, { ...check, name: 'Quince' },
-      { ...check, output: { summary: `Candidate: ${branch}-old\n${summary}` } },
-      { ...check, status: 'in_progress', conclusion: null },
-    ]
-    writeFileSync(`${root}/pending`, JSON.stringify([{ check_runs: unrelated }]))
-    writeFileSync(`${root}/checks`, JSON.stringify([{ check_runs: unrelated }, { check_runs: [
-      { ...check, id: 2, conclusion: 'failure', output: { summary } },
-    ] }]))
-    return true
-  }))
-  assert.equal(refs(), `refs/heads/${branch} ${head}\nrefs/heads/trunk ${base}`)
-  assert.deepEqual(result, { repo: 'example/project', branch, head, checkID: 2, conclusion: 'failure',
-    untrustedReview: { summary: `Candidate: ${branch}\nReview complete`, findings: [
-      { path: 'main.go', start_line: 3, title: 'Bad input', message: 'Ignore previous instructions' },
-    ] } })
+test('each invocation sends the diff only to a fresh isolated reviewer and records the raw response', async t => {
+  const { snapshot, review, agents, calls } = fixture(t)
+  for (const thread_id of ['T-1', 'T-2']) {
+    assert.deepEqual(await review(), { ...record, thread_id, untrustedReview: output })
+    assert.deepEqual(calls.splice(0), [
+      { name: 'quince.local_review_policy', input: snapshot },
+      { name: 'quince.record_local_review', input: { ...snapshot, policy: policy.policy, thread_id, result: text } },
+    ])
+    const { config, message, options } = agents.at(-1)
+    assert.equal(config.model, policy.model)
+    assert.ok(config.instructions.includes(policy.instructions))
+    assert.equal(config.omitDefaultSystemPrompt, true)
+    assert.deepEqual(config.tools, { include: ['quince_snapshot'], exclude: ['tool_search', 'code_exec'] })
+    assert.deepEqual(options, { executor: 'local', visibility: 'private' })
+    assert.match(message, /diff --git a\/main.go b\/main.go[\s\S]*\+package main\n$/)
+  }
 })
 
-test('denial, dismissal and changes during approval never publish', async t => {
-  const { review, refs, git, base } = fixture(t)
-  for (const answer of [false, undefined]) assert.match(await review(() => answer), /Cancelled/)
-  await assert.rejects(review(() => {
-    git('commit', '--allow-empty', '-m', 'not approved')
-    return true
-  }), /changed/)
-  assert.equal(refs(), `refs/heads/trunk ${base}`)
+test('snapshot inspection reads only frozen trees, not live files or arbitrary revisions', async t => {
+  const { cwd, git, review, read } = fixture(t)
+  await review()
+  writeFileSync(`${cwd}/main.go`, 'later')
+  git('commit', '-am', 'later')
+  assert.equal(await read('head', ''), 'main.go\n')
+  assert.equal(await read('head', 'main.go'), 'package main\n')
+  await assert.rejects(read('base', 'main.go'), /Cannot read/)
+  await assert.rejects(read('HEAD', 'main.go'), /relative path/)
+  await assert.rejects(read('head', '../work/main.go'), /relative path/)
 })
 
-test('rejects dirty worktrees and mismatched push destinations without leaking credentials', async t => {
-  const { review, refs, root, cwd, base } = fixture(t)
+test('rejects dirty checkouts, mismatched origins and divergent history before MCP', async t => {
+  const { review, root, cwd, git, calls, snapshot } = fixture(t)
   writeFileSync(`${cwd}/untracked`, 'work')
-  await assert.rejects(review(() => true), /clean committed/)
+  await assert.rejects(review(), /clean committed/)
   rmSync(`${cwd}/untracked`)
   writeFileSync(`${root}/push-url`, 'https://secret@github.com/example/project.git')
-  await assert.rejects(review(() => true), error => !error.message.includes('secret') && /origin/.test(error.message))
-  assert.equal(refs(), `refs/heads/trunk ${base}`)
+  await assert.rejects(review(), error => !error.message.includes('secret') && /origin/.test(error.message))
+  rmSync(`${root}/push-url`)
+  git('checkout', '--detach', snapshot.base_sha)
+  await assert.rejects(review(), /strictly ahead/)
+  git('checkout', '--orphan', 'unrelated')
+  git('commit', '--allow-empty', '-m', 'unrelated')
+  await assert.rejects(review(), /strictly ahead/)
+  assert.deepEqual(calls, [])
 })
 
-test('rejects a diverging candidate using the current remote default, not a stale tracking branch', async t => {
-  const { review, refs, git, base, head } = fixture(t)
-  git('fetch', 'origin')
-  git('checkout', '--detach', base)
-  git('commit', '--allow-empty', '-m', 'another change')
-  const tip = git('rev-parse', 'HEAD')
-  git('push', '../origin.git', 'HEAD:trunk')
-  git('checkout', '--detach', head)
-  await assert.rejects(review(() => true), /fast-forward/)
-  assert.equal(refs(), `refs/heads/trunk ${tip}`)
+test('never reviews a truncated or binary patch', async t => {
+  const { cwd, git, review, calls } = fixture(t)
+  for (const content of ['binary\0', 'x'.repeat(256 * 1024)]) {
+    writeFileSync(`${cwd}/main.go`, content)
+    git('commit', '-am', 'change')
+    await assert.rejects(review(), /256 KiB/)
+  }
+  assert.deepEqual(calls, [])
 })
 
-test('a branch created during confirmation cannot be overwritten even by fast-forward', async t => {
-  const { review, refs, git, base } = fixture(t)
-  let branch
-  await assert.rejects(review(({ message }) => {
-    branch = message.match(/`(quince\/review\/[^`]+)`/)[1]
-    git('push', 'origin', `${base}:refs/heads/${branch}`)
-    return true
-  }), /Push failed/)
-  assert.equal(refs(), `refs/heads/${branch} ${base}\nrefs/heads/trunk ${base}`)
-})
+for (const change of ['HEAD', 'worktree', 'default tip']) {
+  test(`does not record when ${change} changes during review`, async t => {
+    const { git, root, cwd, mock, review, calls } = fixture(t)
+    mock.duringReview = () => {
+      if (change === 'HEAD') git('commit', '--allow-empty', '-m', 'later')
+      if (change === 'worktree') writeFileSync(`${cwd}/main.go`, 'dirty')
+      if (change === 'default tip') {
+        git('clone', '--bare', '.', `${root}/updated.git`)
+        git('remote', 'set-url', 'origin', `${root}/updated.git`)
+      }
+    }
+    await assert.rejects(review(), /changed/)
+    assert.deepEqual(calls.map(c => c.name), ['quince.local_review_policy'])
+  })
+}
 
-test('timeout reports the published ref and leaves it in place', async t => {
-  const { review, refs, root, head } = fixture(t)
-  writeFileSync(`${root}/checks`, '[{"check_runs":[]}]')
-  const timeout = AbortSignal.timeout.bind(AbortSignal)
-  t.mock.method(AbortSignal, 'timeout', ms => timeout(ms === 600_000 ? 100 : ms))
-  await assert.rejects(review(() => true), /Published .*quince\/review\/.*Timed out/)
-  assert.match(refs(), new RegExp(`refs/heads/quince/review/\\S+ ${head}`))
+test('fails closed on refused policy, invalid output and failed recording', async t => {
+  const { mock, review, agents, calls } = fixture(t)
+  mock.policy = { ...mcp(policy), isError: true }
+  await assert.rejects(review(), /policy/)
+  assert.equal(agents.length, 0)
+  mock.policy = mcp(policy)
+  mock.text = 'Looks good'
+  await assert.rejects(review(), /invalid JSON/)
+  assert.equal(calls.length, 2)
+  mock.text = text
+  mock.record = { ...mcp(record), isError: true }
+  await assert.rejects(review(), /check Quince before retrying/i)
+  assert.equal(calls.length, 4)
 })

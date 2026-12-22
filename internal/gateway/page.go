@@ -70,6 +70,10 @@ func (g *Gateway) UI() http.Handler {
 func (g *Gateway) mcpHandler() http.Handler {
 	s := mcp.NewServer(&mcp.Implementation{Name: "quince", Version: "1"}, nil)
 	g.registerReviewTools(s)
+	return serveMCP(s)
+}
+
+func serveMCP(s *mcp.Server) http.Handler {
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 1 << 20})
 }
 

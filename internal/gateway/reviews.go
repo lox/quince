@@ -84,7 +84,8 @@ func reviewStats(j reviews.Job) any {
 	if j.Status == "running" || j.Status == "queued" {
 		end = time.Now()
 	}
-	if j.Created > 0 && (j.Completed > 0 || j.Status == "running" || j.Status == "queued") {
+	// Local timestamps describe submission, not the duration of the review.
+	if j.Kind != "local" && j.Created > 0 && (j.Completed > 0 || j.Status == "running" || j.Status == "queued") {
 		elapsed := end.Sub(time.Unix(0, j.Created))
 		if elapsed >= 0 {
 			v.Elapsed = elapsed.Round(time.Second).String()
@@ -109,6 +110,9 @@ func reviewStats(j reviews.Job) any {
 				}{severity, count})
 			}
 		}
+	}
+	if j.LocalThread != "" {
+		return v // Quince has no usage data for the local review.
 	}
 	cost := j.Cost()
 	credits, estimate, known, estimates := cost.Credits, cost.ProviderEstimate, cost.Known, cost.Estimates

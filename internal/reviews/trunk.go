@@ -6,21 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
 	"ampcode.com/lox/quince/internal/store"
 )
 
-var candidateRef = regexp.MustCompile(`^quince/review/([0-9a-f]{40})/[a-zA-Z0-9-]{1,100}$`)
-
 func pushJob(a App, repo, kind, base, head, ref string) Job {
 	return Job{Repository: repo, RepositoryID: a.RepositoryID, TrunkEpoch: a.TrunkEpoch, Kind: kind, BaseSHA: base, HeadSHA: head,
 		Context: Context{Title: fmt.Sprintf("%s %.8s..%.8s", kind, base, head), BaseRef: a.TrunkRef, HeadRef: ref}}
 }
 
-func (g *githubSession) branch(ctx context.Context, name string, protected bool) (string, error) {
+func (g *githubSession) protectedBranch(ctx context.Context, name string) (string, error) {
 	var b struct {
 		Name      string
 		Protected bool
@@ -29,7 +26,7 @@ func (g *githubSession) branch(ctx context.Context, name string, protected bool)
 	if err := g.request(ctx, "GET", "/branches/"+url.PathEscape(name), nil, &b); err != nil {
 		return "", err
 	}
-	if b.Name != name || !shaPattern.MatchString(b.Commit.SHA) || protected && !b.Protected {
+	if b.Name != name || !shaPattern.MatchString(b.Commit.SHA) || !b.Protected {
 		return "", errors.New("GitHub must confirm a protected default branch and valid tip")
 	}
 	return b.Commit.SHA, nil
@@ -47,7 +44,7 @@ func (g *githubSession) protectedTip(ctx context.Context, id int64) (string, str
 	if repo.ID != id || !strings.EqualFold(repo.FullName, g.repo) || repo.Default == "" {
 		return "", "", errors.New("could not confirm default branch identity")
 	}
-	tip, err := g.branch(ctx, repo.Default, true)
+	tip, err := g.protectedBranch(ctx, repo.Default)
 	return repo.Default, tip, err
 }
 
@@ -65,19 +62,11 @@ func (g *githubSession) ancestor(ctx context.Context, base, head string) (bool, 
 	return comparison.Status == "ahead" && comparison.MergeBase.SHA == base, nil
 }
 
-// A later fast-forward doesn't invalidate a frozen push. A candidate must
-// still be on its own named ref, based on a real default-branch commit.
+// A later fast-forward doesn't invalidate a frozen push.
 func (g *githubSession) currentPush(ctx context.Context, j Job) (bool, error) {
 	ref, tip, err := g.protectedTip(ctx, j.RepositoryID)
 	if err != nil || ref != j.Context.BaseRef {
 		return false, err
-	}
-	if j.Kind == "candidate" {
-		head, err := g.branch(ctx, j.Context.HeadRef, false)
-		if err != nil || head != j.HeadSHA {
-			return false, err
-		}
-		return g.ancestor(ctx, j.BaseSHA, tip)
 	}
 	return g.ancestor(ctx, j.HeadSHA, tip)
 }

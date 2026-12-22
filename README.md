@@ -1,6 +1,6 @@
 # Quince
 
-[Quince](https://quince.sh) reviews GitHub pull requests with Amp. Read [how it works](https://quince.sh/how-it-works), compare [benchmark results](https://quince.sh/benchmarks) or open the [private dashboard](https://quince.sh/dashboard). Signed-in users still see their reviews at `/`.
+[Quince](https://quince.sh) reviews GitHub pull requests and direct pushes with Amp. You can also [review a local commit before pushing](docs/trunk/setup.md) and reuse the findings when the same change lands on trunk. Read [how it works](https://quince.sh/how-it-works), compare [benchmark results](https://quince.sh/benchmarks) or open the [private dashboard](https://quince.sh/dashboard). Signed-in users still see their reviews at `/`.
 
 See the [customer guide](docs/customer-guide.md) for billing, approval waits, queue limits, data handling and support.
 
@@ -14,6 +14,6 @@ Set `PUBLIC_URL` to the HTTPS origin and keep `AMP_OWNER_ID` set to the existing
 
 `bin/quince -database /data/reviews.db -listen :8080` starts connected account workers, including reconciliation. Never start on a copy of live data for testing. Use the [cutover procedure](docs/cutover.md) before switching an existing App. `/health` checks worker progress and memory. `/healthz` reports readiness and returns 503 on shutdown. Quince keeps serving requests for one second so the edge can withdraw it, then allows 30 seconds for active requests to finish.
 
-See [review settings and read-only MCP](docs/reviews.md) and [ReviewBench](docs/reviewbench.md).
+See [review settings and MCP](docs/reviews.md) and [ReviewBench](docs/reviewbench.md).
 
 Anyone can [sign up with GitHub](docs/onboarding.md#self-service-signup). Quince uses one GitHub App and one SQLite database for all customers. The [staging pilot](docs/onboarding.md#shared-app-staging-pilot) uses a separate command, GitHub App and volumes. It cannot run reviews.

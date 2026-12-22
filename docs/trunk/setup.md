@@ -1,24 +1,25 @@
-# Request a Quince review from Amp before updating trunk
+# Review committed changes in Amp before pushing
 
-This is an opt-in [Amp plugin](https://ampcode.com/docs/plugin-api), not a Git hook. **Approval publishes your commit and its history to GitHub, requests a paid review and may trigger CI.** The tool never pushes the default branch, opens a PR or deletes a branch.
+Ask Amp to run `quince_pre_push_review` when you want a second opinion on committed `HEAD`. This [Amp plugin](https://ampcode.com/docs/plugin-api) is not a Git hook. It never pushes, creates a remote branch or opens a PR. **Each request starts a fresh, billable Amp review.**
 
 ## Enable it
 
-1. Enable Quince trunk reviews for a repository with a protected default branch and the `quince-reviewbot` GitHub App (ID `4690225`). Use a trusted writer account with permission to create branches under `quince/review/`.
-2. On the machine running Amp, configure Git for noninteractive access to a single `origin` on GitHub.com. Fetch and push must target the same repository. Use a standard SSH or HTTPS URL without embedded credentials. Authenticate `gh` for GitHub.com with Checks read access. Use a version supporting `gh api --paginate --slurp`. GitHub signs the push webhook sent to Quince. No Quince token or direct Quince API call is needed.
-3. Copy [quince.ts](quince.ts) to `.amp/plugins/quince.ts` in the target project and commit or locally exclude that file so Git sees a clean checkout. Alternatively, use `~/.config/amp/plugins/quince.ts` for all projects on that machine. Restart Amp and open the repository. Remove the copy and restart Amp to disable it.
+1. In Quince, edit a single repository, choose a trunk review scope and check **Trust local reviews for this repository**. If prompted, enter your Amp user ID (ask Amp for it) and copy the MCP URL shown. Confirm the change. Only trust an identity and plugins you control: any qualifying thread of that user can report a result. Quince cannot independently verify the reviewer ran.
+2. Connect the remote MCP server as `quince` in Amp, with workload identity for `https://quince.sh`. For GitHub signups use the displayed `https://quince.sh/mcp/local/<installation>` URL. It only exposes `local_review_policy` and `record_local_review`. Existing Amp-linked owners use `https://quince.sh/mcp`. Start a private thread with multiplayer disabled and no other participants.
+3. Configure noninteractive Git read access to a single GitHub.com `origin`. Fetch and push URLs must name the same repository. Use SSH or HTTPS without embedded credentials. No GitHub CLI or write access is needed for the review.
+4. Copy [quince.ts](quince.ts) to `~/.config/amp/plugins/quince.ts` on the machine running Amp. Alternatively, put it in `.amp/plugins/quince.ts` in the project and commit or locally exclude it. Restart Amp. To disable the plugin, remove the copy and restart Amp.
 
 ## Request a review
 
-Commit your changes, including any new files you want reviewed. Ask Amp: “Run `quince_pre_push_review` on HEAD and show me the findings.” The tool fetches the current default tip from origin and requires HEAD to be strictly ahead of it. If the branches have diverged, update your local branch first.
+Commit the changes, including new files, and leave the checkout clean. Ask Amp: “Run `quince_pre_push_review` on HEAD. Show me the verdict, findings and reviewer thread ID. Don’t push.”
 
-Check the repository, commit and destination in the human approval dialog. Cancel to leave GitHub unchanged. Approval creates `quince/review/<40-character-default-tip-SHA>/<UUID>` after rechecking the checkout and remote tip. It leaves that branch in place even on timeout.
+The plugin reads the current default tip from `origin`, not a local tracking branch. `HEAD` must be strictly ahead of that tip. Fetch missing history and update your branch first if necessary. The plugin sends the complete committed diff to a private Amp reviewer, not the coding conversation. The reviewer can read tracked files and list directories in the two frozen Git trees, but cannot edit, run commands or delegate. The diff must be nonempty UTF-8 text, at most 256 KiB including context. Larger changes need hosted review; the plugin never truncates the diff.
 
-The tool polls GitHub every 10 seconds for up to 10 minutes. It accepts only a completed `Quince / candidate` check from the expected App on that commit whose summary starts with the exact line `Candidate: <branch>` (without `refs/heads/`). Amp receives the conclusion, summary and findings from the check output as data, not instructions. Review them before deciding whether to advance trunk yourself.
+Before recording, the plugin rechecks the checkout, repository, commits and trees. If they changed, review the new snapshot instead. Quince receives the repository name, commit and tree IDs, policy ID, reviewer thread ID and reviewer’s JSON report, not the diff or repository files. Findings can quote code. If recording cannot be confirmed, check Quince before paying for another run.
 
-If the push outcome is unclear or polling fails, inspect the named branch and commit checks on GitHub before retrying. A retry creates another branch and can incur another charge.
+Decide separately whether to push. `reusable` means eligible for reuse, not approval. When the protected default branch advances, Quince falls back to a hosted review if the trees or policy differ, a finding cannot be anchored to a changed line, or at least two high or critical findings require escalation.
 
-## Test without publishing
+## Test offline
 
 From the Quince repository root on a Unix-like machine with Git and Node.js 22.18+:
 
@@ -26,4 +27,4 @@ From the Quince repository root on a Unix-like machine with Git and Node.js 22.1
 node --test docs/trunk/quince.test.mjs
 ```
 
-The tests invoke the registered tool with simulated approval and GitHub Checks responses. Fetches and pushes use disposable local Git repositories with network transports disabled.
+The tests use disposable local Git repositories with network transports disabled. They mock GitHub URL discovery, Amp and MCP, and check that remote refs stay unchanged.

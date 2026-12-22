@@ -59,11 +59,12 @@ func TestTrunkReview(t *testing.T) {
 		}
 		return nil
 	}
+	const issue = `{"summary":"Issue","findings":[{"severity":"high","title":"Missing entry point","message":"Cannot build","suggestion":"Add main","path":"main.go","startLine":1}]}`
 	amp := &fakeAmp{execute: func(_ context.Context, _ string, j Job, onThread func(string) error) (string, error) {
 		if !j.ContentOnly || j.Previous != nil || strings.Contains(prompt(j), "Frozen title") {
 			t.Error("not a full snapshot review")
 		}
-		return `{"summary":"Issue","findings":[{"severity":"high","title":"Missing entry point","message":"Cannot build","suggestion":"Add main","path":"main.go","startLine":1}]}`, onThread(testThread)
+		return issue, onThread(testThread)
 	}}
 	s, st, _, _ := fixtureService(t, "user", amp, gh, semaphore.NewWeighted(3))
 	a := fixtureApp(t, "lox")
@@ -94,6 +95,7 @@ func TestTrunkReview(t *testing.T) {
 	}
 	deliver(t, s, a, p, "pr", "pull_request", "opened", nil)
 	push("feature", "", candidate, "ignored")
+	push(branch, "", candidate, "old-candidate-branch")
 	if len(history(t, s)) != 0 {
 		t.Fatal("unexpected review")
 	}
@@ -117,48 +119,75 @@ func TestTrunkReview(t *testing.T) {
 		t.Logf("%s: %s, reused=%t, Amp launches=%d", j, j.Conclusion, j.ReusedFrom != "", len(amp.modes))
 		return j
 	}
-	push(branch, "", candidate, "candidate")
-	original := step()
-	if original.Conclusion != "failure" || len(amp.modes) != 1 || !strings.HasPrefix(fmt.Sprint(f.checks[original.CheckID]["output"].(map[string]any)["summary"]), "Candidate: "+branch+"\n") {
-		t.Fatal("candidate finding missing")
+	snapshot := LocalSnapshot{Repository: "lox/repo", BaseSHA: base, HeadSHA: candidate, BaseTree: git("rev-parse", base+"^{tree}"), HeadTree: git("rev-parse", candidate+"^{tree}")}
+	caller := LocalCaller{UserID: "user", ThreadID: testThread}
+	if _, err := s.LocalReviewPolicy(ctx, caller, snapshot); err == nil {
+		t.Fatal("trusted local reviews by default")
+	}
+	r.TrustLocal = true
+	if err := s.SaveIntegration(ctx, in, nil); err != nil {
+		t.Fatal(err)
+	}
+	policy, err := s.LocalReviewPolicy(ctx, caller, snapshot)
+	if err != nil || policy.FailOn != "high" || !strings.Contains(policy.Instructions, "Use static inspection only") {
+		t.Fatal("local policy", err)
+	}
+	local := LocalReview{LocalSnapshot: snapshot, ThreadID: "T-00000000-0000-0000-0000-000000000789", Policy: policy.Policy, Result: issue}
+	original, err := s.RecordLocalReview(ctx, caller, local)
+	if err != nil || original.Conclusion != "failure" || !original.Reusable || len(f.checks) != 0 || len(amp.modes) != 0 {
+		t.Fatal("local receipt", original, err)
+	}
+	if err := s.Rerun(ctx, original.ID, "rerun-local", false); err == nil {
+		t.Fatal("submitted local commit to hosted reviewer")
 	}
 	git("merge", "--squash", branch)
 	git("commit", "-qm", "squashed")
 	squash := git("rev-parse", "HEAD")
 	push("main", base, squash, "landed")
 	push("main", base, squash, "duplicate")
-	s, err := New(ctx, "user", st, amp, gh, semaphore.NewWeighted(3))
+	s, err = New(ctx, "user", st, amp, gh, semaphore.NewWeighted(3))
 	if err != nil {
 		t.Fatal(err)
 	}
 	landed := step()
-	if landed.ReusedFrom != original.ID || landed.Conclusion != "failure" || len(amp.modes) != 1 || len(history(t, s)) != 2 || len(landed.Threads) != 0 || !strings.Contains(fmt.Sprint(f.checks[landed.CheckID]["output"]), "Missing entry point") {
+	published := fmt.Sprint(f.checks[landed.CheckID]["output"])
+	if landed.ReusedFrom != original.ID || landed.LocalThread != local.ThreadID || landed.Conclusion != "failure" || len(amp.modes) != 0 || len(history(t, s)) != 2 || len(landed.Threads) != 0 || !strings.Contains(published, "Missing entry point") || !strings.Contains(published, "Trusted local Amp review") {
 		t.Fatal("squash lost findings or ran again")
 	}
 	if err := s.Rerun(ctx, landed.ID, "manual", false); err != nil {
 		t.Fatal(err)
 	}
-	if j := step(); j.ReusedFrom != "" || len(amp.modes) != 2 {
+	if j := step(); j.ReusedFrom != "" || j.LocalThread != "" || len(amp.modes) != 1 {
 		t.Fatal("manual rerun reused")
+	}
+	// A new receipt for the same comparison cannot be anchored on GitHub.
+	// It masks the earlier answer, forcing a fresh review on the next match.
+	policy, err = s.LocalReviewPolicy(ctx, caller, snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local.ThreadID, local.Policy, local.Result = "T-00000000-0000-0000-0000-000000000790", policy.Policy, strings.Replace(issue, "main.go", "unrelated.go", 1)
+	if _, err := s.RecordLocalReview(ctx, caller, local); err != nil {
+		t.Fatal(err)
 	}
 	git("commit", "-qm", "metadata", "--allow-empty")
 	empty := git("rev-parse", "HEAD")
 	s.Reconcile(ctx)
-	if j := step(); !j.NoChange || j.BaseSHA != squash || len(amp.modes) != 2 {
+	if j := step(); !j.NoChange || j.BaseSHA != squash || len(amp.modes) != 1 {
 		t.Fatal("missed empty push launched a reviewer")
 	}
 	git("rm", "main.go")
 	git("commit", "-qm", "revert")
 	revert := git("rev-parse", "HEAD")
 	push("main", empty, revert, "reverse")
-	if j := step(); j.ReusedFrom != "" || len(amp.modes) != 3 || j.Conclusion != "neutral" || j.ResultDigest != "" || !strings.Contains(j.Result.Summary, "main.go:1") {
+	if j := step(); j.ReusedFrom != "" || len(amp.modes) != 2 || j.Conclusion != "neutral" || j.ResultDigest != "" || !strings.Contains(j.Result.Summary, "main.go:1") {
 		t.Fatal("reversed snapshots matched or an unchanged-line finding was silently dropped")
 	}
 	git("restore", "--source="+squash, "--staged", "--worktree", "main.go")
 	git("commit", "-qm", "again")
 	push("main", revert, git("rev-parse", "HEAD"), "again")
-	if j := step(); j.ReusedFrom == "" || len(amp.modes) != 3 {
-		t.Fatal("identical snapshots missed")
+	if j := step(); j.ReusedFrom != "" || len(amp.modes) != 3 {
+		t.Fatal("reused unanchorable local findings")
 	}
 	// Deliver the newer push first. Its final tree matches the earlier
 	// squash exactly, but it starts from a different snapshot.
@@ -195,6 +224,20 @@ func TestTrunkReview(t *testing.T) {
 	}
 	git("commit", "-qam", "feature")
 	p.Base.SHA, p.Head.SHA = after, git("rev-parse", "HEAD")
+	cleanReview := func(base, head, thread string) LocalReceipt {
+		t.Helper()
+		input := LocalSnapshot{Repository: "lox/repo", BaseSHA: base, HeadSHA: head, BaseTree: git("rev-parse", base+"^{tree}"), HeadTree: git("rev-parse", head+"^{tree}")}
+		policy, err := s.LocalReviewPolicy(ctx, caller, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		receipt, err := s.RecordLocalReview(ctx, caller, LocalReview{LocalSnapshot: input, ThreadID: thread, Policy: policy.Policy, Result: `{"summary":"Clean","findings":[]}`})
+		if err != nil || !receipt.Reusable || receipt.Conclusion != "success" {
+			t.Fatal(receipt, err)
+		}
+		return receipt
+	}
+	cleanReview(after, p.Head.SHA, "T-00000000-0000-0000-0000-000000000791")
 	f.mu.Lock()
 	f.pulls["lox/repo"] = p
 	f.mu.Unlock()
@@ -206,6 +249,9 @@ func TestTrunkReview(t *testing.T) {
 	}
 	deliver(t, s, a, p, "review", "pull_request", "opened", nil)
 	pr := step()
+	if pr.ReusedFrom != "" || len(amp.modes) != 6 {
+		t.Fatal("local receipt satisfied a PR check")
+	}
 	git("switch", "-q", "main")
 	git("merge", "--ff-only", "feature")
 	push("main", after, p.Head.SHA, "ff")
@@ -227,9 +273,7 @@ func TestTrunkReview(t *testing.T) {
 	f.rejectCreate = 0
 	f.mu.Unlock()
 	request := func(id string) Job {
-		ref := "quince/review/" + after + "/" + id
-		git("branch", ref, p.Head.SHA)
-		push(ref, "", p.Head.SHA, id)
+		deliver(t, s, a, p, id, "pull_request", "reopened", nil)
 		return step()
 	}
 	if j := request("after-failure"); j.ReusedFrom != "" || len(amp.modes) != 7 {
@@ -280,6 +324,28 @@ func TestTrunkReview(t *testing.T) {
 	if j.Omitted != 2 || !strings.Contains(output, "First caller") || !strings.Contains(output, "Second caller") || len(amp.modes) != 10 {
 		t.Fatalf("lost escalated findings: %s", output)
 	}
+	amp.byMode = nil
+	commit := func(text string) string {
+		t.Helper()
+		if err := os.WriteFile(dir+"/main.go", []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+		git("commit", "-qam", "local change")
+		return git("rev-parse", "HEAD")
+	}
+	clean := commit("package main\nfunc main() { println(2) }\n")
+	pass := cleanReview(j.HeadSHA, clean, "T-00000000-0000-0000-0000-000000000792")
+	push("main", j.HeadSHA, clean, "local-ff")
+	if got := step(); got.ReusedFrom != pass.ID || got.Conclusion != "success" || len(amp.modes) != 10 {
+		t.Fatal("fast-forward ignored local pass")
+	}
+	preview := commit("package main\nfunc main() { println(3) }\n")
+	cleanReview(clean, preview, "T-00000000-0000-0000-0000-000000000793")
+	changed := commit("package main\nfunc main() { println(4) }\n")
+	push("main", clean, changed, "edited-after-review")
+	if got := step(); got.ReusedFrom != "" || len(amp.modes) != 11 {
+		t.Fatal("local pass survived a change to the head tree")
+	}
 	if code := deliver(t, s, a, p, "reset", "push", "", func(v map[string]any) { v["forced"], v["ref"], v["after"] = true, "refs/heads/main", base }); code != 202 {
 		t.Fatal(code)
 	}
@@ -290,7 +356,7 @@ func TestTrunkReview(t *testing.T) {
 	if err := s.Step(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if j := history(t, s)[0]; j.Status != store.ReviewFailed || j.Error != errGap.Error() || len(amp.modes) != 10 {
+	if j := history(t, s)[0]; j.Status != store.ReviewFailed || j.Error != errGap.Error() || len(amp.modes) != 11 {
 		t.Fatal("reviewed across a reset")
 	}
 }
