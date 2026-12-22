@@ -480,54 +480,63 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 			}
 		}
 	}
-	if len(in.Installations) > 20 {
-		return errors.New("at most twenty approved installations per App")
+	moving, err := in.verifyInstallations(ctx, s.github, previous, next, guard)
+	if err != nil {
+		return err
 	}
+	next.Integrations[in.ID] = in
+	return s.commitIntegration(ctx, base, next, in.ID, moving)
+}
+
+// verifyInstallations fills in the detached candidate, never the published
+// configuration. GitHub calls run without the worker lock. Workspace edits
+// must also check for outstanding reviews on changed assignments at commit.
+func (in *Integration) verifyInstallations(ctx context.Context, github *GitHub, previous, next Configuration, guard *saveGuard) (map[int64]bool, error) {
+	if len(in.Installations) > 20 {
+		return nil, errors.New("at most twenty approved installations per App")
+	}
+	old := previous.Integrations[in.ID]
+	keyChanged := in.PrivateKey != old.PrivateKey
 	seenInstallations, seenRepositories := map[int64]bool{}, map[string]bool{}
 	moving := map[int64]bool{}
 	for n := range in.Installations {
 		i := &in.Installations[n]
 		i.Owner = strings.ToLower(strings.TrimSpace(i.Owner))
 		if i.ID <= 0 || !namePattern.MatchString(i.Owner) || seenInstallations[i.ID] {
-			return errors.New("supply distinct installation IDs and GitHub owners")
+			return nil, errors.New("supply distinct installation IDs and GitHub owners")
 		}
 		seenInstallations[i.ID] = true
 		if i.ExecutionCredential != "" && next.Credentials[i.ExecutionCredential] == "" {
-			return errors.New("select a saved execution credential for each installation")
+			return nil, errors.New("select a saved execution credential for each installation")
 		}
 		if len(i.Repositories) > 100 {
-			return errors.New("at most one hundred repositories per installation")
+			return nil, errors.New("at most one hundred repositories per installation")
 		}
 		// Never trust an owner ID supplied by the browser. Retain only the stored
 		// identity, then verify it with GitHub before approving a new installation.
-		expectedOwner := i.OwnerID
-		i.OwnerID = 0
 		var saved Installation
-		for _, previous := range old.Installations {
-			if previous.ID == i.ID {
-				if previous.Owner != i.Owner {
-					return errors.New("an approved installation cannot be reassigned to another owner")
+		for _, prior := range old.Installations {
+			if prior.ID == i.ID {
+				if prior.Owner != i.Owner {
+					return nil, errors.New("an approved installation cannot be reassigned to another owner")
 				}
-				i.OwnerID = previous.OwnerID
-				saved = previous
+				saved = prior
 			}
 		}
-		a := App{AppID: in.AppID, PrivateKey: in.PrivateKey, InstallationID: i.ID, Owner: i.Owner, GitHubOwnerID: i.OwnerID}
-		if i.OwnerID == 0 || in.PrivateKey != old.PrivateKey {
-			if i.OwnerID == 0 {
-				a.GitHubOwnerID = expectedOwner
-			}
-			ownerID, err := s.github.verifyInstallation(ctx, a)
+		a := App{AppID: in.AppID, PrivateKey: in.PrivateKey, InstallationID: i.ID, Owner: i.Owner, GitHubOwnerID: cmp.Or(saved.OwnerID, i.OwnerID)}
+		if saved.OwnerID == 0 || keyChanged {
+			ownerID, err := github.verifyInstallation(ctx, a)
 			if err != nil {
-				return fmt.Errorf("verify installation %d: %w", i.ID, err)
+				return nil, fmt.Errorf("verify installation %d: %w", i.ID, err)
 			}
-			i.OwnerID, a.GitHubOwnerID = ownerID, ownerID
+			a.GitHubOwnerID = ownerID
 		}
+		i.OwnerID = a.GitHubOwnerID
 		for k := range i.Repositories {
 			r := &i.Repositories[k]
 			r.Name, r.Project = strings.ToLower(strings.TrimSpace(r.Name)), strings.TrimSpace(r.Project)
 			if !validRepository(r.Name) || !strings.HasPrefix(r.Name, i.Owner+"/") || seenRepositories[r.Name] || !validSettings(r.Settings, true) {
-				return errors.New("configure distinct owner/repo names and valid overrides")
+				return nil, errors.New("configure distinct owner/repo names and valid overrides")
 			}
 			seenRepositories[r.Name] = true
 			r.ID = 0
@@ -537,54 +546,46 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 			}
 			key := next.Credentials[r.ExecutionCredential]
 			if key == "" {
-				return fmt.Errorf("choose a saved Amp account for %s", r.Name)
+				return nil, fmt.Errorf("choose a saved Amp account for %s", r.Name)
 			}
 			unchanged := false
 			for _, repository := range saved.Repositories {
 				if repository.Name == r.Name {
 					r.ID = repository.ID
 					unchanged = repository.Project == r.Project && repository.Account(saved) == r.ExecutionCredential && previous.Credentials[r.ExecutionCredential] == key
-					if !unchanged {
+					if guard != nil && !unchanged {
 						moving[r.ID] = true
 					}
 				}
 			}
 			if scopedToken(key) {
 				if r.Project != Projectless && (r.Enabled || !unchanged) {
-					return fmt.Errorf("%s requires a projectless assignment or a full-access key for a mapped project", r.Name)
+					return nil, fmt.Errorf("%s requires a projectless assignment or a full-access key for a mapped project", r.Name)
 				}
 				if r.Project == Projectless && cmp.Or(r.Visibility, in.Visibility) != "private" {
-					return fmt.Errorf("choose private visibility for projectless reviews on %s", r.Name)
+					return nil, fmt.Errorf("choose private visibility for projectless reviews on %s", r.Name)
 				}
 			} else if !validRepository(r.Project) {
-				return errors.New("configure an exact Amp namespace/project mapping")
+				return nil, errors.New("configure an exact Amp namespace/project mapping")
 			}
-			if r.ID == 0 || in.PrivateKey != old.PrivateKey {
-				a.Projects = map[string]string{r.Name: r.Project}
-				gh, err := s.github.session(ctx, a, r.Name)
+			if r.ID == 0 || keyChanged {
+				id, err := github.verifyRepository(ctx, a, *r)
 				if err != nil {
-					return fmt.Errorf("verify repository %s: %w", r.Name, err)
+					return nil, err
 				}
-				var repository struct {
-					ID       int64
-					FullName string `json:"full_name"`
-				}
-				if err := gh.request(ctx, "GET", "", nil, &repository); err != nil {
-					return fmt.Errorf("verify repository %s: %w", r.Name, err)
-				}
-				if repository.ID <= 0 || !strings.EqualFold(repository.FullName, r.Name) || r.ID != 0 && r.ID != repository.ID {
-					return errors.New("repository identity changed; remove and explicitly approve it again")
-				}
-				r.ID = repository.ID
+				r.ID = id
 			}
 			if guard != nil && guard.pending[r.Name] != 0 && r.ID != guard.pending[r.Name] {
-				return errors.New("this repository was recreated after it sent the pull request; ignore it, or add it from the repository list")
+				return nil, errors.New("this repository was recreated after it sent the pull request; ignore it, or add it from the repository list")
 			}
 		}
 	}
-	next.Integrations[in.ID] = in
-	// GitHub verification must not hold the worker/revocation mutex. A concurrent
-	// save invalidates this candidate rather than overwriting the newer policy.
+	return moving, nil
+}
+
+// commitIntegration rejects edits that went stale during GitHub verification
+// and orders the save and any revocations against new worker claims.
+func (s *Service) commitIntegration(ctx context.Context, base string, next Configuration, id string, moving map[int64]bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.revision() != base {
@@ -592,9 +593,9 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 	}
 	// A detached review needs its original binding for recovery. Check after
 	// verification while admission and worker claims are fenced by s.mu.
-	if guard != nil && len(moving) > 0 {
+	if len(moving) > 0 {
 		if err := s.store.VisitOutstandingReviews(ctx, func(record store.ReviewRecord) error {
-			if record.Scope != in.ID {
+			if record.Scope != id {
 				return nil
 			}
 			j, err := s.decode(record)
