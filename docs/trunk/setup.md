@@ -4,7 +4,7 @@ Ask Amp to run `quince_pre_push_review` when you want a second opinion on commit
 
 ## Enable it
 
-1. In Quince, edit a single repository, choose a trunk review scope and check **Trust local reviews for this repository**. If prompted, enter your Amp user ID (ask Amp for it) and copy the MCP URL shown. Confirm the change. Only trust an identity and plugins you control: any qualifying thread of that user can report a result. Quince cannot independently verify the reviewer ran.
+1. In Quince, edit a single repository and choose a trunk review scope. Quince uses your linked Amp identity. If you signed up with GitHub, enter your Amp user ID (ask Amp for it) and copy the MCP URL shown. Leaving the ID blank keeps GitHub signups on hosted reviews only. Save the change. Any qualifying thread of that user can report a result. Quince cannot independently verify the reviewer ran.
 2. Connect the remote MCP server as `quince` in Amp, with workload identity for `https://quince.sh`. For GitHub signups use the displayed `https://quince.sh/mcp/local/<installation>` URL. It only exposes `local_review_policy` and `record_local_review`. Existing Amp-linked owners use `https://quince.sh/mcp`. Start a private thread with multiplayer disabled and no other participants.
 3. Configure noninteractive Git read access to a single GitHub.com `origin`. Fetch and push URLs must name the same repository. Use SSH or HTTPS without embedded credentials. No GitHub CLI or write access is needed for the review.
 4. Copy [quince.ts](quince.ts) to `~/.config/amp/plugins/quince.ts` on the machine running Amp. Alternatively, put it in `.amp/plugins/quince.ts` in the project and commit or locally exclude it. Restart Amp. To disable the plugin, remove the copy and restart Amp.

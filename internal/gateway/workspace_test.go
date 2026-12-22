@@ -485,43 +485,36 @@ func TestRepositoryReviewScope(t *testing.T) {
 	post("confirm", 303)
 	form.Set("action", "assign")
 	form.Set("scope", "content")
-	if strings.Contains(post("preview", 200), `name="trust_local"`) {
-		t.Fatal("local trust must default to off")
-	}
-	form.Set("trust_local", "on")
 	preview := post("preview", 200)
-	for _, text := range []string{`name="scope" value="content"`, `name="trust_local" value="on"`, `name="confirm_local" required`, "skip hosted review", "trusted writers", "content-only"} {
+	if strings.Count(preview, `type="checkbox"`) != 1 || !strings.Contains(preview, `name="billing" required`) || strings.Contains(preview, "trusted writers") {
+		t.Fatal("expected only billing confirmation")
+	}
+	for _, text := range []string{`name="scope" value="content"`, "private Amp threads", "content-only"} {
 		if !strings.Contains(preview, text) {
 			t.Fatalf("missing %q from confirmation", text)
 		}
 	}
-	if back := post("back", 200); !strings.Contains(back, `value="content" selected`) || !strings.Contains(back, `name="trust_local" checked`) {
-		t.Fatal("back lost selected scope or local trust")
+	if back := post("back", 200); !strings.Contains(back, `value="content" selected`) || strings.Contains(back, `type="checkbox"`) {
+		t.Fatal("expected selected scope without extra checkboxes")
 	}
 	post("confirm", 400)
 	form.Set("billing", "on")
-	post("confirm", 400)
-	form.Set("confirm_local", "on")
 	for _, tc := range []struct {
-		scope                         string
-		trunk, skipPR, content, trust bool
+		scope                  string
+		trunk, skipPR, content bool
 	}{
-		{"content", true, false, true, true}, {"", true, false, true, true}, {"trunk", true, true, false, false},
-		{"both", true, false, false, true}, {"pr", false, false, false, false},
+		{"content", true, false, true}, {"", true, false, true}, {"trunk", true, true, false},
+		{"both", true, false, false}, {"pr", false, false, false},
 	} {
 		if tc.scope == "" {
-			form.Del("trust_local")
 			form.Del("scope")
 			form.Set("minutes", "45")
 		} else {
 			form.Set("scope", tc.scope)
-			if tc.scope == "both" {
-				form.Set("trust_local", "on")
-			}
 		}
 		post("confirm", 303)
 		r := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]
-		if r.Trunk != tc.trunk || r.SkipPR != tc.skipPR || r.ContentOnly != tc.content || r.TrustLocal != tc.trust {
+		if r.Trunk != tc.trunk || r.SkipPR != tc.skipPR || r.ContentOnly != tc.content {
 			t.Fatalf("scope %q: %+v", tc.scope, r)
 		}
 	}
@@ -578,28 +571,24 @@ func TestRepositoryLocalUser(t *testing.T) {
 		}
 	}
 	form.Set("scope", "both")
-	form.Set("trust_local", "on")
-	form.Set("confirm_local", "on")
-	for _, invalid := range []string{"", "user_", "user_a-b", "other123"} {
+	post("confirm", 303)
+	for _, invalid := range []string{"user_", "user_a-b", "other123"} {
 		form.Set("local_user", invalid)
 		post("confirm", 400)
 	}
 	for _, id := range []string{"user_Test1", "user_Test2"} {
 		form.Set("local_user", id)
-		form.Del("confirm_local")
-		if preview := post("preview", 200); !strings.Contains(preview, `<code>`+id+`</code>`) || !strings.Contains(preview, `name="confirm_local" required`) {
-			t.Fatal("missing local identity confirmation")
+		if preview := post("preview", 200); !strings.Contains(preview, `<code>`+id+`</code>`) || strings.Count(preview, `type="checkbox"`) != 1 {
+			t.Fatal("expected local identity and only the billing checkbox")
 		}
-		post("confirm", 400)
-		form.Set("confirm_local", "on")
 		post("confirm", 303)
-		if got := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]; !got.TrustLocal || got.LocalUser != id {
+		if got := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]; got.LocalUser != id {
 			t.Fatalf("local trust not saved: %+v", got)
 		}
 	}
-	form.Del("trust_local")
+	form.Del("local_user")
 	post("confirm", 303)
-	if got := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]; got.TrustLocal || got.LocalUser != "" {
+	if got := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]; got.LocalUser != "" {
 		t.Fatalf("local trust not cleared: %+v", got)
 	}
 }

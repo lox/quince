@@ -70,7 +70,7 @@ func (s *Service) localReview(ctx context.Context, caller LocalCaller, snapshot 
 		if s.scopedOnly {
 			trusted = caller.InstallationID == app.InstallationID && caller.UserID != "" && caller.UserID == app.LocalUser
 		}
-		if trusted && app.Enabled && app.Trunk && app.TrustLocal && app.allows(repo) {
+		if trusted && app.Enabled && app.Trunk && app.allows(repo) {
 			if a.ID != "" {
 				return Job{}, LocalPolicy{}, errors.New("multiple local review assignments for this repository")
 			}
@@ -78,7 +78,7 @@ func (s *Service) localReview(ctx context.Context, caller LocalCaller, snapshot 
 		}
 	}
 	if a.ID == "" {
-		return Job{}, LocalPolicy{}, errors.New("enable trusted local reviews for this repository first")
+		return Job{}, LocalPolicy{}, errors.New("check trunk reviews and the Amp identity for this repository")
 	}
 	if _, err := s.cursor(ctx, a); err != nil {
 		return Job{}, LocalPolicy{}, err

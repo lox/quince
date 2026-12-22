@@ -1,20 +1,14 @@
 (() => {
   const scope = document.querySelector('select[name="scope"]');
   if (scope) {
-    const trust = scope.form.elements.trust_local;
-    const user = scope.form.elements.local_user;
-    function updateTrust() {
-      trust.disabled = scope.value === 'pr' || scope.form.elements.action.value === 'disable';
-      if (scope.value === 'pr') trust.checked = false;
-      if (user) {
-        user.required = trust.checked && !trust.disabled;
-        user.disabled = !user.required;
-        document.querySelector('#local-setup').hidden = user.disabled;
-      }
+    const setup = document.querySelector('#local-setup');
+    if (!setup) return;
+    function updateSetup() {
+      setup.hidden = setup.disabled = scope.value === 'pr' || scope.form.elements.action.value === 'disable';
     }
-    scope.form.addEventListener('change', updateTrust);
-    window.addEventListener('pageshow', updateTrust);
-    updateTrust();
+    scope.form.addEventListener('change', updateSetup);
+    window.addEventListener('pageshow', updateSetup);
+    updateSetup();
     return;
   }
 

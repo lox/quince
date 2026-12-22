@@ -40,7 +40,6 @@ type App struct {
 	Trunk                             bool   `json:",omitempty"`
 	SkipPR                            bool   `json:",omitempty"`
 	ContentOnly                       bool   `json:",omitempty"`
-	TrustLocal                        bool   `json:",omitempty"`
 	LocalUser                         string `json:",omitempty"`
 	TrunkRef                          string `json:",omitempty"`
 	TrunkStart                        string `json:",omitempty"`

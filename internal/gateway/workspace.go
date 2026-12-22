@@ -61,7 +61,6 @@ type workspace struct {
 	Matched, Ambiguous, Missing, Indexed         int
 	TurningOn                                    int
 	HasTrunk, HasPR                              bool
-	ConfirmLocal                                 []reviews.Repository
 	LocalOrigin                                  string
 	LocalInstallation                            int64
 	Blocked, Saved, Discover                     bool
@@ -388,11 +387,10 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 					after.Trunk = scope != "pr"
 					after.SkipPR = scope == "trunk"
 					after.ContentOnly = scope == "content"
-					after.TrustLocal = after.Trunk && f.Get("trust_local") == "on"
 					after.LocalUser = ""
-					if after.TrustLocal && g.cfg.AmpUserID == "" {
+					if after.Trunk && g.cfg.AmpUserID == "" {
 						after.LocalUser = strings.TrimSpace(f.Get("local_user"))
-						if !localUserID.MatchString(after.LocalUser) {
+						if after.LocalUser != "" && !localUserID.MatchString(after.LocalUser) {
 							return errors.New("enter your Amp user ID: user_ followed by letters and numbers")
 						}
 					}
@@ -400,12 +398,6 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 					return errors.New("choose a valid review scope")
 				}
 			}
-		}
-		if after.TrustLocal && (!before.TrustLocal || before.LocalUser != after.LocalUser || after.Enabled && !before.Enabled) {
-			if confirm && f.Get("confirm_local") != "on" {
-				return errors.New("confirm trust in local reviews before saving")
-			}
-			v.ConfirmLocal = append(v.ConfirmLocal, after)
 		}
 		// Back must restore the owner's choice, not a projectless-only override.
 		if len(names) == 1 {

@@ -6,7 +6,7 @@
 
 Yes. Edit a single repository and choose **Trunk only (no PRs)**. GitHub must report a protected default branch. Only enable this where you trust everyone with push access to spend credits. Quince starts from the current tip. Each push gets a **Quince / trunk** check on its last commit. This happens after landing, so don't require this check before merging.
 
-For earlier feedback, enable **Trust local reviews for this repository** and install the [Amp plugin](trunk/setup.md). Commit locally and ask Amp to run `quince_pre_push_review`. A fresh Amp thread reviews the change without pushing a branch. If you fix anything, commit and ask again. Quince can publish the last matching result on trunk, including blocking findings, without running another review.
+For earlier feedback, install the [Amp plugin](trunk/setup.md). Trunk reviews use your linked Amp identity. If you signed up with GitHub, enter your Amp user ID on the repository first. Commit locally and ask Amp to run `quince_pre_push_review`. A fresh Amp thread reviews the change without pushing a branch. If you fix anything, commit and ask again. Quince can publish the last matching result on trunk, including blocking findings, without running another review.
 
 Only enable this if you trust the designated Amp user and their plugins. Quince verifies the submitting identity and checks the Git trees when you push. It cannot prove that a reviewer ran. The local review uses the developer’s Amp account. Hosted reviews use the configured service account.
 

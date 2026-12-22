@@ -125,12 +125,8 @@ func TestTrunkReview(t *testing.T) {
 	}
 	snapshot := LocalSnapshot{Repository: "lox/repo", BaseSHA: base, HeadSHA: candidate, BaseTree: git("rev-parse", base+"^{tree}"), HeadTree: git("rev-parse", candidate+"^{tree}")}
 	caller := LocalCaller{UserID: "user", ThreadID: testThread}
-	if _, err := s.LocalReviewPolicy(ctx, caller, snapshot); err == nil {
-		t.Fatal("trusted local reviews by default")
-	}
-	r.TrustLocal = true
-	if err := s.SaveIntegration(ctx, in, nil); err != nil {
-		t.Fatal(err)
+	if _, err := s.LocalReviewPolicy(ctx, LocalCaller{UserID: "other", ThreadID: testThread}, snapshot); err == nil {
+		t.Fatal("accepted a local review from another user")
 	}
 	policy, err := s.LocalReviewPolicy(ctx, caller, snapshot)
 	if err != nil || policy.FailOn != "high" || !strings.Contains(policy.Instructions, "Use static inspection only") {

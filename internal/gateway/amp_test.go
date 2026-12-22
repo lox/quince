@@ -151,7 +151,7 @@ func TestAmpIdentity(t *testing.T) {
 		ctx := t.Context()
 		primary, st, in := workspaceFixture(t, &reviews.GitHub{})
 		repo := &in.Installations[0].Repositories[0]
-		repo.Trunk, repo.TrustLocal, repo.LocalUser = true, true, "user_trusted"
+		repo.Trunk, repo.LocalUser = true, "user_trusted"
 		repo.TrunkRef, repo.TrunkEpoch, repo.TrunkStart = "main", "epoch", strings.Repeat("a", 40)
 		repo.Project = reviews.Projectless
 		raw, _ := json.Marshal(reviews.Configuration{Version: 4, Integrations: map[string]reviews.Integration{in.ID: in}, Credentials: map[string]string{"old": "fixture"}})
