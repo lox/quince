@@ -115,6 +115,7 @@ func (f *fakeAmp) Launched(_ context.Context, _ string, titles []string, _ time.
 type fakeGitHub struct {
 	mu                sync.Mutex
 	pushResponse      func(string) any
+	branchUnavailable bool
 	checks            map[int64]map[string]any
 	pulls             map[string]pull
 	created, finished int
@@ -182,6 +183,10 @@ func newGitHub(t *testing.T) (*fakeGitHub, *GitHub) {
 			return
 		}
 		if f.pushResponse != nil && r.Method == "GET" {
+			if f.branchUnavailable && strings.Contains(r.URL.Path, "/branches/") {
+				http.Error(w, "unavailable", 503)
+				return
+			}
 			if v := f.pushResponse(strings.TrimPrefix(r.URL.Path, "/repos/lox/repo")); v != nil {
 				write(v)
 				return

@@ -430,6 +430,46 @@ func TestTrunkReview(t *testing.T) {
 	if got := step(); got.BaseSHA != known || got.HeadSHA != last || len(amp.modes) != 15 {
 		t.Fatal("recovery overlapped the delivered middle push")
 	}
+	s.Reconcile(ctx)
+	retryHead := commit("package main\nfunc main() { println(10) }\n")
+	push("main", last, retryHead, "outage")
+	f.mu.Lock()
+	f.branchUnavailable = true
+	f.mu.Unlock()
+	if err := s.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.branchUnavailable = false
+	f.mu.Unlock()
+	retry := history(t, s)[0]
+	if retry.Status != store.ReviewQueued || retry.CheckID != 0 || len(amp.modes) != 15 {
+		t.Fatalf("lost push during branch lookup outage: %s %s", retry.Status, retry.Error)
+	}
+	s.Reconcile(ctx)
+	resolved, _ := s.config.resolve(a.ID, retry.InstallationID, retry.Repository)
+	if cursor, err := s.cursor(ctx, resolved); err != nil || cursor != last {
+		t.Fatal("advanced past an unverified push", cursor, err)
+	}
+	if got := step(); got.ID != retry.ID || got.Attempts != 2 || len(amp.modes) != 16 {
+		t.Fatal("expected one review after GitHub recovered")
+	}
+	finalHead := commit("package main\nfunc main() { println(11) }\n")
+	push("main", retryHead, finalHead, "persistent-outage")
+	f.mu.Lock()
+	f.onToken = func() bool { return true }
+	f.mu.Unlock()
+	for i, want := range []string{store.ReviewQueued, store.ReviewQueued, store.ReviewFailed} {
+		if err := s.Step(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := history(t, s)[0]; got.Status != want || got.Attempts != i+1 || got.CheckID != 0 || len(amp.modes) != 16 {
+			t.Fatalf("unexpected outage attempt %d: %s %s", i+1, got.Status, got.Error)
+		}
+	}
+	f.mu.Lock()
+	f.onToken = nil
+	f.mu.Unlock()
 	if code := deliver(t, s, a, p, "reset", "push", "", func(v map[string]any) { v["forced"], v["ref"], v["after"] = true, "refs/heads/main", base }); code != 202 {
 		t.Fatal(code)
 	}
@@ -440,7 +480,7 @@ func TestTrunkReview(t *testing.T) {
 	if err := s.Step(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if j := history(t, s)[0]; j.Status != store.ReviewFailed || j.Error != errGap.Error() || len(amp.modes) != 15 {
+	if j := history(t, s)[0]; j.Status != store.ReviewFailed || j.Error != errGap.Error() || len(amp.modes) != 16 {
 		t.Fatal("reviewed across a reset")
 	}
 	// Start a fresh epoch and rename the default branch without moving HEAD.
@@ -456,7 +496,7 @@ func TestTrunkReview(t *testing.T) {
 	s.Reconcile(ctx)
 	s.Reconcile(ctx)
 	rows := history(t, s)
-	if len(rows) != count+1 || rows[0].Error != errGap.Error() || rows[0].HeadSHA != last || len(amp.modes) != 15 {
+	if len(rows) != count+1 || rows[0].Error != errGap.Error() || rows[0].HeadSHA != finalHead || len(amp.modes) != 16 {
 		t.Fatal("expected one coverage warning after default branch rename")
 	}
 	if _, err := s.LocalReviewPolicy(ctx, caller, snapshot); err != errGap {

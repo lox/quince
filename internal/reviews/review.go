@@ -50,14 +50,17 @@ func (s *Service) review(ctx context.Context, a App, j *Job, stop *atomic.Bool) 
 // means the review may launch.
 func (s *Service) prepare(ctx context.Context, a App, j *Job) (outcome, map[string]map[int]bool) {
 	gh, err := s.github.session(ctx, a, j.Repository)
-	if err != nil {
-		return failed(nil, err.Error()), nil
+	if err == nil && j.Kind == "trunk" {
+		err = s.verifyPush(ctx, gh, a, *j)
 	}
-	if j.Kind != "" {
-		if err := s.verifyPush(ctx, gh, a, *j); err != nil {
-			return failed(gh, err.Error()), nil
+	if err != nil {
+		// Only retry before a check write or an Amp launch is possible.
+		if j.Kind == "trunk" && j.CheckID == 0 && j.Attempts < 3 && errors.Is(err, errGitHubUnavailable) {
+			return outcome{status: store.ReviewQueued, message: err.Error()}, nil
 		}
-	} else {
+		return failed(gh, err.Error()), nil
+	}
+	if j.Kind == "" {
 		p, current, err := gh.currentPull(ctx, *j)
 		if err != nil {
 			return failed(gh, err.Error()), nil
@@ -487,6 +490,9 @@ func (s *Service) finish(ctx context.Context, a App, j *Job, stop *atomic.Bool, 
 		}
 	}
 	j.Status, j.Error, j.Completed = status, message, time.Now().Unix()
+	if status == store.ReviewQueued {
+		j.Completed = 0
+	}
 	if status == store.ReviewUnapproved {
 		j.Completed, j.Started, j.Attempted = 0, 0, 0
 		j.Attempts--
@@ -497,9 +503,8 @@ func (s *Service) finish(ctx context.Context, a App, j *Job, stop *atomic.Bool, 
 	// write gets its own budget: closing the check may have used finishCtx's.
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// A configuration save may have finished after preflight but before
-	// this request appeared in the ledger as waiting for approval.
-	if j.Status == store.ReviewUnapproved {
+	// A configuration save may have revoked this job during preflight.
+	if j.Status == store.ReviewUnapproved || j.Status == store.ReviewQueued {
 		if _, ok := s.authorized(*j); !ok {
 			j.Status, j.Completed, j.Error = store.ReviewCancelled, time.Now().Unix(), "Review configuration changed or authorization revoked"
 		}
