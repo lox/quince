@@ -313,13 +313,15 @@ func newGitHub(t *testing.T) (*fakeGitHub, *GitHub) {
 	return f, &GitHub{BaseURL: server.URL, Client: server.Client()}
 }
 
-var fixturePrivateKey = sync.OnceValues(func() (string, error) {
+var fixturePrivateKey = sync.OnceValues(newFixtureKey)
+
+func newFixtureKey() (string, error) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		return "", err
 	}
 	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})), nil
-})
+}
 
 func fixtureApp(t *testing.T, owner string) App {
 	t.Helper()
@@ -1496,6 +1498,19 @@ func TestAmbiguousWritesRecoverWithoutReplay(t *testing.T) {
 			restarted, err := New(t.Context(), "user", st, amp, gh, semaphore.NewWeighted(4))
 			if err != nil {
 				t.Fatal(err)
+			}
+			if phase == "publish" || phase == "published-checkpoint" {
+				// A closed check alone doesn't prove our publication landed.
+				check := f.checks[j.CheckID]
+				conclusion := check["conclusion"]
+				check["conclusion"] = "cancelled"
+				if err := restarted.Maintain(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if got := history(t, restarted)[0]; got.Status != "unknown" || f.concludes != 1 || len(amp.modes) != 1 {
+					t.Fatalf("mismatched conclusion: %s, %d writes, %d launches", got.Status, f.concludes, len(amp.modes))
+				}
+				check["conclusion"] = conclusion
 			}
 			if phase == "create" {
 				// A partial match must leave the queue paused until GitHub

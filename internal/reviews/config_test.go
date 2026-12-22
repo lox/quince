@@ -242,6 +242,35 @@ func TestPilotCutover(t *testing.T) {
 	}
 }
 
+func TestAppKeyRotationRechecksSavedRepository(t *testing.T) {
+	f, gh := newGitHub(t)
+	s, _, _, _ := fixtureService(t, "admin", &fakeAmp{}, gh, semaphore.NewWeighted(1))
+	a := fixtureApp(t, "lox")
+	if err := s.Save(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	_, before := s.Snapshot()
+	key, err := newFixtureKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.PrivateKey = key
+	f.pulls["lox/repo"] = fixturePull("lox/repo", 99)
+	if err := s.Save(t.Context(), a); err == nil || !strings.Contains(err.Error(), "repository identity changed") {
+		t.Fatalf("rotation with replacement repository: %v", err)
+	}
+	if _, revision := s.Snapshot(); revision != before {
+		t.Fatal("failed rotation changed configuration")
+	}
+	f.pulls["lox/repo"] = fixturePull("lox/repo", 44)
+	if err := s.Save(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	if _, revision := s.Snapshot(); revision == before {
+		t.Fatal("verified rotation did not change configuration")
+	}
+}
+
 func TestSharedAppInstallationAuthorizationAndLifecycle(t *testing.T) {
 	f, gh := newGitHub(t)
 	f.sharedApp = true

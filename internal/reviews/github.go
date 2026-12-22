@@ -192,6 +192,27 @@ func (g *GitHub) verifyInstallation(ctx context.Context, a App) (int64, error) {
 	return installation.Account.ID, nil
 }
 
+// verifyRepository pins the GitHub identity behind a name. A key rotation
+// must still reach the same repository the owner originally approved.
+func (g *GitHub) verifyRepository(ctx context.Context, a App, r Repository) (int64, error) {
+	a.Projects = map[string]string{r.Name: r.Project}
+	gh, err := g.session(ctx, a, r.Name)
+	if err != nil {
+		return 0, fmt.Errorf("verify repository %s: %w", r.Name, err)
+	}
+	var repo struct {
+		ID       int64
+		FullName string `json:"full_name"`
+	}
+	if err := gh.request(ctx, "GET", "", nil, &repo); err != nil {
+		return 0, fmt.Errorf("verify repository %s: %w", r.Name, err)
+	}
+	if repo.ID <= 0 || !strings.EqualFold(repo.FullName, r.Name) || r.ID != 0 && repo.ID != r.ID {
+		return 0, errors.New("repository identity changed; remove and explicitly approve it again")
+	}
+	return repo.ID, nil
+}
+
 type InstallationRepository struct {
 	Name   string
 	Public bool
