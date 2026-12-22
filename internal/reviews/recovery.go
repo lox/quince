@@ -188,11 +188,20 @@ const exhausted = "Restart recovery attempts exhausted"
 // paused or reconfigured, and an unconfirmed close stays unknown for a later pass.
 func (s *Service) recoverClose(ctx context.Context, gh *githubSession, j *Job, status, message string) error {
 	status, message, err := s.closeCheck(ctx, gh, j, status, message, true)
+	return s.recordRecovery(ctx, j, status, message, err)
+}
+
+// A changed authorization or an unconfirmed GitHub write leaves the
+// checkpoint for a later pass. Never resend the write here.
+func (s *Service) recordRecovery(ctx context.Context, j *Job, status, message string, err error) error {
 	if errors.Is(err, errUnauthorized) || err == nil && status == store.ReviewUnknown {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	if status == store.ReviewSucceeded {
+		j.Phase = "completed"
 	}
 	j.Status, j.Error, j.Completed = status, message, time.Now().Unix()
 	return s.update(ctx, j)
@@ -274,7 +283,8 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 	if err != nil {
 		return nil
 	}
-	if check.Status == "completed" && j.Status == store.ReviewRunning {
+	closed := check.Status == "completed"
+	if closed && j.Status == store.ReviewRunning {
 		// Someone closed the check while the reviewer was detached. Never
 		// publish over it or hold a running slot indefinitely.
 		s.mu.Lock()
@@ -283,112 +293,101 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 		return s.update(ctx, j)
 	}
 	if j.Phase == "starting_thread" && firstThread(*j) < 0 {
-		return s.recoverLaunch(ctx, gh, key, j, check.Status == "completed")
+		return s.recoverLaunch(ctx, gh, key, j, closed)
 	}
-	if check.Status != "completed" {
-		// A PR merged or closed mid-review leaves an ambiguous execution
-		// that would otherwise pause the account. Once the PR can no longer
-		// use this review and Amp shows every thread stopped, nothing can
-		// still spend credits or publish; close the check as cancelled.
-		// A restart during escalation already saved the first review; once
-		// every thread has stopped, publish it alone. Any other restart, such
-		// as a deploy, leaves the review running remotely: once its threads
-		// stop, publish the first reviewer's answer. An owner stop or timeout
-		// publishes nothing: stop its threads and close the check, including
-		// a check whose creation the stop left unknown.
-		if !(j.dispatched() && len(j.Threads) > 0 || j.Stopped && j.Phase == "creating_check") {
+	if closed {
+		return s.confirmClosedCheck(ctx, j, check.Conclusion)
+	}
+	if j.dispatched() && len(j.Threads) > 0 || j.Stopped && j.Phase == "creating_check" {
+		return s.recoverOpenCheck(ctx, gh, key, j)
+	}
+	// An open check cannot rule out a publication or close still in flight.
+	return nil
+}
+
+// confirmClosedCheck only reconciles the local checkpoint. Another actor
+// may have closed the check, so the conclusion must match our write.
+func (s *Service) confirmClosedCheck(ctx context.Context, j *Job, conclusion string) error {
+	switch j.Phase {
+	case "publishing", "completed":
+		if j.Result != nil && conclusion == j.Conclusion {
+			return s.recordRecovery(ctx, j, store.ReviewSucceeded, "", nil)
+		}
+	case "finishing":
+		switch conclusion {
+		case "failure":
+			return s.recordRecovery(ctx, j, store.ReviewFailed, j.Error, nil)
+		case "cancelled":
+			return s.recordRecovery(ctx, j, store.ReviewCancelled, j.Error, nil)
+		}
+	}
+	return nil
+}
+
+func (s *Service) recoverOpenCheck(ctx context.Context, gh *githubSession, key string, j *Job) error {
+	current, err := gh.current(ctx, *j)
+	if err != nil {
+		return nil
+	}
+	// During escalation the first answer was already checkpointed. Otherwise
+	// give a detached reviewer until the original deadline to finish.
+	needAnswer := current && !j.Stopped && !(j.Phase == "escalating" && j.Result != nil)
+	archive := !needAnswer || time.Now().After(j.attemptDeadline())
+	if stopped, err := s.threadsStopped(ctx, key, j, archive); err != nil || !stopped {
+		return err
+	}
+	if needAnswer {
+		if done, err := s.recoverAnswer(ctx, gh, key, j); done || err != nil {
+			return err
+		}
+	}
+	if j.Stopped {
+		return s.recoverClose(ctx, gh, j, store.ReviewCancelled, "Review stopped or timed out; Amp thread confirmed stopped.")
+	}
+	if current {
+		// Thread checks can take a while. Recheck both grants before publishing.
+		s.mu.Lock()
+		_, ok := s.authorized(*j)
+		s.mu.Unlock()
+		if !ok {
 			return nil
 		}
-		current, err := gh.current(ctx, *j)
+		current, err = gh.current(ctx, *j)
 		if err != nil {
 			return nil
 		}
-		publish := current && !j.Stopped && j.Phase == "escalating" && j.Result != nil
-		answer := current && !j.Stopped && !publish
-		// The CLI detaches on SIGTERM, leaving the remote thread working.
-		// Archiving it stops its executor: do so once the review cannot be
-		// published, or when an answer is still pending past the attempt's
-		// job timeout.
-		expired := time.Now().After(j.attemptDeadline())
-		runner := s.executor(key, *j)
-		running, archived, confirmed := false, false, true
-		for i := range j.Threads {
-			t := &j.Threads[i]
-			stopped, err := runner.Stopped(ctx, key, t.ID)
-			if err == nil && !stopped && !t.Archived && (!answer || expired) && runner.Archive(ctx, key, t.ID) == nil {
-				t.Archived, archived = true, true
-			}
-			running = running || err != nil || !stopped
-			confirmed = confirmed && err == nil && (stopped || t.Archived)
-		}
-		if archived {
-			if err := s.update(ctx, j); err != nil {
-				return err
-			}
-		}
-		if running { // Confirm on a later pass that the threads stopped.
-			// Only a fresh acknowledgement buys one confirmation pass.
-			if j.Status == store.ReviewRunning && j.Stopped && archived && confirmed {
-				return errAwaitingStop
-			}
-			return nil
-		}
-		if answer {
-			if done, err := s.recoverAnswer(ctx, gh, key, j); done || err != nil {
-				return err
-			}
-			publish = true
-		}
-		if publish {
-			// Thread checks can take a while: re-check that the integration is
-			// still enabled and the PR still current right before publishing.
-			s.mu.Lock()
-			_, ok := s.authorized(*j)
-			s.mu.Unlock()
-			if !ok {
-				return nil
-			}
-			if current, err = gh.current(ctx, *j); err != nil {
-				return nil
-			}
-			publish = current
-		}
-		if publish {
-			// Checkpoint first: an ambiguous publication is confirmed by the
-			// publishing branch below on a later pass, never resent.
-			if j.Escalation != nil {
-				j.Escalation.Error = "Gateway restarted during the review; published the first review alone."
-			}
-			status, message, err := s.publish(ctx, gh, j)
-			if errors.Is(err, errUnauthorized) || err == nil && status == store.ReviewUnknown {
-				return nil // Paused, reconfigured or unconfirmed: a later pass decides.
-			}
-			if err != nil {
-				return err
-			}
-			if status == store.ReviewSucceeded {
-				j.Phase = "completed"
-			}
-			j.Status, j.Error, j.Completed = status, message, time.Now().Unix()
-			return s.update(ctx, j)
-		}
-		message := "PR closed, draft or superseded during review; Amp thread confirmed stopped."
-		if j.Stopped {
-			message = "Review stopped or timed out; Amp thread confirmed stopped."
-		}
-		return s.recoverClose(ctx, gh, j, store.ReviewCancelled, message)
 	}
-	if (j.Phase == "publishing" || j.Phase == "completed") && j.Result != nil && check.Conclusion == j.Conclusion {
-		j.Status, j.Phase, j.Error, j.Completed = store.ReviewSucceeded, "completed", "", time.Now().Unix()
-		return s.update(ctx, j)
+	if !current {
+		return s.recoverClose(ctx, gh, j, store.ReviewCancelled, "PR closed, draft or superseded during review; Amp thread confirmed stopped.")
 	}
-	if j.Phase == "finishing" && (check.Conclusion == "failure" || check.Conclusion == "cancelled") {
-		j.Status = store.ReviewFailed
-		if check.Conclusion == "cancelled" {
-			j.Status = store.ReviewCancelled
+	if j.Escalation != nil {
+		j.Escalation.Error = "Gateway restarted during the review; published the first review alone."
+	}
+	status, message, err := s.publish(ctx, gh, j)
+	return s.recordRecovery(ctx, j, status, message, err)
+}
+
+// An archive acknowledgement is not proof that execution stopped. Save it
+// so a later pass can confirm the stop without repeating the archive.
+func (s *Service) threadsStopped(ctx context.Context, key string, j *Job, archive bool) (bool, error) {
+	runner := s.executor(key, *j)
+	running, archived, confirmed := false, false, true
+	for i := range j.Threads {
+		t := &j.Threads[i]
+		stopped, err := runner.Stopped(ctx, key, t.ID)
+		if err == nil && !stopped && !t.Archived && archive && runner.Archive(ctx, key, t.ID) == nil {
+			t.Archived, archived = true, true
 		}
-		j.Completed = time.Now().Unix()
-		return s.update(ctx, j)
+		running = running || err != nil || !stopped
+		confirmed = confirmed && err == nil && (stopped || t.Archived)
 	}
-	return nil
+	if archived {
+		if err := s.update(ctx, j); err != nil {
+			return false, err
+		}
+	}
+	if running && j.Status == store.ReviewRunning && j.Stopped && archived && confirmed {
+		return false, errAwaitingStop
+	}
+	return !running, nil
 }

@@ -1485,6 +1485,19 @@ func TestAmbiguousWritesRecoverWithoutReplay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if phase == "publish" || phase == "published-checkpoint" {
+				// A closed check alone doesn't prove our publication landed.
+				check := f.checks[j.CheckID]
+				conclusion := check["conclusion"]
+				check["conclusion"] = "cancelled"
+				if err := restarted.Maintain(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if got := history(t, restarted)[0]; got.Status != "unknown" || f.concludes != 1 || len(amp.modes) != 1 {
+					t.Fatalf("mismatched conclusion: %s, %d writes, %d launches", got.Status, f.concludes, len(amp.modes))
+				}
+				check["conclusion"] = conclusion
+			}
 			if phase == "create" {
 				// A partial match must leave the queue paused until GitHub
 				// returns the check belonging to this review.
