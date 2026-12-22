@@ -18,11 +18,12 @@ import (
 // Store is one customer's view of the process-wide database. The original
 // owner uses the empty namespace to preserve its ciphertext and routing IDs.
 type Store struct {
-	customer string
-	legacy   bool
-	db       *sql.DB
-	aead     cipher.AEAD
-	lock     *os.File
+	customer    string
+	legacy      bool
+	hasEvidence bool
+	db          *sql.DB
+	aead        cipher.AEAD
+	lock        *os.File
 }
 
 func lockDatabase(path string) (*os.File, error) {

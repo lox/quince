@@ -187,8 +187,20 @@ func (s *Service) claim(ctx context.Context) (run func() error, err error) {
 func (s *Service) checkpoint(ctx context.Context, j *Job, phase string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.authorized(*j); !ok {
+	a, ok := s.authorized(*j)
+	if !ok {
 		return errUnauthorized
+	}
+	if j.Kind != "" && (phase == "starting_thread" || phase == "publishing") {
+		if _, err := s.cursor(ctx, a); err != nil {
+			return err
+		}
+	}
+	if phase == "publishing" && j.ReusedFrom != "" {
+		latest, err := s.store.LatestEvidence(ctx, j.evidenceKey())
+		if err != nil || latest.ID != j.ReusedFrom || latest.Status != store.ReviewSucceeded {
+			return errors.New("review evidence changed before publication")
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -235,6 +247,9 @@ func (s *Service) closeCheck(ctx context.Context, gh *githubSession, j *Job, sta
 // succeeded, failed on a definite rejection, or unknown when the result may
 // have reached GitHub. An error, such as errUnauthorized, means nothing was sent.
 func (s *Service) publish(ctx context.Context, gh *githubSession, j *Job) (string, string, error) {
+	if j.ContentOnly && j.Omitted > 0 && j.Conclusion == "success" {
+		j.Conclusion = "neutral"
+	}
 	if err := s.checkpoint(ctx, j, "publishing"); err != nil {
 		return "", "", err
 	}
@@ -270,6 +285,12 @@ func (s *Service) Reconcile(ctx context.Context) {
 			}
 			gh, err := s.github.session(ctx, a, repo)
 			if err != nil {
+				continue
+			}
+			if a.Trunk && s.reconcileTrunk(ctx, gh, a) {
+				queued++
+			}
+			if a.SkipPR || queued >= 10 {
 				continue
 			}
 			pulls, err := gh.openPulls(ctx)

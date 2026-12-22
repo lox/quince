@@ -83,11 +83,13 @@ func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner fu
 		return
 	}
 	var event struct {
-		Action       string                     `json:"action"`
-		Changes      map[string]json.RawMessage `json:"changes"`
-		Number       int                        `json:"number"`
-		Installation struct{ ID int64 }         `json:"installation"`
-		Repository   struct {
+		Ref, Before, After       string
+		Forced, Created, Deleted bool
+		Action                   string                     `json:"action"`
+		Changes                  map[string]json.RawMessage `json:"changes"`
+		Number                   int                        `json:"number"`
+		Installation             struct{ ID int64 }         `json:"installation"`
+		Repository               struct {
 			ID       int64
 			FullName string `json:"full_name"`
 		} `json:"repository"`
@@ -143,7 +145,33 @@ func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner fu
 		return
 	}
 	switch r.Header.Get("X-GitHub-Event") {
+	case "push":
+		if !a.Trunk || !strings.HasPrefix(event.Ref, "refs/heads/") {
+			break
+		}
+		ref := strings.TrimPrefix(event.Ref, "refs/heads/")
+		kind, base := "trunk", event.Before
+		if ref != a.TrunkRef {
+			parts := candidateRef.FindStringSubmatch(ref)
+			if !event.Created || len(parts) == 0 {
+				break
+			}
+			kind, base = "candidate", parts[1]
+		} else if event.Forced || event.Created || event.Deleted {
+			err = s.markGap(r.Context(), a, strings.ToLower(event.Repository.FullName), event.After, delivery)
+			break
+		}
+		j := pushJob(a, strings.ToLower(event.Repository.FullName), kind, base, event.After, ref)
+		if !validJob(j) || base == event.After {
+			http.Error(w, "invalid push", 400)
+			return
+		}
+		j.Event, j.Delivery = "push", delivery
+		err = s.enqueue(r.Context(), a, j)
 	case "pull_request":
+		if a.SkipPR {
+			break
+		}
 		event.Pull.Number = event.Number
 		j := event.Pull.job(event.Repository.FullName, event.Repository.ID)
 		if !validJob(j) {
@@ -213,21 +241,25 @@ func (s *Service) rerunSuite(ctx context.Context, a App, repository string, repo
 	if current, ok := s.config.resolve(a.ID, a.InstallationID, repository); !ok || current.binding() != a.binding() {
 		return errors.New("review configuration changed")
 	}
-	latest := map[int]Job{}
+	latest := map[string]Job{}
 	for _, check := range checks {
 		j, err := s.checkJob(ctx, a, check.ExternalID)
 		if err != nil || check.App.ID != a.AppID || j.App != a.ID || j.CheckID != check.ID || j.RepositoryID != repositoryID {
 			continue
 		}
-		if old, ok := latest[j.Number]; !ok || j.Created > old.Created {
-			latest[j.Number] = j
+		if old, ok := latest[j.pullKey()]; !ok || j.Created > old.Created {
+			latest[j.pullKey()] = j
 		}
 	}
-	for number, j := range latest {
+	for _, j := range latest {
 		// One delivery can rerun several pull requests; each keeps its own
 		// idempotency key so a redelivery reruns none twice.
 		// A redelivery finds already-queued reruns; only other errors count.
-		if e := s.rerun(ctx, j.ID, fmt.Sprintf("%s/%d", delivery, number), false, j.CheckID, a.ID); !errors.Is(e, store.ErrReviewConflict) {
+		key := fmt.Sprintf("%s/%d", delivery, j.Number)
+		if j.Kind != "" {
+			key = delivery + "/" + j.pullKey()
+		}
+		if e := s.rerun(ctx, j.ID, key, false, j.CheckID, a.ID); !errors.Is(e, store.ErrReviewConflict) {
 			err = errors.Join(err, e)
 		}
 	}

@@ -26,22 +26,29 @@ type getReviewInput struct {
 }
 
 type reviewSummary struct {
-	ID         string         `json:"id"`
-	Repository string         `json:"repository"`
-	Number     int            `json:"number"`
-	HeadSHA    string         `json:"head_sha"`
-	Status     string         `json:"status"`
-	Phase      string         `json:"phase,omitempty"`
-	Error      string         `json:"error,omitempty"`
-	Conclusion string         `json:"conclusion,omitempty"`
-	Accepted   *reviewAccept  `json:"accepted,omitempty"`
-	Accepting  *reviewAccept  `json:"accepting,omitempty"`
-	Findings   map[string]int `json:"findings,omitempty"`
-	Threads    []string       `json:"threads,omitempty"`
-	Created    string         `json:"created"`
-	Started    string         `json:"started,omitempty"`
-	Completed  string         `json:"completed,omitempty"`
-	Cost       reviewCost     `json:"cost"`
+	ID          string         `json:"id"`
+	Repository  string         `json:"repository"`
+	Number      int            `json:"number,omitempty"`
+	Kind        string         `json:"kind,omitempty"`
+	BaseRef     string         `json:"base_ref,omitempty"`
+	HeadRef     string         `json:"head_ref,omitempty"`
+	BaseSHA     string         `json:"base_sha,omitempty"`
+	HeadSHA     string         `json:"head_sha"`
+	ContentOnly bool           `json:"content_only,omitempty"`
+	ReusedFrom  string         `json:"reused_from,omitempty"`
+	NoChange    bool           `json:"no_change,omitempty"`
+	Status      string         `json:"status"`
+	Phase       string         `json:"phase,omitempty"`
+	Error       string         `json:"error,omitempty"`
+	Conclusion  string         `json:"conclusion,omitempty"`
+	Accepted    *reviewAccept  `json:"accepted,omitempty"`
+	Accepting   *reviewAccept  `json:"accepting,omitempty"`
+	Findings    map[string]int `json:"findings,omitempty"`
+	Threads     []string       `json:"threads,omitempty"`
+	Created     string         `json:"created"`
+	Started     string         `json:"started,omitempty"`
+	Completed   string         `json:"completed,omitempty"`
+	Cost        reviewCost     `json:"cost"`
 }
 
 // Attempts with usage below attempts means the totals are partial.
@@ -170,6 +177,8 @@ func (g *Gateway) reviewReader(ctx context.Context) error {
 func summarizeReview(j reviews.Job) reviewSummary {
 	c := j.Cost()
 	v := reviewSummary{ID: j.ID, Repository: j.Repository, Number: j.Number, HeadSHA: j.HeadSHA, Status: j.Status, Phase: j.Phase, Error: j.Error, Conclusion: j.Conclusion,
+		Kind: j.Kind, BaseRef: j.Context.BaseRef, HeadRef: j.Context.HeadRef, BaseSHA: j.BaseSHA,
+		ContentOnly: j.ContentOnly, ReusedFrom: j.ReusedFrom, NoChange: j.NoChange,
 		Created: reviewInstant(time.Unix(0, j.Created)),
 		Cost:    reviewCost{CreditsUSD: c.Credits, ProviderEstimateUSD: c.ProviderEstimate, Attempts: len(j.Threads), AttemptsWithUsage: c.Known, AttemptsWithEstimate: c.Estimates}}
 	// Created and Started are nanoseconds; Completed and Accepted.At are seconds.

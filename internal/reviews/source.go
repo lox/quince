@@ -84,6 +84,11 @@ func (s *Service) sourceJob(ctx context.Context, id, thread string) (Job, App, b
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, ok := s.authorized(j)
+	if ok && j.Kind != "" {
+		if _, err := s.cursor(ctx, a); err != nil {
+			return Job{}, App{}, false
+		}
+	}
 	return j, a, ok && scopedToken(a.AmpKey) && hash(a.AmpKey) == j.ExecutionBinding
 }
 

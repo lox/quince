@@ -238,6 +238,37 @@ func TestReviewThreadShowsStreamUsageWithBilledUsage(t *testing.T) {
 	}
 }
 
+func TestBranchReviewHistory(t *testing.T) {
+	for _, kind := range []string{"trunk", "candidate"} {
+		j := reviews.Job{ID: "review-2", Kind: kind, Repository: "example/repo", HeadSHA: "abcdef0", BaseSHA: "0123456", Status: "succeeded", Context: reviews.Context{BaseRef: "main"}}
+		want := "No changes"
+		if kind == "trunk" {
+			j.ReusedFrom = "review-1"
+			want = "review-1"
+		} else {
+			j.NoChange = true
+		}
+		var body strings.Builder
+		if err := page.ExecuteTemplate(&body, "reviews", map[string]any{"ReviewJobs": []reviews.Job{j}}); err != nil {
+			t.Fatal(err)
+		}
+		for _, text := range []string{j.String(), want, "main", "example/repo/compare/0123456..abcdef0"} {
+			if !strings.Contains(body.String(), text) {
+				t.Errorf("%s missing %q", kind, text)
+			}
+		}
+		for _, text := range []string{"#0", "/pull/0", "pr=0"} {
+			if strings.Contains(body.String(), text) {
+				t.Errorf("%s showed %q", kind, text)
+			}
+		}
+		m := summarizeReview(j)
+		if m.Kind != kind || m.BaseRef != "main" || m.BaseSHA != j.BaseSHA || m.ReusedFrom != j.ReusedFrom || m.NoChange != j.NoChange {
+			t.Fatalf("MCP summary: %+v", m)
+		}
+	}
+}
+
 func TestReviewHistoryAtAGlance(t *testing.T) {
 	created := time.Date(2026, 11, 15, 8, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {

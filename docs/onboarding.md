@@ -10,7 +10,7 @@ Anyone can [sign in with GitHub](https://quince.sh/setup/) to create an account.
 
 ## Self-service signup
 
-See the [customer guide](customer-guide.md) for approval waits, queue limits, data handling and support. For the shared GitHub App, subscribe to **Pull request**, **Check run** and **Check suite**. GitHub sends **Re-run all checks** through **Check suite**.
+See the [customer guide](customer-guide.md) for approval waits, queue limits, data handling and support. For the shared GitHub App, subscribe to **Pull request**, **Check run**, **Check suite** and **Push**. GitHub sends **Re-run all checks** through **Check suite**. Push delivery is required for per-push and candidate reviews. Existing repositories remain PR-only until their owner opts in.
 
 Leave `QUINCE_GITHUB_USER_ID` and `AMP_OWNER_ID` unchanged. They identify the primary owner. All other sign-ins use the numeric GitHub user ID. Set the GitHub App’s installation audience to **Any account** before public rollout. Signing in grants no access to another dashboard or to MCP.
 

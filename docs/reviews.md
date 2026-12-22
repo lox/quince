@@ -123,7 +123,7 @@ and cleanup work. Revoke the old key in Amp only if nothing else uses it.
 
 1. Install the GitHub App on selected repositories. Required repository permissions: **Checks: read/write**,
    **Contents: read**, **Pull requests: read** (plus GitHub's mandatory metadata
-   read). Subscribe to **Pull request**, **Check run** and **Check suite** events.
+   read). Subscribe to **Pull request**, **Check run**, **Check suite** and **Push** events.
    GitHub sends **Re-run all checks** as a **Check suite** rerequest.
 2. In **Connections → Connect GitHub**, confirm the accounts you administer.
    Choose a saved Amp service account or save a new key. Neither action
@@ -261,7 +261,10 @@ later usage collection; this is not a billing-date ledger. Totals show usage
 coverage and mark missing attempts as partial. Expand the daily breakdown for
 exact values; a dash means no reported usage, not zero. Refresh to update.
 
-- Signed `opened`, `reopened`, `synchronize` and `ready_for_review` events enqueue
+- [Trunk reviews](customer-guide.md#can-i-push-straight-to-main) use signed pushes to the protected default branch or creation of a [candidate branch](trunk/setup.md). The repository owner authorizes its writers to spend credits. Branch protection alone does not restrict candidate creation. No GitHub writer permissions are required for Quince beyond Checks write. Projectless reviewers get the same thread-bound source grant, using the two push endpoints. Snapshot reviews never request tests.
+- Every five minutes Quince compares the last contiguous reviewed tip to the live protected branch. A missed push can produce an aggregate comparison, which doesn't certify intermediate commits. Failed ranges remain visible for manual rerun. A reported reset stops trunk and candidate reviews. Inspect the history and disable then re-enable trunk to pin a fresh baseline. Do the same after changing the default branch.
+- Snapshot evidence lives in the encrypted review ledger with a customer-scoped lookup index. Quince compares the merge-base and head trees under the same repository assignment and review instructions. It never chains separate results or reuses owner acceptance. Bump `contentVersion` when changing reviewer modes, validation or escalation policy outside the prompt. After changing the service account's model externally, reset the repository's trunk baseline to invalidate previous evidence.
+- For repositories with PR reviews enabled, signed `opened`, `reopened`, `synchronize` and `ready_for_review` events enqueue
   non-draft PRs. `closed` and `converted_to_draft` are accepted; the live GitHub
   state check cancels closed/draft work, so delayed events cannot cancel a reopened
   PR. Other actions do not launch reviews. Delivery IDs deduplicate; an active, unapproved or unknown head cannot

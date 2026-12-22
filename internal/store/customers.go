@@ -15,6 +15,14 @@ func (s *Store) partition() string {
 	return `customer_id`
 }
 
+const evidenceSchema = `CREATE TABLE IF NOT EXISTS review_evidence(
+ customer_id TEXT NOT NULL,id TEXT NOT NULL,evidence TEXT NOT NULL,review_created INTEGER NOT NULL,
+ PRIMARY KEY(customer_id,id));
+ CREATE INDEX IF NOT EXISTS evidence_latest ON review_evidence(customer_id,evidence,review_created,id);
+ CREATE TRIGGER IF NOT EXISTS delete_review_evidence AFTER DELETE ON reviews BEGIN
+ DELETE FROM review_evidence WHERE customer_id=OLD.customer_id AND id=OLD.id;
+ END;`
+
 func (s *Store) initSchema(upgrade bool) error {
 	var version, scoped, reviews int
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
@@ -24,7 +32,12 @@ func (s *Store) initSchema(upgrade bool) error {
 		return err
 	}
 	if scoped != 0 {
-		return nil
+		if !upgrade {
+			return s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='review_evidence')`).Scan(&s.hasEvidence)
+		}
+		s.hasEvidence = true
+		_, err := s.db.Exec(evidenceSchema)
+		return err
 	}
 	if version != 0 || !upgrade {
 		s.legacy = true
@@ -62,9 +75,10 @@ func (s *Store) initSchema(upgrade bool) error {
  CREATE INDEX reviews_created ON reviews(customer_id,created,id);
  CREATE INDEX reviews_head ON reviews(customer_id,scope,head);
  CREATE INDEX reviews_pull ON reviews(customer_id,scope,pull);
- CREATE INDEX reviews_maintenance ON reviews(customer_id,cleanup,maintenance_at);`); err != nil {
+ CREATE INDEX reviews_maintenance ON reviews(customer_id,cleanup,maintenance_at);` + evidenceSchema); err != nil {
 		return err
 	}
+	s.hasEvidence = true
 	return tx.Commit()
 }
 
@@ -73,7 +87,7 @@ func (s *Store) Customer(id string) (*Store, error) {
 	if id == "" || strings.ContainsRune(id, 0) || s.legacy || s.customer != "" {
 		return nil, errors.New("invalid customer namespace")
 	}
-	return &Store{db: s.db, aead: s.aead, customer: id}, nil
+	return &Store{db: s.db, aead: s.aead, customer: id, hasEvidence: s.hasEvidence}, nil
 }
 
 // Customers lists non-primary owners. The identity record is also the signup record.

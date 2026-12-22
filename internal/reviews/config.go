@@ -3,6 +3,7 @@ package reviews
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,6 +54,12 @@ type Repository struct {
 	ExecutionCredential string `json:",omitempty"`
 	UseDefault          bool   `json:",omitempty"`
 	Enabled             bool
+	Trunk               bool   `json:",omitempty"`
+	SkipPR              bool   `json:",omitempty"`
+	ContentOnly         bool   `json:",omitempty"`
+	TrunkRef            string `json:",omitempty"`
+	TrunkStart          string `json:",omitempty"`
+	TrunkEpoch          string `json:",omitempty"`
 	Settings
 }
 
@@ -93,7 +100,8 @@ func (c Configuration) resolve(id string, installation int64, repo string) (App,
 				RepositoryID: r.ID, ExecutionCredential: r.Account(i), PrivateKey: in.PrivateKey, WebhookSecret: in.WebhookSecret,
 				AmpKey: c.Credentials[r.Account(i)], Projects: map[string]string{r.Name: r.Project},
 				Enabled: in.Enabled && r.Enabled && i.OwnerID > 0 && r.ID > 0,
-				FailOn:  settings.FailOn, Visibility: settings.Visibility, TimeoutMinutes: settings.TimeoutMinutes}, true
+				Trunk:   r.Trunk, SkipPR: r.SkipPR, ContentOnly: r.ContentOnly, TrunkRef: r.TrunkRef, TrunkStart: r.TrunkStart, TrunkEpoch: r.TrunkEpoch,
+				FailOn: settings.FailOn, Visibility: settings.Visibility, TimeoutMinutes: settings.TimeoutMinutes}, true
 		}
 	}
 	return App{}, false
@@ -118,7 +126,10 @@ func (c Configuration) authorizes(j Job) (App, bool) {
 
 func (c Configuration) admits(j Job) (App, bool) {
 	a, ok := c.ownsCheck(j)
-	return a, ok && a.Enabled
+	if j.Kind == "" {
+		return a, ok && a.Enabled && !a.SkipPR
+	}
+	return a, ok && a.Enabled && a.Trunk && a.TrunkEpoch == j.TrunkEpoch
 }
 
 func (c Configuration) ownsCheck(j Job) (App, bool) {
@@ -530,6 +541,10 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 				return errors.New("configure distinct owner/repo names and valid overrides")
 			}
 			seenRepositories[r.Name] = true
+			if r.SkipPR && !r.Trunk || r.ContentOnly && (!r.Trunk || r.SkipPR) {
+				return errors.New("choose pull requests, trunk reviews or both; content-only PRs require both")
+			}
+			r.TrunkRef, r.TrunkStart, r.TrunkEpoch = "", "", ""
 			r.ID = 0
 			r.ExecutionCredential = r.Account(*i)
 			if r.UseDefault && r.ExecutionCredential != next.DefaultCredential {
@@ -543,6 +558,10 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 			for _, repository := range saved.Repositories {
 				if repository.Name == r.Name {
 					r.ID = repository.ID
+					if repository.Trunk && repository.Enabled && r.Trunk && r.Enabled {
+						r.TrunkRef, r.TrunkStart = repository.TrunkRef, repository.TrunkStart
+						r.TrunkEpoch = repository.TrunkEpoch
+					}
 					unchanged = repository.Project == r.Project && repository.Account(saved) == r.ExecutionCredential && previous.Credentials[r.ExecutionCredential] == key
 					if !unchanged {
 						moving[r.ID] = true
@@ -576,6 +595,18 @@ func (s *Service) saveIntegration(ctx context.Context, in Integration, credentia
 					return errors.New("repository identity changed; remove and explicitly approve it again")
 				}
 				r.ID = repository.ID
+			}
+			if r.Trunk && r.Enabled && r.TrunkStart == "" {
+				a.Projects = map[string]string{r.Name: r.Project}
+				gh, err := s.github.session(ctx, a, r.Name)
+				if err != nil {
+					return err
+				}
+				r.TrunkRef, r.TrunkStart, err = gh.protectedTip(ctx, r.ID)
+				r.TrunkEpoch = rand.Text()
+				if err != nil {
+					return fmt.Errorf("enable trunk reviews for %s: %w", r.Name, err)
+				}
 			}
 			if guard != nil && guard.pending[r.Name] != 0 && r.ID != guard.pending[r.Name] {
 				return errors.New("this repository was recreated after it sent the pull request; ignore it, or add it from the repository list")

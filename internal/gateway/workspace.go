@@ -23,6 +23,19 @@ type assignment struct {
 	Matches       []string
 }
 
+func (a assignment) Scope() string {
+	switch {
+	case a.After.SkipPR:
+		return "trunk"
+	case a.After.ContentOnly:
+		return "content"
+	case a.After.Trunk:
+		return "both"
+	default:
+		return "pr"
+	}
+}
+
 type workspace struct {
 	Beta                                         bool
 	Tab, Revision, Error, Account, Action, Owner string
@@ -44,6 +57,7 @@ type workspace struct {
 	Changes                                      []assignment
 	Matched, Ambiguous, Missing, Indexed         int
 	TurningOn                                    int
+	HasTrunk, HasPR                              bool
 	Blocked, Saved, Discover                     bool
 }
 
@@ -357,6 +371,17 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 		if len(names) == 1 && !subset && (preview || confirm || f.Get("step") == "back") {
 			after.FailOn, after.Visibility = f.Get("severity"), f.Get("visibility")
 			after.TimeoutMinutes, _ = strconv.Atoi(f.Get("minutes"))
+			// Bulk edits and older forms leave each repository's triggers intact.
+			if scope := f.Get("scope"); scope != "" && v.Action != "disable" {
+				switch scope {
+				case "pr", "both", "trunk", "content":
+					after.Trunk = scope != "pr"
+					after.SkipPR = scope == "trunk"
+					after.ContentOnly = scope == "content"
+				default:
+					return errors.New("choose a valid review scope")
+				}
+			}
 		}
 		// Back must restore the owner's choice, not a projectless-only override.
 		if len(names) == 1 {
@@ -389,6 +414,8 @@ func (v *workspace) addChange(before, after reviews.Repository, matches []string
 		v.SelectedOff++
 	}
 	if v.Action != "" && v.Action != "disable" {
+		v.HasTrunk = v.HasTrunk || after.Trunk
+		v.HasPR = v.HasPR || !after.SkipPR
 		if v.Projectless[v.Payer()] && cmp.Or(after.Visibility, v.App.Visibility) != "private" {
 			v.NeedsPrivate = append(v.NeedsPrivate, after.Name)
 		}

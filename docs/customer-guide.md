@@ -1,6 +1,14 @@
-# Reviewing pull requests with Quince
+# Reviewing changes with Quince
 
 [Connect GitHub and Amp](https://quince.sh/setup/), then enable reviews in **Repositories**. Saving a token alone starts no reviews. Once you confirm billing, eligible open pull requests updated in the last seven days can spend credits immediately.
+
+## Can I push straight to main?
+
+Yes. Edit a single repository and choose **Trunk only (no PRs)**. GitHub must report a protected default branch. Only enable this where you trust everyone with push access to spend credits. Quince starts from the current tip. Each push gets a **Quince / trunk** check on its last commit. This happens after landing, so don't require this check before merging.
+
+For earlier feedback, the [Amp plugin](trunk/setup.md) asks before publishing a separate candidate branch. Any writer creating a matching `quince/review/<base-sha>/<name>` branch can trigger a review, even without the plugin. The plugin leaves the branch on GitHub.
+
+To keep normal PR reviews too, choose **Trunk + pull requests**. To let PR reviews count toward trunk, choose **Trunk + content-only PRs**. This replaces incremental PR reviews with full static comparisons that ignore PR text and history. Quince reuses a result only when both snapshots and review policy match. A squash can qualify. A different starting tree cannot. Blocking findings still block the check. Re-running the check requests a fresh review.
 
 ## Who pays?
 

@@ -287,6 +287,9 @@ func (g *githubSession) request(ctx context.Context, method, suffix string, inpu
 }
 
 func (g *githubSession) current(ctx context.Context, j Job) (bool, error) {
+	if j.Kind != "" {
+		return g.currentPush(ctx, j)
+	}
 	_, current, err := g.currentPull(ctx, j)
 	return current, err
 }
@@ -301,7 +304,14 @@ func (g *githubSession) currentPull(ctx context.Context, j Job) (pull, bool, err
 
 func (g *githubSession) createCheck(ctx context.Context, j Job) (int64, error) {
 	var check struct{ ID int64 }
-	err := g.request(ctx, "POST", "/check-runs", map[string]any{"name": "Quince", "head_sha": j.HeadSHA, "status": "in_progress", "external_id": j.ID, "started_at": time.Now().UTC().Format(time.RFC3339)}, &check)
+	body := map[string]any{"name": "Quince", "head_sha": j.HeadSHA, "status": "in_progress", "external_id": j.ID, "started_at": time.Now().UTC().Format(time.RFC3339)}
+	if j.Kind != "" {
+		body["name"] = "Quince / " + j.Kind
+	}
+	if j.Kind == "candidate" {
+		body["output"] = map[string]string{"title": "Reviewing candidate", "summary": "Candidate: " + j.Context.HeadRef}
+	}
+	err := g.request(ctx, "POST", "/check-runs", body, &check)
 	if err == nil && check.ID <= 0 {
 		err = errors.New("GitHub returned no check ID")
 	}
@@ -322,7 +332,10 @@ func (g *githubSession) changed(ctx context.Context, j *Job) (map[string]map[int
 	if len(comparison.Files) >= 300 {
 		return nil, errors.New("comparison reaches GitHub's 300-file limit; review cannot safely annotate it")
 	}
-	if j.Project == Projectless {
+	if j.Kind != "" && comparison.MergeBase.SHA != j.BaseSHA {
+		return nil, errors.New("push is not a fast-forward; review coverage interrupted")
+	}
+	if j.Project == Projectless || j.ContentOnly {
 		if !shaPattern.MatchString(comparison.MergeBase.SHA) || j.MergeBase != "" && j.MergeBase != comparison.MergeBase.SHA {
 			return nil, errors.New("GitHub did not confirm the review merge base")
 		}
@@ -354,6 +367,15 @@ func (g *githubSession) finish(ctx context.Context, j Job, conclusion, message s
 			annotations = append(annotations, map[string]any{"path": f.Path, "start_line": f.StartLine, "end_line": f.EndLine, "annotation_level": level, "title": f.Title, "message": f.Message + "\n\nSuggested fix: " + f.Suggestion})
 		}
 		output = map[string]any{"title": fmt.Sprintf("%d blocking, %d advisory issues", blocking, len(annotations)-blocking), "summary": j.Result.Summary, "annotations": annotations}
+	}
+	if j.ReusedFrom != "" {
+		output["summary"] = fmt.Sprintf("Identical snapshots reviewed by Quince (%s). No new Amp run.\n\n%s", j.ReusedFrom, output["summary"])
+	}
+	if j.Kind == "candidate" {
+		output["summary"] = fmt.Sprintf("Candidate: %s\n\n%s", j.Context.HeadRef, output["summary"])
+	}
+	if j.Event == "reconcile.trunk" {
+		output["summary"] = fmt.Sprintf("Recovered aggregate %.8s..%.8s.\n\n%s", j.BaseSHA, j.HeadSHA, output["summary"])
 	}
 	body := map[string]any{"status": "completed", "conclusion": conclusion, "completed_at": time.Now().UTC().Format(time.RFC3339), "output": output}
 	// Link the latest first-reviewer thread; the summary credits the second.

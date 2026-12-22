@@ -114,6 +114,7 @@ func (f *fakeAmp) Launched(_ context.Context, _ string, titles []string, _ time.
 
 type fakeGitHub struct {
 	mu                sync.Mutex
+	pushResponse      func(string) any
 	checks            map[int64]map[string]any
 	pulls             map[string]pull
 	created, finished int
@@ -179,6 +180,12 @@ func newGitHub(t *testing.T) (*fakeGitHub, *GitHub) {
 			}
 			write(map[string]any{"id": installation, "app_id": appID, "account": map[string]any{"login": owner, "id": installation + 100}})
 			return
+		}
+		if f.pushResponse != nil && r.Method == "GET" {
+			if v := f.pushResponse(strings.TrimPrefix(r.URL.Path, "/repos/lox/repo")); v != nil {
+				write(v)
+				return
+			}
 		}
 		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/repos/"), "/")
 		if len(parts) == 2 {

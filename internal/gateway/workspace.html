@@ -105,8 +105,10 @@
 {{template "repository-rows" .}}{{end}}
 
 {{define "repository-rows"}}{{range .Rows}}
-<div class="ws-repo" data-state="{{if .Enabled}}On{{else}}Off{{end}}"><label><input type="checkbox" name="repository" value="{{.Name}}"><span><strong data-repo="{{.Name}}">{{.Name}}</strong> {{if index $.Public .Name}}{{template "public-badge" .Name}}{{end}}<small>{{or .Project "No project assigned"}}</small></span></label>
+<div class="ws-repo" data-state="{{if .Enabled}}On{{else}}Off{{end}}"><label><input type="checkbox" name="repository" value="{{.Name}}"><span><strong data-repo="{{.Name}}">{{.Name}}</strong> {{if index $.Public .Name}}{{template "public-badge" .Name}}{{end}}<small>{{or .Project "No project assigned"}}{{if .Trunk}} · {{template "scope-label" .}}{{end}}</small></span></label>
 <span>{{if .UseDefault}}Default · {{else if and (index $.Discovered .Name).Name .ExecutionCredential}}Suggested · {{end}}{{or .ExecutionCredential "No Amp account"}}</span><span class="badge {{if .Enabled}}succeeded">● On{{else}}neutral">Off{{end}}</span><button name="edit" value="{{.Name}}">Edit</button></div>{{end}}{{end}}
+
+{{define "scope-label"}}{{if .SkipPR}}Trunk only{{else if .ContentOnly}}Trunk + content-only PRs{{else if .Trunk}}Trunk + PRs{{else}}PRs only{{end}}{{end}}
 
 {{define "assignment"}}
 <a href="/repositories">← Repositories</a>
@@ -121,12 +123,22 @@
 {{if .Default}}<option value="">Default · {{.Default}}{{if index .Projectless .Default}} · Projectless{{end}}</option>{{else if not .ChooseProjectless}}<option value="">Choose an account</option>{{end}}
 {{range .Accounts}}<option value="{{.}}" {{if eq . $.Account}}selected{{end}}>Pin to {{.}}{{if index $.Projectless .}} · Projectless{{end}}</option>{{end}}</select></label>
 <p class="help">Pinned repositories keep their account when the default changes. Disabling reviews keeps the current assignment. <a href="/setup/">Connect account</a></p>
-{{if $one}}<details><summary>Review rules</summary>{{template "rules" $first}}</details>{{end}}
+{{if $one}}
+{{$scope := (index .Changes 0).Scope}}
+<label>Review scope<select name="scope" aria-describedby="scope-help">
+<option value="pr" {{if eq $scope "pr"}}selected{{end}}>Pull requests only</option>
+<option value="both" {{if eq $scope "both"}}selected{{end}}>Trunk + pull requests</option>
+<option value="content" {{if eq $scope "content"}}selected{{end}}>Trunk + content-only PRs</option>
+<option value="trunk" {{if eq $scope "trunk"}}selected{{end}}>Trunk only (no PRs)</option>
+</select></label>
+<div class="help" id="scope-help"><p>Trunk reviews cover pushes to the protected default branch. Trusted writers can also request a paid candidate review by pushing a new branch named <code>quince/review/&lt;base-sha&gt;/&lt;name&gt;</code>.</p>
+<p>For content-only PRs, Quince reviews the full diff without PR text or previous findings. It can reuse the result when the same change lands on trunk.</p></div>
+<details><summary>Review rules</summary>{{template "rules" $first}}</details>{{end}}
 <div class="ws-line"><a class="button" href="/repositories">Cancel</a><button class="primary" name="step" value="preview">Review changes</button></div>
 {{if not $one}}<details class="ws-list"><summary>Selected repositories ({{len .Changes}})</summary>{{range .Changes}}<div class="ws-line"><strong>{{.After.Name}}</strong><span>{{if .Before.Enabled}}On{{else}}Off{{end}} · {{or .Before.ExecutionCredential "Unassigned"}}</span></div>{{end}}</details>{{end}}
 {{else}}
 <input type="hidden" name="action" value="{{.Action}}"><input type="hidden" name="account" value="{{.Account}}">
-{{if $one}}<input type="hidden" name="severity" value="{{$first.FailOn}}"><input type="hidden" name="visibility" value="{{.RequestedVisibility}}"><input type="hidden" name="minutes" value="{{$first.TimeoutMinutes}}">{{end}}
+{{if $one}}<input type="hidden" name="scope" value="{{(index .Changes 0).Scope}}"><input type="hidden" name="severity" value="{{$first.FailOn}}"><input type="hidden" name="visibility" value="{{.RequestedVisibility}}"><input type="hidden" name="minutes" value="{{$first.TimeoutMinutes}}">{{end}}
 {{if .NeedsPrivate}}<h1>Private visibility required</h1>{{template "private-required" .}}
 <button name="step" value="back" formnovalidate>Back</button>
 {{else}}
@@ -142,12 +154,13 @@
 {{if eq .Action "disable"}}<h2>Disable reviews for {{.SelectedOn}} enabled {{if eq .SelectedOn 1}}repository{{else}}repositories{{end}}</h2>
 <details class="ws-list" {{if le .SelectedOn 5}}open{{end}}><summary>Repositories turning off ({{.SelectedOn}})</summary>{{range .Changes}}{{if .Before.Enabled}}<div class="ws-line"><strong>{{.After.Name}}</strong><span>{{.After.ExecutionCredential}}</span></div>{{end}}{{end}}</details>{{else}}{{template "matches" .}}{{end}}
 {{if $one}}
-<p>Fail on {{or $first.FailOn .App.FailOn}} or above · {{or $first.Visibility .App.Visibility}} · {{or $first.TimeoutMinutes .App.TimeoutMinutes}} min</p>{{end}}
+<p>{{template "scope-label" $first}} · Fail on {{or $first.FailOn .App.FailOn}} or above · {{or $first.Visibility .App.Visibility}} · {{or $first.TimeoutMinutes .App.TimeoutMinutes}} min</p>{{end}}
 {{if not .Missing}}
 {{if .TurningOn}}<p><strong>This will turn on reviews for {{.TurningOn}} {{if eq .TurningOn 1}}repository{{else}}repositories{{end}}.</strong> To change accounts only, choose Keep current review status.</p>{{end}}
 <p class="note">Changing assignments or rules can stop active and queued reviews. Completed reviews keep their original account.</p>
 {{if ne .Action "disable"}}<p><strong>{{.Payer}}</strong> is a saved key label. {{if index .Projectless .Payer}}Its scoped token can’t read charges. {{end}}Verify the workspace in <a href="https://ampcode.com/workspace/billing" target="_blank" rel="noreferrer">Amp billing ↗</a>.</p>
-<label><input type="checkbox" name="billing" required>I agree to use credits through <strong>{{.Payer}}</strong>. Eligible open PRs updated in the last seven days can trigger charges as soon as reviews are on.</label>{{end}}
+{{if .HasTrunk}}<p>Pushes to the protected default branch can spend credits. Creating a <code>quince/review/*</code> branch also requests a paid candidate review.</p>{{end}}
+<label><input type="checkbox" name="billing" required>{{if .HasTrunk}}I confirm that only trusted writers can push to these repositories. {{end}}I agree to use credits through <strong>{{.Payer}}</strong>.{{if .HasPR}} Eligible open PRs updated in the last seven days can trigger charges as soon as reviews are on.{{end}}</label>{{end}}
 <div class="ws-line"><button name="step" value="back" formnovalidate>Back</button><button class="primary" name="step" value="confirm">Update {{len .Changes}} {{if $one}}repository{{else}}repositories{{end}}</button></div>
 {{end}}
 {{end}}{{end}}{{end}}

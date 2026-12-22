@@ -222,7 +222,7 @@ func (s *Service) recoverAnswer(ctx context.Context, gh *githubSession, key stri
 	if err != nil {
 		return true, nil
 	}
-	result, j.Omitted = Anchor(result, changed)
+	result, j.Omitted = j.anchor(result, changed)
 	result = result.Single()
 	j.Conclusion = result.conclusion(j.FailOn)
 	j.Result = &result

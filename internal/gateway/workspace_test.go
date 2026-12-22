@@ -465,6 +465,60 @@ func TestWorkspaceDefault(t *testing.T) {
 	}
 }
 
+func TestRepositoryReviewScope(t *testing.T) {
+	g, _, _ := workspaceFixture(t, &reviews.GitHub{})
+	h, cookie := adminUI(t, g)
+	form := url.Values{"repository": {"lox/repo"}, "action": {"assign"}, "account": {"old"}, "project:lox/repo": {"lox/repo"}}
+	post := func(step string, want int) string {
+		t.Helper()
+		_, rev := g.Reviews.Snapshot()
+		form.Set("revision", rev)
+		form.Set("step", step)
+		w := formRequest(h, cookie, "POST", "/repositories", form)
+		if w.Code != want {
+			t.Fatalf("%s: HTTP %d, want %d", step, w.Code, want)
+		}
+		return w.Body.String()
+	}
+	// Configure the triggers while off, without calling GitHub to pin the branch.
+	form.Set("action", "disable")
+	post("confirm", 303)
+	form.Set("action", "assign")
+	form.Set("scope", "content")
+	preview := post("preview", 200)
+	for _, text := range []string{`name="scope" value="content"`, "quince/review/*", "trusted writers", "content-only"} {
+		if !strings.Contains(preview, text) {
+			t.Fatalf("missing %q from confirmation", text)
+		}
+	}
+	if !strings.Contains(post("back", 200), `value="content" selected`) {
+		t.Fatal("back lost selected scope")
+	}
+	post("confirm", 400)
+	form.Set("billing", "on")
+	for _, tc := range []struct {
+		scope                  string
+		trunk, skipPR, content bool
+	}{
+		{"content", true, false, true}, {"", true, false, true}, {"trunk", true, true, false},
+		{"both", true, false, false}, {"pr", false, false, false},
+	} {
+		if tc.scope == "" {
+			form.Del("scope")
+			form.Set("minutes", "45")
+		} else {
+			form.Set("scope", tc.scope)
+		}
+		post("confirm", 303)
+		r := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]
+		if r.Trunk != tc.trunk || r.SkipPR != tc.skipPR || r.ContentOnly != tc.content {
+			t.Fatalf("scope %q: %+v", tc.scope, r)
+		}
+	}
+	form.Set("scope", "invalid")
+	post("confirm", 400)
+}
+
 func TestWorkspaceConfirmation(t *testing.T) {
 	g, st, in := workspaceFixture(t, &reviews.GitHub{})
 	h, cookie := adminUI(t, g)
