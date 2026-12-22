@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"ampcode.com/lox/quince/internal/browserauth"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -16,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"ampcode.com/lox/quince/internal/browserauth"
 	"ampcode.com/lox/quince/internal/reviews"
 	"ampcode.com/lox/quince/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -338,8 +338,7 @@ func TestReviewToolsAdmitWorkspaceThreadsAndStatuses(t *testing.T) {
 	}
 	call := func(visibility, tool string, args map[string]any) (bool, string) {
 		t.Helper()
-		identity := demoIdentity(g.cfg.AmpUserID)
-		identity.ThreadVisibility = visibility
+		identity := ampIdentity{UserID: g.cfg.AmpUserID, ThreadID: "T-00000000-0000-0000-0000-000000000001", ThreadVisibility: visibility}
 		h := g.mcpHandler()
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			h.ServeHTTP(w, r.WithContext(withAmpIdentity(r.Context(), identity)))

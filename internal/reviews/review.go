@@ -100,16 +100,16 @@ func (s *Service) prepare(ctx context.Context, a App, j *Job) (outcome, map[stri
 	if err != nil {
 		return failed(gh, err.Error()), nil
 	}
-	// A launch into a missing project exits before naming a thread, which is
-	// indistinguishable from a lost one and would pause the account. Nothing
-	// is dispatched yet, so fail definitely instead.
-	// The lookup is a read, so retry it once in case Amp was briefly unreachable.
 	if scopedToken(a.AmpKey) {
 		if _, err := s.scoped.actor(ctx, a.AmpKey); err != nil {
 			return failed(gh, "Could not verify the scoped Amp service account. Check its token and four thread permissions."), nil
 		}
-	} else if s.amp.Project(ctx, a.AmpKey, j.Project) != nil && s.amp.Project(ctx, a.AmpKey, j.Project) != nil {
-		return failed(gh, "Could not confirm Amp project "+j.Project+" for the review execution key: it may not exist, or Amp was unreachable. Check the repository's project mapping, then rerun."), nil
+	} else if err := s.amp.Project(ctx, a.AmpKey, j.Project); err != nil {
+		// Retry the read once before dispatch. A launch into a missing project
+		// looks like a lost thread and would pause the whole account.
+		if err := s.amp.Project(ctx, a.AmpKey, j.Project); err != nil {
+			return failed(gh, "Could not confirm Amp project "+j.Project+" for the review execution key: it may not exist, or Amp was unreachable. Check the repository's project mapping, then rerun."), nil
+		}
 	}
 	if err := s.checkpoint(ctx, j, "starting_thread"); err != nil {
 		// No Amp dispatch occurred; finish closes the known check.
@@ -275,7 +275,7 @@ func (r *reviewRun) watch() func() {
 // onThread records a reviewer's thread as soon as Amp names it.
 func (r *reviewRun) onThread(second bool) func(string) error {
 	return func(id string) error {
-		if !threadPattern.MatchString(id) {
+		if !ValidThreadID(id) {
 			return errors.New("invalid Amp thread ID")
 		}
 		r.mu.Lock()

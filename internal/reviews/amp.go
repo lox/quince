@@ -79,7 +79,7 @@ func (c CLI) command(ctx context.Context, key string, args ...string) (*exec.Cmd
 	if key == "" {
 		return nil, nil, errors.New("Amp execution key is required")
 	}
-	if strings.HasPrefix(key, "amp_pat_") {
+	if scopedToken(key) {
 		return nil, nil, errors.New("scoped tokens cannot run the Amp CLI")
 	}
 	binary := c.Binary
@@ -212,7 +212,7 @@ func (c CLI) execute(ctx context.Context, key, mode string, args []string, promp
 			if message.Subtype != "init" {
 				continue
 			}
-			if !threadPattern.MatchString(message.SessionID) {
+			if !ValidThreadID(message.SessionID) {
 				finished = true
 				break
 			}
@@ -303,7 +303,7 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 }
 
 func (c CLI) Archive(ctx context.Context, key, id string) error {
-	if !threadPattern.MatchString(id) {
+	if !ValidThreadID(id) {
 		return errors.New("invalid thread ID")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -351,24 +351,38 @@ func (c CLI) Project(ctx context.Context, key, project string) error {
 	return cmd.Run()
 }
 
-// Projects indexes only primary GitHub checkouts. Secondary remotes and
-// similarly named projects aren't evidence of a repository match.
-func (c CLI) Projects(ctx context.Context, key string) (map[string][]string, error) {
+// read runs a non-streaming Amp query. Never surface CLI output on failure:
+// it can include credentials or private review data.
+func (c CLI) read(ctx context.Context, key string, limit int, failure string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd, cleanup, err := c.command(ctx, key, "projects", "list", "--json", "--log-file", "/dev/null")
+	cmd, cleanup, err := c.command(ctx, key, append(args, "--log-file", "/dev/null")...)
 	if err != nil {
 		return nil, err
 	}
 	defer cleanup()
-	output := &boundedBuffer{limit: 4 << 20}
+	output := &boundedBuffer{limit: limit}
 	cmd.Stdout = output
+	if cmd.Run() != nil {
+		return nil, errors.New(failure)
+	}
+	return output.Bytes(), nil
+}
+
+// Projects indexes only primary GitHub checkouts. Secondary remotes and
+// similarly named projects aren't evidence of a repository match.
+func (c CLI) Projects(ctx context.Context, key string) (map[string][]string, error) {
+	const failure = "could not list Amp projects; check the service account key and project access"
+	output, err := c.read(ctx, key, 4<<20, failure, "projects", "list", "--json")
+	if err != nil {
+		return nil, err
+	}
 	var projects []struct {
 		Namespace, Name, RepositoryURL string
 		Archived                       bool
 	}
-	if cmd.Run() != nil || json.Unmarshal(output.Bytes(), &projects) != nil {
-		return nil, errors.New("could not list Amp projects; check the service account key and project access")
+	if json.Unmarshal(output, &projects) != nil {
+		return nil, errors.New(failure)
 	}
 	matches := make(map[string][]string)
 	for _, p := range projects {
@@ -439,7 +453,7 @@ func (c CLI) recheck(ctx context.Context, key string, titles []string, since tim
 }
 
 func matchLaunched(found []listedThread, t listedThread, titles []string, since time.Time) []listedThread {
-	if t.Updated.Before(since) || !slices.Contains(titles, t.Title) || !threadPattern.MatchString(t.ID) || slices.ContainsFunc(found, func(f listedThread) bool { return f.ID == t.ID }) {
+	if t.Updated.Before(since) || !slices.Contains(titles, t.Title) || !ValidThreadID(t.ID) || slices.ContainsFunc(found, func(f listedThread) bool { return f.ID == t.ID }) {
 		return found
 	}
 	return append(found, t)
@@ -451,42 +465,26 @@ type listedThread struct {
 }
 
 func (c CLI) threads(ctx context.Context, key string, limit, offset int) ([]listedThread, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	cmd, cleanup, err := c.command(ctx, key, "threads", "list", "--json", "--include-archived", "--limit", strconv.Itoa(limit), "--offset", strconv.Itoa(offset), "--log-file", "/dev/null")
+	output, err := c.read(ctx, key, 4<<20, "Amp thread list unavailable", "threads", "list", "--json", "--include-archived", "--limit", strconv.Itoa(limit), "--offset", strconv.Itoa(offset))
 	if err != nil {
 		return nil, err
 	}
-	defer cleanup()
-	output := &boundedBuffer{limit: 4 << 20}
-	cmd.Stdout = output
-	if cmd.Run() != nil {
-		return nil, errors.New("Amp thread list unavailable")
-	}
 	var threads []listedThread
-	if err := json.Unmarshal(output.Bytes(), &threads); err != nil {
+	if err := json.Unmarshal(output, &threads); err != nil {
 		return nil, errors.New("invalid Amp thread list")
 	}
 	return threads, nil
 }
 
 func (c CLI) Usage(ctx context.Context, key, id string) (*Usage, error) {
-	if !threadPattern.MatchString(id) {
+	if !ValidThreadID(id) {
 		return nil, errors.New("invalid thread ID")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	cmd, cleanup, err := c.command(ctx, key, "threads", "usage", "--details", id, "--log-file", "/dev/null")
+	output, err := c.read(ctx, key, 4<<20, "Amp usage unavailable", "threads", "usage", "--details", id)
 	if err != nil {
 		return nil, err
 	}
-	defer cleanup()
-	output := &boundedBuffer{limit: 4 << 20}
-	cmd.Stdout = output
-	if cmd.Run() != nil {
-		return nil, errors.New("Amp usage unavailable")
-	}
-	return parseUsage(output.String())
+	return parseUsage(string(output))
 }
 
 func (c CLI) Stopped(ctx context.Context, key, id string) (bool, error) {
@@ -506,22 +504,10 @@ func (c CLI) Answer(ctx context.Context, key, id string) (string, error) {
 }
 
 func (c CLI) export(ctx context.Context, key, id string) ([]byte, error) {
-	if !threadPattern.MatchString(id) {
+	if !ValidThreadID(id) {
 		return nil, errors.New("invalid thread ID")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	cmd, cleanup, err := c.command(ctx, key, "threads", "export", id, "--log-file", "/dev/null")
-	if err != nil {
-		return nil, err
-	}
-	defer cleanup()
-	output := &boundedBuffer{limit: 32 << 20}
-	cmd.Stdout = output
-	if cmd.Run() != nil {
-		return nil, errors.New("Amp thread state unavailable")
-	}
-	return output.Bytes(), nil
+	return c.read(ctx, key, 32<<20, "Amp thread state unavailable", "threads", "export", id)
 }
 
 // parseAnswer returns the text of the thread's last message when it is a

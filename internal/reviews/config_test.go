@@ -117,7 +117,7 @@ func TestRepositoryAccountSwitch(t *testing.T) {
 	f, gh := newGitHub(t)
 	f.sharedApp = true
 	amp := &fakeAmp{}
-	s, st, _, _ := fixtureService(t, "admin", amp, gh, semaphore.NewWeighted(2))
+	_, st, _, _ := fixtureService(t, "admin", amp, gh, semaphore.NewWeighted(2))
 	in, signer := sharedIntegration(t)
 	in.Installations = in.Installations[:1]
 	in.Installations[0].Repositories = append(in.Installations[0].Repositories, Repository{Name: "lox/other", Project: "work/other", ID: 88, Enabled: true})
@@ -137,7 +137,7 @@ func TestRepositoryAccountSwitch(t *testing.T) {
 		}
 		return s
 	}
-	s = load()
+	s := load()
 	first := fixturePull("lox/repo", 44)
 	first.Number = 8
 	if deliver(t, s, signer, first, "original", "pull_request", "opened", nil) != 202 {
@@ -430,7 +430,7 @@ func TestSharedCredentialRotationRevokesQueuedWork(t *testing.T) {
 
 func TestLegacyConfigurationBecomesPausedVerifiedSetup(t *testing.T) {
 	_, gh := newGitHub(t)
-	s, st, _, _ := fixtureService(t, "admin", &fakeAmp{}, gh, semaphore.NewWeighted(4))
+	_, st, _, _ := fixtureService(t, "admin", &fakeAmp{}, gh, semaphore.NewWeighted(4))
 	a := fixtureApp(t, "lox")
 	legacy := map[string]any{a.ID: map[string]any{"ID": a.ID, "AppID": a.AppID, "InstallationID": a.InstallationID, "Owner": a.Owner,
 		"PrivateKey": a.PrivateKey, "WebhookSecret": a.WebhookSecret, "AmpKey": a.AmpKey, "Enabled": true, "FailOn": a.FailOn, "Visibility": a.Visibility, "TimeoutMinutes": a.TimeoutMinutes,

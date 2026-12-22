@@ -191,10 +191,10 @@ func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner fu
 // numeric IDs: prefix imported IDs with this authenticated App, never
 // searching another tenant or App.
 func (s *Service) checkJob(ctx context.Context, a App, external string) (Job, error) {
-	j, err := s.get(ctx, external)
+	j, err := s.Review(ctx, external)
 	if err != nil {
 		if id, e := strconv.ParseInt(external, 10, 64); e == nil && id > 0 {
-			j, err = s.get(ctx, "legacy-"+a.ID+"-"+strconv.FormatInt(id, 10))
+			j, err = s.Review(ctx, "legacy-"+a.ID+"-"+strconv.FormatInt(id, 10))
 		}
 	}
 	return j, err
@@ -242,19 +242,18 @@ func (s *Service) suiteChecks(ctx context.Context, a App, repository string, sui
 		return nil, err
 	}
 	var checks []checkRun
+	path := fmt.Sprintf("/check-suites/%d", suite)
 	// An eleventh page is read only to confirm the tenth was the last.
 	for page := 1; page <= 11; page++ {
-		var response struct {
-			Checks []checkRun `json:"check_runs"`
-		}
-		if err := gh.request(ctx, "GET", fmt.Sprintf("/check-suites/%d/check-runs?filter=all&per_page=100&page=%d", suite, page), nil, &response); err != nil {
+		batch, err := gh.checkPage(ctx, path, page)
+		if err != nil {
 			return nil, err
 		}
-		if page == 11 && len(response.Checks) > 0 {
+		if page == 11 && len(batch) > 0 {
 			break
 		}
-		checks = append(checks, response.Checks...)
-		if len(response.Checks) < 100 {
+		checks = append(checks, batch...)
+		if len(batch) < 100 {
 			return checks, nil
 		}
 	}

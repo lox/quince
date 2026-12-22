@@ -3,20 +3,11 @@ package reviews
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"time"
 
 	"ampcode.com/lox/quince/internal/store"
 )
-
-type checkRun struct {
-	ID                 int64
-	ExternalID         string `json:"external_id"`
-	HeadSHA            string `json:"head_sha"`
-	Status, Conclusion string
-	App                struct{ ID int64 }
-}
 
 // launchSettle lets a create request still in flight when the CLI exited
 // reach Amp before recovery lists threads. A variable only so tests can shorten it.
@@ -68,14 +59,14 @@ func (s *Service) pollRemote(ctx context.Context) error {
 	}
 	s.mu.Unlock()
 	for _, id := range ids {
-		j, err := s.get(ctx, id)
+		j, err := s.Review(ctx, id)
 		if err != nil {
 			return err
 		}
 		s.mu.Lock()
 		a, ok := s.authorized(j)
 		s.mu.Unlock()
-		deadline := time.Unix(0, max(j.Started, j.Attempted)).Add(jobTimeout(j))
+		deadline := j.attemptDeadline()
 		bound := ok && hash(a.AmpKey) == j.ExecutionBinding
 		if bound && j.Status == store.ReviewRunning && !j.Stopped && time.Now().Before(deadline) {
 			attempt, cancel := context.WithDeadline(ctx, deadline)
@@ -87,7 +78,7 @@ func (s *Service) pollRemote(ctx context.Context) error {
 				j.Phase, j.Result, j.Conclusion = "reviewing", nil, ""
 			case errors.Is(err, context.DeadlineExceeded):
 				// A deadline can interrupt a checkpoint. Trust only the durable phase.
-				j, err = s.get(ctx, id)
+				j, err = s.Review(ctx, id)
 				if err != nil {
 					return err
 				}
@@ -173,10 +164,10 @@ func (s *Service) recoverLaunch(ctx context.Context, gh *githubSession, key stri
 		}
 		j.Threads, added = append(j.Threads, Thread{ID: t.ID}), true
 	}
-	if firstThread(*j) >= 0 || added || !covered {
-		if added {
-			return s.update(ctx, j)
-		}
+	if added {
+		return s.update(ctx, j)
+	}
+	if !covered {
 		return nil
 	}
 	status, message := store.ReviewFailed, "Amp did not start this review: no thread was created. Rerun it once the cause is fixed."
@@ -264,37 +255,22 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 		return nil
 	}
 	if j.Phase == "creating_check" {
-		for page := 1; j.CheckID == 0 && page <= 10; page++ {
-			var response struct {
-				Checks []checkRun `json:"check_runs"`
-			}
-			if gh.request(ctx, "GET", fmt.Sprintf("/commits/%s/check-runs?filter=all&per_page=100&page=%d", j.HeadSHA, page), nil, &response) != nil {
-				return nil
-			}
-			for _, check := range response.Checks {
-				if check.ExternalID == j.ID && check.App.ID == a.AppID && check.HeadSHA == j.HeadSHA {
-					j.CheckID = check.ID
-					break
-				}
-			}
-			if len(response.Checks) < 100 {
-				break
-			}
+		if j.CheckID == 0 {
+			j.CheckID = gh.findCheck(ctx, *j)
 		}
-		if j.CheckID != 0 && !j.Stopped && j.Attempts < 3 { // No Amp dispatch occurred before this checkpoint.
+		if j.CheckID != 0 && !j.Stopped {
+			// No Amp dispatch occurred before this checkpoint.
+			if j.Attempts >= 3 {
+				return s.recoverClose(ctx, gh, j, store.ReviewFailed, exhausted)
+			}
 			j.Status, j.Error, j.Completed = store.ReviewQueued, "", 0
 			return s.update(ctx, j)
 		}
 	}
-	// Out of attempts before anything was dispatched: close the known check
-	// rather than leave the account paused on it.
-	if j.Phase == "creating_check" && j.CheckID != 0 && !j.Stopped {
-		return s.recoverClose(ctx, gh, j, store.ReviewFailed, exhausted)
-	}
 	if j.CheckID == 0 {
 		return nil
 	}
-	check, err := gh.check(ctx, a, *j)
+	check, err := gh.check(ctx, *j)
 	if err != nil {
 		return nil
 	}
@@ -320,8 +296,7 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 		// stop, publish the first reviewer's answer. An owner stop or timeout
 		// publishes nothing: stop its threads and close the check, including
 		// a check whose creation the stop left unknown.
-		dispatched := j.Phase == "starting_thread" || j.Phase == "reviewing" || j.Phase == "escalating"
-		if dispatched && len(j.Threads) == 0 || !dispatched && !(j.Stopped && j.Phase == "creating_check") {
+		if !(j.dispatched() && len(j.Threads) > 0 || j.Stopped && j.Phase == "creating_check") {
 			return nil
 		}
 		current, err := gh.current(ctx, *j)
@@ -334,12 +309,13 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 		// Archiving it stops its executor: do so once the review cannot be
 		// published, or when an answer is still pending past the attempt's
 		// job timeout.
-		expired := time.Since(time.Unix(0, max(j.Started, j.Attempted))) > time.Duration(j.TimeoutMinutes)*time.Minute
+		expired := time.Now().After(j.attemptDeadline())
+		runner := s.executor(key)
 		running, archived, confirmed := false, false, true
 		for i := range j.Threads {
 			t := &j.Threads[i]
-			stopped, err := s.executor(key).Stopped(ctx, key, t.ID)
-			if err == nil && !stopped && !t.Archived && (!answer || expired) && s.executor(key).Archive(ctx, key, t.ID) == nil {
+			stopped, err := runner.Stopped(ctx, key, t.ID)
+			if err == nil && !stopped && !t.Archived && (!answer || expired) && runner.Archive(ctx, key, t.ID) == nil {
 				t.Archived, archived = true, true
 			}
 			running = running || err != nil || !stopped

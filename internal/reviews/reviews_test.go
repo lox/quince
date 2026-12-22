@@ -1483,6 +1483,28 @@ func TestAmbiguousWritesRecoverWithoutReplay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if phase == "create" {
+				// A partial match must leave the queue paused until GitHub
+				// returns the check belonging to this review.
+				mismatches := map[string]any{
+					"app":         map[string]int{"id": 2},
+					"head_sha":    strings.Repeat("f", 40),
+					"external_id": "another-job",
+				}
+				for _, check := range f.checks {
+					for field, other := range mismatches {
+						original := check[field]
+						check[field] = other
+						if err := restarted.Maintain(t.Context()); err != nil {
+							t.Fatal(err)
+						}
+						if got := history(t, restarted)[0]; got.Status != "unknown" || got.CheckID != 0 {
+							t.Fatalf("mismatched %s: status %s, check %d", field, got.Status, got.CheckID)
+						}
+						check[field] = original
+					}
+				}
+			}
 			if err := restarted.Maintain(t.Context()); err != nil {
 				t.Fatal(err)
 			}

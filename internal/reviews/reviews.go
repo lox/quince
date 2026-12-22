@@ -254,6 +254,14 @@ func (j Job) Timing(now time.Time) Timing {
 func (j Job) headKey() string { return hash([]any{j.RepositoryID, j.Number, j.HeadSHA}) }
 func (j Job) pullKey() string { return hash([]any{j.RepositoryID, j.Number}) }
 
+func (j Job) dispatched() bool {
+	return j.Phase == "starting_thread" || j.Phase == "reviewing" || j.Phase == "escalating"
+}
+
+func (j Job) attemptDeadline() time.Time {
+	return time.Unix(0, max(j.Started, j.Attempted)).Add(jobTimeout(j))
+}
+
 func (j Job) needsThreadCleanup() bool {
 	return slices.ContainsFunc(j.Threads, func(t Thread) bool { return !t.Archived || t.Usage == nil && t.UsageError == "" })
 }
@@ -462,9 +470,7 @@ func (s *Service) Counts(ctx context.Context) (map[string]int, error) {
 }
 
 // Review returns one of this account's reviews by ID.
-func (s *Service) Review(ctx context.Context, id string) (Job, error) { return s.get(ctx, id) }
-
-func (s *Service) get(ctx context.Context, id string) (Job, error) {
+func (s *Service) Review(ctx context.Context, id string) (Job, error) {
 	r, err := s.store.Review(ctx, id)
 	if err != nil {
 		return Job{}, err
@@ -557,7 +563,7 @@ func validJob(j Job) bool {
 func (s *Service) Approve(ctx context.Context, id, head string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	j, err := s.get(ctx, id)
+	j, err := s.Review(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -584,7 +590,7 @@ func (s *Service) Rerun(ctx context.Context, id, delivery string, acknowledge bo
 }
 
 func (s *Service) rerun(ctx context.Context, id, delivery string, ack bool, checkID int64, app string) error {
-	j, err := s.get(ctx, id)
+	j, err := s.Review(ctx, id)
 	if err != nil {
 		return err
 	}
