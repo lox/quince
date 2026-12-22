@@ -138,6 +138,15 @@ to `internal/webui/quince-bench.json` verbatim. When updating it, pin the new
 report URL and check the comparison text and plot scale in `internal/webui/bench.html`
 and the homepage in `internal/webui/site.html` against the same revision.
 
+The [cost estimate](https://quince.sh/benchmarks#cost) comes from a separate
+25-PR development run. In `quince-dev25-paired.csv`, select `GPT-6.2 Sol medium`
+with `DeepSeek V4.1 Flash high` only. Sum `first_est_usd` and `second_est_usd`
+once per PR, including the timeout. Group by `lines_added` + `lines_removed`
+in the pinned ReviewBench manifest (under 100, 100–999, 1,000+). Update the
+table in `bench.html` and the unrounded mean in `site.html` together:
+$12.628 ÷ 25 = $0.50512. Round to cents only after multiplying by review count.
+These are model estimates, not production bills. Keep the raw export private.
+
 The [comparison](https://quince.sh/benchmarks#reviewbench-snapshot) uses the full
 219-PR local run and selected entries from the [ReviewBench leaderboard](https://review-bench.ai/).
 The peer rows in `internal/webui/site.html` are a dated snapshot. Refresh them

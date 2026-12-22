@@ -13,9 +13,11 @@ func TestPublicBenchmarkPages(t *testing.T) {
 		path string
 		want []string
 	}{
-		{"/", []string{report, leaderboard, "36 of 40", "known high-severity bugs", `href="/benchmarks"`, `href="/benchmarks#reviewbench-snapshot"`}},
+		{"/", []string{report, leaderboard, "36 of 40", "known high-severity bugs", `href="/benchmarks"`, `href="/benchmarks#reviewbench-snapshot"`,
+			`href="/benchmarks#cost"`, "US$0.51 per review", "25 PRs"}},
 		{"/benchmarks", []string{
 			report, leaderboard, "36 of 40", "62.7%", "62.0%", "63.7%", "58.2%", "57.8%", "55/67", "51/67", "99.0%",
+			`id="cost"`, "US$0.51 per review", "$0.42", "$0.77", "$1.99", `data-mean="0.50512"`, `src="/assets/cost.js?v=`,
 			`id="reviewbench-snapshot"`, "21 December 2026", "one local run", "three runs", "OhMyBug", "Qodo",
 			"<td>75.0%</td><td>99.0%</td><td>60.4%</td>",
 		}},

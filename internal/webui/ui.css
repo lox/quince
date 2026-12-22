@@ -1290,6 +1290,8 @@
 .site p { max-width: 66ch; margin: 0 0 20px; }
 .site .hero p, .site .lead { font-size: clamp(18px, 1.6vw, 21px); }
 .site .hero p { max-width: 43ch; color: #e2ebd9; }
+.site .hero .cost-note { margin: 22px 0 0; max-width: 62ch; font-size: 15px; text-wrap: pretty; }
+.site .cost-note b { white-space: nowrap; color: var(--cream); }
 .site .setup-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 16px 24px; }
 .site .install {
   display: inline-flex;
@@ -1398,9 +1400,30 @@
 .site .breakdown { display: grid; grid-template-columns: 1fr 1.1fr; column-gap: 7%; }
 .site .breakdown table { align-self: start; font-size: 15px; }
 .site .breakdown tbody th { font-weight: 450; }
+.site .breakdown details { grid-column: 1 / -1; }
 .site .blocking th { padding-right: 12px; }
 .site .blocking td:last-child { padding-left: 12px; font-weight: 700; }
-.site .blocking details { grid-column: 1 / -1; }
+.site #cost tfoot { font-weight: 700; background: var(--green-100); }
+.site #cost th, .site #cost td { padding-inline: clamp(4px, 1vw, 12px); }
+.site #cost .exclusions { font-size: 14px; color: var(--muted); }
+.site #calculator:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(102px, 2fr) 3fr;
+  gap: 6px 12px;
+  align-items: center;
+  margin-bottom: 12px;
+  padding: clamp(12px, 3vw, 18px);
+  border-radius: 12px;
+  background: var(--cream-deep);
+  font-size: 14px;
+  font-weight: 600;
+}
+.site #calculator label { align-self: end; }
+.site #calculator input { width: 100%; min-width: 0; box-sizing: border-box; padding: 9px 8px; font: 600 17px/1.4 var(--font-sans); color: inherit; border: 1px solid var(--control); border-radius: 7px; background: var(--surface); }
+.site #calculator input:invalid { border-color: var(--rust); }
+.site #calculator output, .site #calculator label:last-of-type { text-align: right; }
+.site #calculator output { font: 500 clamp(24px, 3vw, 36px)/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
+.site #count-hint { grid-column: 1 / -1; color: var(--rust); font-size: 13px; }
 .site #reviewbench-snapshot p { text-wrap: pretty; }
 .site #reviewbench-snapshot b { white-space: nowrap; }
 .site #reviewbench-snapshot th, .site #reviewbench-snapshot td { padding: 10px clamp(4px, 1vw, 12px); }
