@@ -303,7 +303,7 @@ exact values; a dash means no reported usage, not zero. Refresh to update.
   cancellation message, never the findings; any computed result stays in history.
 - Safe GitHub reads make up to three attempts. If GitHub times out, drops the
   connection or returns a server error before Quince tries to create a trunk
-  check, Quince requeues the same push for up to three total preflight attempts.
+  check, Quince retries the same push after two minutes, then four minutes later.
   After that, rerun the failed review from history. Check creation/publication never
   automatically replays an ambiguous write. Definite HTTP rejections (such as
   401/403/422) fail the job without pausing the account; timeouts, transport errors

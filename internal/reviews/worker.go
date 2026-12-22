@@ -128,12 +128,13 @@ func (s *Service) claim(ctx context.Context) (run func() error, err error) {
 	for _, r := range s.active {
 		busy[r.pull] = true
 	}
-	i := slices.IndexFunc(jobs, func(j Job) bool { return !busy[j.pullKey()] })
+	now := time.Now().Unix()
+	i := slices.IndexFunc(jobs, func(j Job) bool { return j.RetryAt <= now && !busy[j.pullKey()] })
 	if i < 0 {
 		return nil, nil
 	}
 	j, err := s.Review(ctx, jobs[i].ID)
-	if err != nil || j.Status != store.ReviewQueued {
+	if err != nil || j.Status != store.ReviewQueued || j.RetryAt > now {
 		return nil, err
 	}
 	a, ok := s.authorized(j)
@@ -156,7 +157,7 @@ func (s *Service) claim(ctx context.Context) (run func() error, err error) {
 		j.Phase = "creating_check"
 	}
 	// An earlier interrupted attempt's end and message no longer apply.
-	j.Completed, j.Error = 0, ""
+	j.Completed, j.RetryAt, j.Error = 0, 0, ""
 	j.Attempts++
 	j.Attempted = time.Now().UnixNano()
 	if j.Started == 0 {

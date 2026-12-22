@@ -491,6 +491,8 @@ func (s *Service) finish(ctx context.Context, a App, j *Job, stop *atomic.Bool, 
 	}
 	j.Status, j.Error, j.Completed = status, message, time.Now().Unix()
 	if status == store.ReviewQueued {
+		// Wait two minutes after the first outage and four after the second.
+		j.RetryAt = j.Completed + int64(j.Attempts)*120
 		j.Completed = 0
 	}
 	if status == store.ReviewUnapproved {

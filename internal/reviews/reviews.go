@@ -121,6 +121,7 @@ type Job struct {
 	// from run time. Restart requeues keep it; reruns reset it. Attempted is
 	// the latest claim, from which recovery counts the job timeout.
 	Started, Attempted int64
+	RetryAt            int64 `json:",omitempty"` // Earliest trunk preflight retry, in Unix seconds.
 	// Stopped records that an owner stop or the job timeout ended an
 	// attempt whose Amp outcome is unknown: recovery stops its threads and
 	// closes the check rather than publishing a late answer.
@@ -671,7 +672,7 @@ func (s *Service) rerun(ctx context.Context, id, delivery string, ack bool, chec
 		}
 	}
 	j.ID, j.CheckID, j.Threads, j.Result, j.Attempts, j.Error, j.Phase, j.Conclusion, j.Completed, j.CleanupAt, j.Started, j.Attempted, j.Stopped, j.Previous, j.Escalation, j.Accepted = "", 0, nil, nil, 0, "", "", "", 0, 0, 0, 0, false, nil, nil, nil
-	j.Delivery, j.Event, j.Pauses = delivery, "check_run.rerequested", nil
+	j.Delivery, j.Event, j.Pauses, j.RetryAt = delivery, "check_run.rerequested", nil, 0
 	j.ReusedFrom, j.ResultDigest, j.NoChange, j.Omitted = "", "", false, 0
 	j.Evidence, j.LocalThread = "", ""
 	j.Attestation, j.SourceDigest, j.PolicyDigest, j.Submitter = nil, "", "", ""

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"ampcode.com/lox/quince/internal/store"
 	"golang.org/x/sync/semaphore"
@@ -451,11 +452,37 @@ func TestTrunkReview(t *testing.T) {
 	if cursor, err := s.cursor(ctx, resolved); err != nil || cursor != last {
 		t.Fatal("advanced past an unverified push", cursor, err)
 	}
-	if got := step(); got.ID != retry.ID || got.Attempts != 2 || len(amp.modes) != 16 {
+	git("commit", "-qm", "independent push", "--allow-empty")
+	nextHead := git("rev-parse", "HEAD")
+	push("main", retryHead, nextHead, "during-outage")
+	if got := step(); got.HeadSHA != nextHead || !got.NoChange || len(amp.modes) != 15 {
+		t.Fatal("waiting push blocked the next review")
+	}
+	if err := s.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Review(ctx, retry.ID); err != nil || got.Attempts != 1 || got.Status != store.ReviewQueued {
+		t.Fatal("retried before the delay elapsed", err)
+	}
+	advance := func(j Job, delay time.Duration) {
+		t.Helper()
+		if j.RetryAt < time.Unix(0, j.Attempted).Add(delay).Unix() || j.RetryAt > time.Now().Add(delay).Unix() {
+			t.Fatalf("expected %s retry delay, got retry at %d", delay, j.RetryAt)
+		}
+		j.RetryAt = time.Now().Unix() - 1
+		if err := s.update(ctx, &j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	advance(retry, 2*time.Minute)
+	if err := s.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Review(ctx, retry.ID); err != nil || got.Status != store.ReviewSucceeded || got.RetryAt != 0 || got.Attempts != 2 || len(amp.modes) != 16 {
 		t.Fatal("expected one review after GitHub recovered")
 	}
 	finalHead := commit("package main\nfunc main() { println(11) }\n")
-	push("main", retryHead, finalHead, "persistent-outage")
+	push("main", nextHead, finalHead, "persistent-outage")
 	f.mu.Lock()
 	f.onToken = func() bool { return true }
 	f.mu.Unlock()
@@ -463,8 +490,12 @@ func TestTrunkReview(t *testing.T) {
 		if err := s.Step(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if got := history(t, s)[0]; got.Status != want || got.Attempts != i+1 || got.CheckID != 0 || len(amp.modes) != 16 {
+		got := history(t, s)[0]
+		if got.Status != want || got.Attempts != i+1 || got.CheckID != 0 || len(amp.modes) != 16 {
 			t.Fatalf("unexpected outage attempt %d: %s %s", i+1, got.Status, got.Error)
+		}
+		if want == store.ReviewQueued {
+			advance(got, []time.Duration{2 * time.Minute, 4 * time.Minute}[i])
 		}
 	}
 	f.mu.Lock()
