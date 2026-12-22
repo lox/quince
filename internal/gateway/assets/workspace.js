@@ -9,7 +9,7 @@
       if (!scope) return;
       form.elements.minutes.disabled = options.hidden;
       document.querySelector('#trunk-help').hidden = scope.value === 'pr';
-      document.querySelector('#content-help').hidden = scope.value !== 'content';
+      document.querySelector('#both-help').hidden = scope.value !== 'both';
       if (setup) {
         setup.hidden = scope.value === 'pr';
         form.elements.local_user.disabled = setup.hidden || options.hidden;

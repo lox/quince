@@ -220,8 +220,8 @@ func TestTrunkReview(t *testing.T) {
 	if j := history(t, s)[0]; j.Status != store.ReviewSucceeded {
 		t.Fatal("duplicate after reconciliation")
 	}
-	// Content-only PRs use the actual merge base, never the title/body.
-	r.SkipPR, r.ContentOnly = false, true
+	// Both scopes enabled: review the full PR from its merge base for reuse on trunk.
+	r.SkipPR = false
 	if err := s.SaveIntegration(ctx, in, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +399,7 @@ func TestTrunkReview(t *testing.T) {
 	}
 	// Start a fresh epoch and rename the default branch without moving HEAD.
 	for _, enabled := range []bool{false, true} {
-		r.Trunk, r.ContentOnly = enabled, enabled
+		r.Trunk = enabled
 		if err := s.SaveIntegration(ctx, in, nil); err != nil {
 			t.Fatal(err)
 		}

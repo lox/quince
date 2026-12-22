@@ -271,9 +271,10 @@ exact values; a dash means no reported usage, not zero. Refresh to update.
   be enqueued again. GitHub's **Re-run** on the Quince check and **Re-run all
   checks** (a `check_suite` rerequest) both rerun the head's latest review; the
   suite's own checks name its PRs, so fork PRs rerun too.
-  Explicit reruns use stored base/head SHAs and PR text, while
+  Explicit reruns use stored base/head SHAs and the current review scope, while
   reauthorising against current mappings/settings. Superseded heads do not execute.
-- A new head on a PR that already has a successful review is an incremental
+- **Both** reviews the full PR diff without PR text or previous findings so the same change can reuse the review on the protected default branch.
+- With **Pull requests**, a new head on a PR that already has a successful review is an incremental
   re-review: the job freezes that review's head and published findings, and the
   prompt asks for an in-depth review of the changes since, a re-check of each
   earlier finding and the complete set of findings for the PR. A force-push or

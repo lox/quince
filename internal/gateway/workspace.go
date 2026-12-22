@@ -30,8 +30,6 @@ func (a assignment) Scope() string {
 	switch {
 	case a.After.SkipPR:
 		return "trunk"
-	case a.After.ContentOnly:
-		return "content"
 	case a.After.Trunk:
 		return "both"
 	default:
@@ -387,10 +385,9 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 			// Bulk edits and older forms leave each repository's triggers intact.
 			if scope := f.Get("scope"); scope != "" {
 				switch scope {
-				case "pr", "both", "trunk", "content":
+				case "pr", "both", "trunk":
 					after.Trunk = scope != "pr"
 					after.SkipPR = scope == "trunk"
-					after.ContentOnly = scope == "content"
 					after.LocalUser = ""
 					if after.Trunk && g.cfg.AmpUserID == "" {
 						after.LocalUser = strings.TrimSpace(f.Get("local_user"))

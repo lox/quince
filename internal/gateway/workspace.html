@@ -108,7 +108,7 @@
 <div class="ws-repo" data-state="{{if .Enabled}}On{{else}}Off{{end}}"><label><input type="checkbox" name="repository" value="{{.Name}}"><span><strong data-repo="{{.Name}}">{{.Name}}</strong> {{if index $.Public .Name}}{{template "public-badge" .Name}}{{end}}<small>{{or .Project "No project assigned"}}{{if .Trunk}} · {{template "scope-label" .}}{{end}}</small></span></label>
 <span>{{if .UseDefault}}Default · {{else if and (index $.Discovered .Name).Name .ExecutionCredential}}Suggested · {{end}}{{or .ExecutionCredential "No Amp account"}}</span><span class="badge {{if .Enabled}}succeeded">● On{{else}}neutral">Off{{end}}</span><button name="edit" value="{{.Name}}">Edit</button></div>{{end}}{{end}}
 
-{{define "scope-label"}}{{if .SkipPR}}Trunk only{{else if .ContentOnly}}Trunk + content-only PRs{{else if .Trunk}}Trunk + PRs{{else}}PRs only{{end}}{{end}}
+{{define "scope-label"}}{{if .SkipPR}}Main{{else if .Trunk}}Pull requests + Main{{else}}Pull requests{{end}}{{end}}
 
 {{define "assignment"}}
 <div class="ws-assignment">
@@ -129,13 +129,12 @@
 {{if $one}}
 {{$scope := (index .Changes 0).Scope}}
 <label>Review scope<select name="scope" aria-describedby="scope-help">
-<option value="pr" {{if eq $scope "pr"}}selected{{end}}>Pull requests only</option>
-<option value="both" {{if eq $scope "both"}}selected{{end}}>Trunk + pull requests</option>
-<option value="content" {{if eq $scope "content"}}selected{{end}}>Trunk + content-only PRs</option>
-<option value="trunk" {{if eq $scope "trunk"}}selected{{end}}>Trunk only (no PRs)</option>
+<option value="pr" {{if eq $scope "pr"}}selected{{end}}>Pull requests</option>
+<option value="trunk" {{if eq $scope "trunk"}}selected{{end}}>Main</option>
+<option value="both" {{if eq $scope "both"}}selected{{end}}>Both</option>
 </select></label>
-<div class="help" id="scope-help"><p id="trunk-help">After each push to the protected default branch, look for <strong>Quince / trunk</strong> on the latest commit.</p>
-<p id="content-help">Content-only reviews ignore PR text and earlier findings. Quince can reuse them when the same change lands on trunk.</p></div>
+<div class="help" id="scope-help"><p id="trunk-help">Each push to your protected default branch gets a <strong>Quince / trunk</strong> check on its last commit.</p>
+<p id="both-help">Quince reviews the full PR diff without PR text or history and can reuse it on Main.</p></div>
 {{if .LocalInstallation}}<details id="local-setup" {{if $first.LocalUser}}open{{end}}><summary>Local reviews{{if $first.LocalUser}} · Configured{{end}}</summary>
 <label>Amp user ID (optional)<input type="text" name="local_user" value="{{$first.LocalUser}}" pattern="user_[A-Za-z0-9]{1,100}" placeholder="user_…" aria-describedby="local-setup-help"></label>
 <p class="help" id="local-setup-help">Leave blank for hosted reviews only. To reuse local reviews, ask Amp for your user ID and connect <code>quince</code> to <code>{{.LocalOrigin}}/mcp/local/{{.LocalInstallation}}</code> with workload identity for <code>{{.LocalOrigin}}</code>.</p>

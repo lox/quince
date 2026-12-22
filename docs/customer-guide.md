@@ -4,7 +4,7 @@
 
 ## Can I push straight to main?
 
-Yes. Edit a single repository and choose **Trunk only (no PRs)**. GitHub must report a protected default branch. Only enable this where you trust everyone with push access to spend credits. Quince starts from the current tip. Each push gets a **Quince / trunk** check on its last commit. This happens after landing, so don't require this check before merging.
+Yes. Edit a single repository and choose **Main**. This follows your protected default branch, even if it has a different name. Only enable this where you trust everyone with push access to spend credits. Quince starts from the current tip. Each push gets a **Quince / trunk** check on its last commit. This happens after landing, so don't require this check before merging.
 
 Open the check on GitHub for line annotations and suggested fixes, or find the push in [Reviews](https://quince.sh/dashboard). Quince doesn’t send a separate alert. If the check fails, read the summary to see whether Quince found a blocking issue or couldn’t finish the review.
 
@@ -12,7 +12,7 @@ For earlier feedback, install the [Amp plugin](trunk/setup.md). Trunk reviews us
 
 Only enable this if you trust the designated Amp user and their plugins. Quince verifies the submitting identity and checks the Git trees when you push. It cannot prove that a reviewer ran. The local review uses the developer’s Amp account. Hosted reviews use the configured service account.
 
-To keep normal PR reviews too, choose **Trunk + pull requests**. To let PR reviews count toward trunk, choose **Trunk + content-only PRs**. This replaces incremental PR reviews with full static comparisons that ignore PR text and history. Quince reuses a result only when both snapshots and review policy match. A squash can qualify. A different starting tree cannot. Blocking findings still block the check. Re-running the check requests a fresh review.
+Choose **Pull requests** for incremental PR reviews with PR text and history. Choose **Both** to review PRs and pushes to the default branch. With **Both**, Quince reviews the full PR diff without PR text or history. It automatically reuses a result only when both snapshots and review policy match. A squash can qualify. A different starting tree cannot. Blocking findings still block the check. Re-running the check requests a fresh review.
 
 ## Who pays?
 

@@ -39,7 +39,6 @@ type App struct {
 	Enabled                           bool
 	Trunk                             bool   `json:",omitempty"`
 	SkipPR                            bool   `json:",omitempty"`
-	ContentOnly                       bool   `json:",omitempty"`
 	LocalUser                         string `json:",omitempty"`
 	TrunkRef                          string `json:",omitempty"`
 	TrunkStart                        string `json:",omitempty"`
@@ -527,7 +526,8 @@ func (s *Service) enqueue(ctx context.Context, a App, j Job) error {
 	j.ExecutionBinding = hash(a.AmpKey)
 	j.ExecutionCredential = a.ExecutionCredential
 	j.PromptVersion = "gateway-review-v1"
-	j.ContentOnly = j.Kind != "" || a.ContentOnly
+	// With both triggers enabled, review the full diff so a matching push can reuse it.
+	j.ContentOnly = j.Kind != "" || a.Trunk
 	if j.ContentOnly {
 		j.PromptVersion = contentVersion
 		// Mask the previous answer from admission, even when a rerun of a

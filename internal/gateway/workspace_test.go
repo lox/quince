@@ -487,7 +487,7 @@ func TestRepositoryReviewScope(t *testing.T) {
 	}
 	post("confirm", 303)
 	form.Set("action", "assign")
-	form.Set("scope", "content")
+	form.Set("scope", "both")
 	preview := post("preview", 200)
 	if !strings.Contains(preview, `name="project:lox/repo" value="lox/repo"`) || strings.Contains(preview, "Matched projects") {
 		t.Fatal("single repository must submit the matching project without a separate project list")
@@ -495,22 +495,22 @@ func TestRepositoryReviewScope(t *testing.T) {
 	if strings.Count(preview, `type="checkbox"`) != 1 || !strings.Contains(preview, `name="billing" required`) || strings.Contains(preview, "trusted writers") {
 		t.Fatal("expected only billing confirmation")
 	}
-	for _, text := range []string{`name="scope" value="content"`, "private Amp threads", "content-only"} {
+	for _, text := range []string{`name="scope" value="both"`, "private Amp threads", "<strong>Pull requests + Main</strong>"} {
 		if !strings.Contains(preview, text) {
 			t.Fatalf("missing %q from confirmation", text)
 		}
 	}
-	if back := post("back", 200); !strings.Contains(back, `value="content" selected`) || strings.Contains(back, `type="checkbox"`) {
+	back := post("back", 200)
+	if !strings.Contains(back, `value="both" selected>Both</option>`) || strings.Contains(back, `type="checkbox"`) || strings.Contains(back, `value="content"`) {
 		t.Fatal("expected selected scope without extra checkboxes")
 	}
 	post("confirm", 400)
 	form.Set("billing", "on")
 	for _, tc := range []struct {
-		scope                  string
-		trunk, skipPR, content bool
+		scope         string
+		trunk, skipPR bool
 	}{
-		{"content", true, false, true}, {"", true, false, true}, {"trunk", true, true, false},
-		{"both", true, false, false}, {"pr", false, false, false},
+		{"both", true, false}, {"", true, false}, {"trunk", true, true}, {"pr", false, false},
 	} {
 		if tc.scope == "" {
 			form.Del("scope")
@@ -520,10 +520,12 @@ func TestRepositoryReviewScope(t *testing.T) {
 		}
 		post("confirm", 303)
 		r := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]
-		if r.Trunk != tc.trunk || r.SkipPR != tc.skipPR || r.ContentOnly != tc.content {
+		if r.Trunk != tc.trunk || r.SkipPR != tc.skipPR {
 			t.Fatalf("scope %q: %+v", tc.scope, r)
 		}
 	}
+	form.Set("scope", "content")
+	post("confirm", 400)
 	form.Set("scope", "invalid")
 	post("confirm", 400)
 }
