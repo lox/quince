@@ -117,9 +117,9 @@
 {{range .Changes}}<input type="hidden" name="repository" value="{{.After.Name}}">{{end}}
 {{if not .Action}}
 <h1>{{if $one}}{{$first.Name}}{{else}}Edit {{len .Changes}} repositories{{end}}</h1>
-{{if or (not $one) (not $first.Enabled)}}<p class="sub">Current reviews: {{.SelectedOn}} on · {{.SelectedOff}} off</p>{{end}}
+{{if or (not $one) (not $first.Enabled)}}<p class="sub">{{.SelectedOn}} on · {{.SelectedOff}} off</p>{{end}}
 <div class="ws-list">
-<label>Reviews<select name="action"><option value="assign">{{if $one}}Keep reviews {{if $first.Enabled}}on{{else}}off{{end}}{{else}}Keep current review status{{end}}</option>{{if or (not $one) (not $first.Enabled)}}<option value="enable" {{if eq .RequestedAction "enable"}}selected{{end}}>Enable reviews</option>{{end}}{{if or (not $one) $first.Enabled}}<option value="disable" {{if eq .RequestedAction "disable"}}selected{{end}}>Disable reviews</option>{{end}}</select></label>
+<label>Reviews<select name="action"><option value="assign">{{if $one}}{{if $first.Enabled}}On{{else}}Off{{end}}{{else}}Keep current status{{end}}</option>{{if or (not $one) (not $first.Enabled)}}<option value="enable" {{if eq .RequestedAction "enable"}}selected{{end}}>On</option>{{end}}{{if or (not $one) $first.Enabled}}<option value="disable" {{if eq .RequestedAction "disable"}}selected{{end}}>Off</option>{{end}}</select></label>
 <div id="assignment-options">
 <label>Amp account<select name="account" {{if .ChooseProjectless}}required{{end}}>
 {{if .ChooseProjectless}}<option value="" disabled selected>Choose a projectless account</option>{{end}}
@@ -133,11 +133,11 @@
 <option value="trunk" {{if eq $scope "trunk"}}selected{{end}}>Main</option>
 <option value="both" {{if eq $scope "both"}}selected{{end}}>Both</option>
 </select></label>
-<div class="help" id="scope-help"><p id="trunk-help">Each push to your protected default branch gets a <strong>Quince / trunk</strong> check on its last commit.</p>
-<p id="both-help">Quince reviews the full PR diff without PR text or history and can reuse it on Main.</p></div>
-{{if .LocalInstallation}}<details id="local-setup" {{if $first.LocalUser}}open{{end}}><summary>Local reviews{{if $first.LocalUser}} · Configured{{end}}</summary>
+<div class="help" id="scope-help"><p id="trunk-help">Main follows your protected default branch.<span id="both-help"> Quince reviews the full diff without PR text or history and reuses matching results.</span></p></div>
+{{if .LocalInstallation}}<details id="local-setup"><summary>Local reviews{{if $first.LocalUser}} · Configured{{end}}</summary>
 <label>Amp user ID (optional)<input type="text" name="local_user" value="{{$first.LocalUser}}" pattern="user_[A-Za-z0-9]{1,100}" placeholder="user_…" aria-describedby="local-setup-help"></label>
-<p class="help" id="local-setup-help">Leave blank for hosted reviews only. To reuse local reviews, ask Amp for your user ID and connect <code>quince</code> to <code>{{.LocalOrigin}}/mcp/local/{{.LocalInstallation}}</code> with workload identity for <code>{{.LocalOrigin}}</code>.</p>
+<p class="help" id="local-setup-help">Ask Amp for your ID to reuse local reviews. Leave blank for hosted reviews only.</p>
+<details><summary>Connect the Amp plugin</summary><p>Set the <code>quince</code> MCP URL to <code>{{.LocalOrigin}}/mcp/local/{{.LocalInstallation}}</code> and use workload identity for <code>{{.LocalOrigin}}</code>.</p></details>
 </details>{{end}}
 <details><summary>Review rules</summary>{{template "rules" $first}}</details>{{end}}
 </div></div>
@@ -163,10 +163,11 @@
 <input type="hidden" name="project:{{$first.Name}}" value="{{$first.Project}}">
 {{if and (not (index .Projectless .Payer)) (ne $first.Project $first.Name)}}<div class="ws-line"><span>Amp project</span><strong>{{$first.Project}}</strong></div>{{end}}{{end}}
 {{with $first.LocalUser}}<div class="ws-line"><span>Local reviews</span><code>{{.}}</code></div>{{end}}
+{{if and $first.Trunk $first.Enabled}}<p class="help">Look for <strong>Quince / trunk</strong> on the last commit of each push.</p>{{end}}
 <details><summary>Review details</summary>
 <p>Fail on {{or $first.FailOn .App.FailOn}} or above · {{or $first.Visibility .App.Visibility}} · {{or $first.TimeoutMinutes .App.TimeoutMinutes}} min</p>
-{{if index .Projectless .Payer}}<p>No Amp project is required. Quince supplies the source from GitHub. For scoped token usage, see <a href="https://ampcode.com/workspace/billing" target="_blank" rel="noreferrer">Amp billing ↗</a>.</p>{{end}}
-{{if and $first.Trunk (or (not .LocalInstallation) $first.LocalUser)}}<p>Quince can reuse matching reviews from your private Amp threads.</p>{{end}}
+{{if index .Projectless .Payer}}<p>No Amp project is required. <a href="https://ampcode.com/workspace/billing" target="_blank" rel="noreferrer">View scoped token usage ↗</a></p>{{end}}
+{{if and $first.Trunk (or (not .LocalInstallation) $first.LocalUser)}}<p>Quince reuses matching reviews from private Amp threads.</p>{{end}}
 </details></div>{{end}}
 {{else}}
 <h1>{{if .Missing}}Review project matches{{else}}Confirm changes{{end}}</h1><p class="sub">{{len .Changes}} selected · All other repositories stay unchanged.</p>

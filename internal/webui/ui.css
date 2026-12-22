@@ -1091,7 +1091,18 @@
   margin-bottom: 4px;
   font-size: 12px;
 }
-.dashboard .review-body > .help:last-child {
+.dashboard .review-links {
+  gap: 8px 18px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+.dashboard .review-body > details > summary {
+  width: fit-content;
+  color: var(--link);
+  font-size: 14px;
+  font-weight: 600;
+}
+.dashboard .review-body > details > .help:last-child {
   margin-bottom: 0;
   font-size: 12px;
 }

@@ -414,7 +414,7 @@ in the browser.
 
 ## Verify a signed review
 
-In the signed-in dashboard, open a review, choose **Verify signature**, then download the JSON and public key. Pin the Ed25519 public key from the expected account over a trusted connection. Don’t accept a replacement key supplied alongside a report. The [offline verifier](reviews/verify.mjs) needs Node.js and no packages:
+Open a review, choose **Verify signature**, then **Download attestation**. Get the Ed25519 public key from **Verification details** on the expected account over a trusted connection. Pin that key. Don’t accept a replacement supplied alongside a report. The [offline verifier](reviews/verify.mjs) needs Node.js and no packages:
 
 ```sh
 node docs/reviews/verify.mjs quince.pem review.json

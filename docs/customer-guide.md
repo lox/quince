@@ -18,7 +18,7 @@ Choose **Pull requests** for incremental PR reviews with PR text and history. Ch
 
 Expand a review in [Reviews](https://quince.sh/dashboard) and choose **Verify signature**. Quince checks the signature against your account’s key and the stored result. A valid signature can describe a blocking review. Accepting findings later doesn’t rewrite the signed verdict.
 
-Download the attestation and keep the public key from your own dashboard for [offline verification](reviews.md#verify-a-signed-review). A reused result links to the original attestation. Download both to verify the link. A local submission confirms who sent the report, not that an independent reviewer ran. Older reviews have no signature.
+Download the attestation. Open **Verification details** for the full commit IDs and your account’s public key for [offline verification](reviews.md#verify-a-signed-review). For a reused result, follow the link to the original and download both. A local submission confirms who sent the report, not that an independent reviewer ran. Older reviews have no signature.
 
 ## Who pays?
 

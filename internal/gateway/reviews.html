@@ -6,14 +6,18 @@
 <div class="ws-list">
 <div class="ws-line"><strong>{{.Repository}}{{if .PullRequest}} #{{.PullRequest}}{{end}}</strong><span class="badge succeeded">Signature verified</span></div>
 <div class="ws-line"><span>Review result</span><strong>{{if eq .Claim "no-change"}}No changes{{else if eq .Verdict "failure"}}Blocking issues{{else if eq .Verdict "neutral"}}Neutral{{else}}Passed{{end}}</strong></div>
-<p>{{if eq .Claim "local-submission"}}Quince verified who submitted this report ({{.Submitter}}). It cannot confirm that a reviewer ran.{{else if eq .Claim "coverage"}}Quince reused a <a href="/integrations/reviews/{{.SourceID}}/attestation">{{if .LocalSource}}local report{{else}}hosted review{{end}}</a>. Both Git trees and the review policy matched. No new reviewer ran.{{else if eq .Claim "no-change"}}The two Git trees were identical. No reviewer ran.{{else}}Quince ran this review{{if .PreviousHead}} using earlier findings{{end}}.{{end}}</p>
+<p>{{if eq .Claim "local-submission"}}Quince verified the submitter, not whether a reviewer ran.{{else if eq .Claim "coverage"}}Quince reused the <a href="/integrations/reviews/{{.SourceID}}/attestation">{{if .LocalSource}}local report{{else}}hosted review{{end}}</a>. Both snapshots and the review rules matched.{{else if eq .Claim "no-change"}}No code changed. Quince skipped review.{{else}}Quince ran this review{{if .PreviousHead}} using earlier findings{{end}}.{{end}}</p>
 <dl class="review-facts">
+<dt>Commits</dt><dd><code>{{printf "%.8s" .BaseCommit}}</code> → <code>{{printf "%.8s" .HeadCommit}}</code></dd>
+<dt>Completed</dt><dd>{{.Completed}}</dd>
+{{if or .Findings .Omitted}}<dt>Findings</dt><dd>{{.Findings}}{{if .Omitted}} · {{.Omitted}} omitted{{end}}</dd>{{end}}
+</dl>
+<details><summary>Verification details</summary>
+<p>Keep this account’s <a href="?download=key">public key</a> for offline verification.{{if .SourceID}} Download the original attestation too.{{end}}</p>
+<dl class="review-facts">
+{{with .Submitter}}<dt>Submitted by</dt><dd><code>{{.}}</code></dd>{{end}}
 <dt>Base commit</dt><dd><code>{{.BaseCommit}}</code></dd>
 <dt>Head commit</dt><dd><code>{{.HeadCommit}}</code></dd>
-<dt>Completed</dt><dd>{{.Completed}}</dd>
-<dt>Findings</dt><dd>{{.Findings}}{{if .Omitted}} · {{.Omitted}} omitted{{end}}</dd>
-</dl>
-<details><summary>Verification details</summary><dl class="review-facts">
 {{if .BaseTree}}<dt>Starting tree</dt><dd><code>{{.BaseTree}}</code></dd><dt>Final tree</dt><dd><code>{{.HeadTree}}</code></dd>{{end}}
 <dt>Signing key</dt><dd><code>{{$.KeyID}}</code></dd>
 <dt>Statement</dt><dd><code>{{$.Digest}}</code></dd>
@@ -21,8 +25,8 @@
 <dt>Policy</dt><dd><code>{{.PolicyDigest}}</code></dd>
 <dt>Result</dt><dd><code>{{.ResultDigest}}</code></dd>
 </dl></details></div>
-<div class="actions"><a class="button primary" href="?download=json">Download attestation</a><a href="?download=key">Public key</a></div>
-<p class="help">Keep this account’s public key to verify signatures offline. The signed file includes repository and commit IDs, but no code or finding text.</p>
+<a class="button primary" href="?download=json">Download attestation</a>
+<p class="help">Includes repository and commit IDs{{if .Submitter}} and the submitter’s ID{{end}}. No code or finding text.</p>
 {{end}}
 </div></div>
 {{end}}
@@ -44,12 +48,11 @@
 {{if .ReviewDemo}}<p class="note">Read-only demo. No reviews run.</p>{{end}}
 {{if .Unapproved}}<p class="note">For forks and other unverified contributions, Quince waits for your approval before creating a GitHub check. New commits and reruns need fresh approval.</p>{{end}}
 {{template "review-history" .}}
-<p class="help">Each account can run up to two reviews at once. Quince shares three execution slots across accounts. Extra reviews wait in the queue. <a href="https://github.com/lox/quince/blob/main/docs/customer-guide.md#support">Get help with a failed review</a>.</p>
 {{with .ReviewUsage}}{{$usage := reviewUsage .}}
 <section class="card review-usage" aria-labelledby="review-usage-heading">
 <div class="heading"><div><h2 id="review-usage-heading">Last 30 days</h2><p class="sub">{{$usage.From}} – {{$usage.To}} · UTC · today so far</p></div></div>
 {{if $usage.Active}}
-<p class="help">Scoped tokens can’t read charges. Missing usage doesn’t mean a review was free. Check <a href="https://ampcode.com/workspace/billing">Amp billing</a>.</p>
+{{if lt $usage.Known $usage.Threads}}<p class="help">Missing charges? Check <a href="https://ampcode.com/workspace/billing">Amp billing</a>.</p>{{end}}
 <div class="review-totals">
 <div><span class="help">Reviews requested</span><strong>{{$usage.Count}}</strong></div>
 <div><span class="help">Amp credits · USD</span><strong>{{$usage.Credits}}</strong><span class="help">Usage recorded for {{$usage.Known}} / {{$usage.Threads}} attempts</span></div>
@@ -110,11 +113,10 @@
 <p class="note">External or unverified contribution{{if .Author}} from <strong>@{{.Author}}</strong>{{end}}. Inspect the <a href="https://github.com/{{.Repository}}/compare/{{.BaseSHA}}...{{.HeadSHA}}">changes at <code>{{slice .HeadSHA 0 7}}</code> ↗</a> before approving. This review can spend credits on <strong>{{.ExecutionCredential}}</strong>. New commits and reruns need fresh approval.</p>
 <div class="actions review-actions"><form method="post" action="/integrations/reviews/{{.ID}}/approve?repo={{.Repository}}&amp;pr={{.Number}}"><button class="primary" name="head" value="{{.HeadSHA}}">Approve review</button></form><form method="post" action="/integrations/reviews/{{.ID}}/cancel"><button>Dismiss</button></form></div>
 {{else}}
-{{if $local}}<p class="help">Submitted from your Amp thread. Quince did not run a hosted review or record local usage.</p>{{else}}
-{{if .ApprovedAt}}<p class="help">Owner approved this review on <time datetime="{{reviewTime .ApprovedAt}}">{{reviewDate .ApprovedAt}}</time>.</p>{{end}}
-<p class="help">Amp account: {{or .ExecutionCredential "Not recorded"}} · {{.Project}}. Re-runs use the current assignment and can spend credits.</p>
-{{if .Error}}<p class="note">{{.Error}}</p>{{end}}
-{{if eq .Status "unknown"}}<p class="note">An external action may have completed. Automatic replay is stopped. New reviews for this account wait until recovery or acknowledgement. Inspect GitHub and Amp, and stop any old execution before resolving or re-running.</p>{{end}}
+{{if not $local}}
+{{if eq .Status "queued"}}<p class="help">Up to two reviews run per account and three overall.</p>{{end}}
+{{if .Error}}<p class="note">{{.Error}}{{if eq .Status "failed"}} <a href="https://github.com/lox/quince/blob/main/docs/customer-guide.md#support">Get help</a>{{end}}</p>{{end}}
+{{if eq .Status "unknown"}}<p class="note">Automatic replay is stopped. Check GitHub and Amp for unfinished work before resuming this account’s queue.</p>{{end}}
 {{end}}
 {{if .Result}}<p class="review-result">{{.Result.Summary}}</p>{{with .Result.Findings}}<ol class="review-finding-list">{{range .}}<li class="review-finding" data-severity="{{.Severity}}">
 <div class="review-finding-head"><span class="review-severity {{.Severity}}">{{.Severity}}</span><strong>{{.Title}}</strong></div>
@@ -124,21 +126,30 @@
 </li>{{end}}</ol>{{end}}{{end}}
 {{if not $local}}
 {{with .Accepted}}<p class="help review-accepted">{{if .Pending}}Waiting for GitHub to confirm acceptance by{{else}}Accepted by{{end}} {{.By}} on <time datetime="{{iso .At}}">{{iso .At}}</time>: {{.Reason}}</p>{{end}}
-{{$closable := and .CheckID (or (eq .Status "failed") (eq .Status "cancelled"))}}{{if $closable}}<p class="help">If GitHub still shows this review's check in progress, Close GitHub check marks it cancelled. No findings are sent.</p>{{end}}
+{{$closable := and .CheckID (or (eq .Status "failed") (eq .Status "cancelled"))}}{{if $closable}}<p class="help">Closing a pending GitHub check cancels it without posting findings.</p>{{end}}
+{{$passed := and (eq .Status "succeeded") (ne .Conclusion "failure")}}
+{{if $passed}}<details><summary>Re-run review</summary>{{end}}
+{{if not (or (eq .Status "queued") (eq .Status "running"))}}<p class="help">Re-runs can spend Amp credits.</p>{{end}}
 <div class="actions review-actions">{{if and (eq .Status "succeeded") (eq .Conclusion "failure") .CheckID (not .Accepted)}}<form method="post" action="/integrations/reviews/{{.ID}}/accept" class="review-accept"><label class="visually-hidden" for="accept-{{.ID}}">Reason for accepting</label><input id="accept-{{.ID}}" name="reason" placeholder="Reason for accepting" maxlength="200" required><button>Accept findings</button></form>{{end}}{{if $closable}}<form method="post" action="/integrations/reviews/{{.ID}}/close-check"><button>Close GitHub check</button></form>{{end}}
 {{if or (eq .Status "queued") (eq .Status "running")}}<form method="post" action="/integrations/reviews/{{.ID}}/cancel"><button class="danger">Cancel review</button></form>{{else}}<form method="post" action="/integrations/reviews/{{.ID}}/rerun?repo={{.Repository}}{{if not .Kind}}&amp;pr={{.Number}}{{end}}">{{if eq .Status "unknown"}}<label class="review-acknowledge"><input type="checkbox" name="acknowledge" required> I checked the external outcome and stopped any old execution.</label><button formaction="/integrations/reviews/{{.ID}}/cancel">Resolve without re-running</button>{{end}}<button>Re-run frozen review</button></form>{{end}}</div>
+{{if $passed}}</details>{{end}}
 {{end}}{{end}}
-<dl class="review-facts">
-{{if .Attestation}}<dt>Attestation</dt><dd><a href="/integrations/reviews/{{.ID}}/attestation">Verify signature</a> · <a href="/integrations/reviews/{{.ID}}/attestation?download=json">Download JSON</a></dd>{{end}}
-{{with .LocalThread}}<dt>Local review</dt><dd><a href="https://ampcode.com/threads/{{.}}">{{.}} ↗</a></dd>{{end}}
-{{if not $local}}<dt>Links</dt><dd>{{if .Kind}}<a href="https://github.com/{{.Repository}}/compare/{{.BaseSHA}}..{{.HeadSHA}}">Compare commits ↗</a>{{else}}<a href="https://github.com/{{.Repository}}/pull/{{.Number}}">Open pull request ↗</a>{{end}}{{if .CheckID}} · <a href="https://github.com/{{.Repository}}/runs/{{.CheckID}}">GitHub check ↗</a>{{end}}</dd>{{end}}
+<div class="actions review-links">
+{{if not $local}}{{if .Kind}}<a href="https://github.com/{{.Repository}}/compare/{{.BaseSHA}}..{{.HeadSHA}}">Compare commits ↗</a>{{else}}<a href="https://github.com/{{.Repository}}/pull/{{.Number}}">Open pull request ↗</a>{{end}}{{if .CheckID}}<a href="https://github.com/{{.Repository}}/runs/{{.CheckID}}">GitHub check ↗</a>{{end}}{{end}}
+{{with .LocalThread}}<a href="https://ampcode.com/threads/{{.}}">Amp thread ↗</a>{{end}}
+{{if .Attestation}}<a href="/integrations/reviews/{{.ID}}/attestation">Verify signature</a>{{end}}
+</div>
+<details><summary>Review details</summary><dl class="review-facts">
 <dt>Review ID</dt><dd><code>{{.ID}}</code>{{with .ReusedFrom}} · Reused from <code>{{.}}</code>{{end}}</dd>
 <dt>Commits</dt><dd>Base <code>{{.BaseSHA}}</code><br>Head <code>{{.HeadSHA}}</code>{{with .Previous}}<br>Re-review since <code>{{.HeadSHA}}</code>{{end}}</dd>
 {{if not $local}}
+{{if .ApprovedAt}}<dt>Approved</dt><dd><time datetime="{{reviewTime .ApprovedAt}}">{{reviewDate .ApprovedAt}}</time></dd>{{end}}
+<dt>Amp account</dt><dd>{{or .ExecutionCredential "Not recorded"}}</dd>
 <dt>Run</dt><dd>Project {{.Project}} · {{.Phase}} · {{.PromptVersion}}<br>Created <time datetime="{{reviewTime .Created}}">{{reviewTime .Created}}</time>{{if gt .Completed 0}} · Completed <time datetime="{{iso .Completed}}">{{iso .Completed}}</time>{{end}}</dd>
 {{if .Threads}}<dt>Amp threads</dt><dd>{{range .Threads}}<p><a href="https://ampcode.com/threads/{{.ID}}">{{.ID}} ↗</a> · {{if .Archived}}Archived{{else}}Archive pending{{end}}</p><p class="help">{{if .Usage}}Amp credits: ${{printf "%.4f" .Usage.CostUSD}} · Provider estimate: {{reviewEstimate .Usage.ProviderEstimateUSD}}{{else if .UsageError}}{{.UsageError}}{{else}}Usage pending{{if .UsageAttempts}} · read failed {{.UsageAttempts}}×, retrying after <time datetime="{{iso .UsageRetryAt}}">{{iso .UsageRetryAt}}</time>{{end}}{{end}}{{with .Stream}} · stream reported {{.InputTokens}} input and {{.OutputTokens}} output tokens over {{.Turns}} turns{{end}}</p>{{end}}</dd>{{end}}
 {{end}}</dl>
-{{if not .LocalThread}}<p class="help">Elapsed includes queue time, shown separately, and all attempts; updates on refresh. Credits sum recorded usage across attempts. Est. is provider list-price cost, not an additional charge.</p>{{end}}
+{{if .LocalThread}}<p class="help">Quince doesn’t track local usage.</p>{{else}}<p class="help">Elapsed time includes the queue and all attempts. Estimates aren’t extra charges.</p>{{end}}
+</details>
 </div>
 </details>{{end}}{{else}}<div class="empty"><img src="/assets/quince-mark.svg" alt="" width="56" height="56"><p>{{if or .ReviewFilter.Repository .ReviewFilter.Number .ReviewFilter.Status}}No reviews match these filters.{{else}}No reviews yet. Check which pull requests and pushes trigger reviews in Repositories.{{end}}</p></div>{{end}}</div>
 </section>
