@@ -12,13 +12,17 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"ampcode.com/lox/quince/internal/store"
 )
 
 // Select again for recovery and cleanup using the job's bound credential.
 // Never retry a scoped operation with the host CLI or another credential.
-func (s *Service) executor(key string) runner {
+func (s *Service) executor(key string, j Job) runner {
 	if scopedToken(key) {
-		return s.scoped
+		a := s.scoped
+		a.store, a.attempt = s.store, j.sourceAttempt()
+		return a
 	}
 	return s.amp
 }
@@ -26,6 +30,8 @@ func (s *Service) executor(key string) runner {
 type httpAmp struct {
 	transport http.RoundTripper
 	sourceURL string
+	store     *store.Store
+	attempt   string
 }
 
 func scopedToken(key string) bool { return strings.HasPrefix(key, "amp_pat_") }
@@ -236,7 +242,7 @@ func (a httpAmp) answer(ctx context.Context, key string, m threadMetadata) (stri
 					text.WriteString(block.Text)
 				}
 			}
-			if err := verifySource(text.String(), key, m.ID); err != nil {
+			if err := a.verifySource(ctx, text.String(), actor, m.ID); err != nil {
 				return "", err
 			}
 			return text.String(), nil

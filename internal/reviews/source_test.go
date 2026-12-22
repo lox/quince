@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"ampcode.com/lox/quince/internal/store"
 	"golang.org/x/sync/semaphore"
 )
 
@@ -83,14 +84,38 @@ func TestReviewPack(t *testing.T) {
 	if got := git(orb, nil, "remote"); got != "" {
 		t.Fatal(got)
 	}
-	t.Run("two restarts before download", func(t *testing.T) { testScopedRestart(t, repo, base, head, false, 0) })
-	t.Run("terminal error after restart", func(t *testing.T) { testScopedRestart(t, repo, base, head, true, 0) })
+	t.Run("restarts before and after download", func(t *testing.T) { testScopedRestart(t, repo, base, head, "review", 0) })
+	t.Run("invalid review after download", func(t *testing.T) { testScopedRestart(t, repo, base, head, "invalid", 0) })
+	t.Run("terminal error after restart", func(t *testing.T) { testScopedRestart(t, repo, base, head, "error", 0) })
 	for _, status := range []int{403, 413} {
-		t.Run(fmt.Sprintf("HTTP %d after restart", status), func(t *testing.T) { testScopedRestart(t, repo, base, head, false, status) })
+		t.Run(fmt.Sprintf("HTTP %d after restart", status), func(t *testing.T) { testScopedRestart(t, repo, base, head, "sourceError", status) })
 	}
 }
 
-func testScopedRestart(t *testing.T, repo, base, head string, terminal bool, sourceStatus int) {
+type interruptedPack struct {
+	*httptest.ResponseRecorder
+	failure string
+}
+
+func (w interruptedPack) Write(b []byte) (int, error) {
+	if w.failure == "short" {
+		b = b[:len(b)-1]
+	}
+	n, err := w.ResponseRecorder.Write(b)
+	if w.failure == "write" {
+		return n, io.ErrClosedPipe
+	}
+	return n, err
+}
+
+func (w interruptedPack) FlushError() error {
+	if w.failure == "flush" {
+		return io.ErrClosedPipe
+	}
+	return nil
+}
+
+func testScopedRestart(t *testing.T, repo, base, head, outcome string, sourceStatus int) {
 	ctx := t.Context()
 	// Redirect only the fixture's Git transport, leaving the real fetch and pack intact.
 	bin := t.TempDir()
@@ -119,11 +144,12 @@ func testScopedRestart(t *testing.T, repo, base, head string, terminal bool, sou
 	a := fixtureApp(t, "lox")
 	a.AmpKey = "amp_pat_fixture"
 	a.Projects["lox/repo"] = Projectless
-	s, st, _, _ := fixtureService(t, "user", &fakeAmp{}, gh, semaphore.NewWeighted(3))
+	s, st, path, key := fixtureService(t, "user", &fakeAmp{}, gh, semaphore.NewWeighted(3))
 	shutdown, stop := context.WithCancel(ctx)
 	defer stop()
 	var launches, archives int
-	var received string
+	var idle bool
+	threadID := testThread
 	var failedAt time.Time
 	const actor = "user_sa_fixture"
 	const endpoint = "https://quince.example/review-source"
@@ -147,19 +173,22 @@ func testScopedRestart(t *testing.T, repo, base, head string, terminal bool, sou
 				t.Fatal("missing source client identity or failure format")
 			}
 			result = map[string]any{"thread": map[string]string{"id": testThread}}
-		case "GET threads/" + testThread + "/metadata":
+		case "GET threads/" + threadID + "/metadata":
 			if !failedAt.IsZero() {
 				result = map[string]any{"id": testThread, "agentState": map[string]any{"state": "error", "updatedAt": failedAt}}
 				break
 			}
 			state := "idle"
-			if received == "" && (sourceStatus == 0 || shutdown.Err() == nil) {
+			if !idle && (sourceStatus == 0 || shutdown.Err() == nil) {
 				stop()
 				state = "working"
 			}
-			result = map[string]any{"id": testThread, "creatorUserID": actor, "agentState": map[string]string{"state": state}}
-		case "GET threads/" + testThread + "/messages":
-			text := fmt.Sprintf(`{"sourceReceipt":%q,"summary":"Reviewed","findings":[{"path":"value","startLine":1,"severity":"high","title":"Regression","message":"Changed value","suggestion":"Restore the original value"}]}`, received)
+			result = map[string]any{"id": threadID, "creatorUserID": actor, "agentState": map[string]string{"state": state}}
+		case "GET threads/" + threadID + "/messages":
+			text := `{"summary":"Reviewed","findings":[{"path":"value","startLine":1,"severity":"high","title":"Regression","message":"Changed value","suggestion":"Restore the original value"}]}`
+			if outcome == "invalid" {
+				text = `{"summary":"untrusted"}`
+			}
 			if sourceStatus != 0 {
 				text = fmt.Sprintf(`{"sourceError":%d,"summary":"untrusted","findings":[]}`, sourceStatus)
 			}
@@ -216,9 +245,9 @@ func testScopedRestart(t *testing.T, repo, base, head string, terminal bool, sou
 	if err := s.Maintain(ctx); err != nil || history(t, s)[0].Status != "running" || f.finished != 0 {
 		t.Fatal("did not allow automatic retry", err)
 	}
-	if terminal || sourceStatus != 0 {
+	if outcome == "error" || sourceStatus != 0 {
 		failedAt = time.Time{}
-		if terminal {
+		if outcome == "error" {
 			failedAt = time.Now().Add(-2 * time.Minute)
 		}
 		if err := s.Maintain(ctx); err != nil {
@@ -242,19 +271,60 @@ func testScopedRestart(t *testing.T, repo, base, head string, terminal bool, sou
 		return
 	}
 	failedAt = time.Time{}
-	received = receipt(a.AmpKey, "T-00000000-0000-0000-0000-000000000999")
-	if answer, err := amp.Answer(ctx, a.AmpKey, testThread); !errors.Is(err, errReviewSource) || answer != "" {
-		t.Fatal("accepted a different thread's receipt", err)
+	idle = true
+	reject := func(job Job) {
+		t.Helper()
+		if answer, err := s.executor(a.AmpKey, job).Answer(ctx, a.AmpKey, threadID); !errors.Is(err, errReviewSource) || answer != "" {
+			t.Fatal("accepted answer without matching delivery", err)
+		}
+	}
+	reject(j)
+	for _, failure := range []string{"short", "write", "flush"} {
+		req := httptest.NewRequest("GET", endpoint+"/"+j.ID, nil)
+		req.SetPathValue("job", j.ID)
+		w := interruptedPack{httptest.NewRecorder(), failure}
+		s.ServeSource(w, req, actor, testThread)
+		if !bytes.HasPrefix(w.Body.Bytes(), []byte("PACK")) {
+			t.Fatal("did not reach pack write")
+		}
+		reject(j)
 	}
 	w := download(actor, testThread, 200)
-	received = w.Header().Get("X-Quince-Receipt")
-	if received == "" || !bytes.HasPrefix(w.Body.Bytes(), []byte("PACK")) {
-		t.Fatal("missing receipt or pack")
+	if !w.Flushed || !bytes.HasPrefix(w.Body.Bytes(), []byte("PACK")) {
+		t.Fatal("missing pack")
 	}
+	threadID = "T-00000000-0000-0000-0000-000000000999"
+	reject(j)
+	threadID = testThread
+	next := j
+	next.Attempted++
+	reject(next)
+	next = j
+	next.ID += "other"
+	reject(next)
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err = store.Open(path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	s, err = New(ctx, "user", st, &fakeAmp{}, gh, semaphore.NewWeighted(3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.scoped = amp
 	if err := s.Maintain(ctx); err != nil {
 		t.Fatal(err)
 	}
 	got := history(t, s)[0]
+	if outcome == "invalid" {
+		if got.Status != "failed" || got.Result != nil || !strings.Contains(got.Error, "without a valid review") || f.finished != 1 {
+			t.Fatalf("invalid review: %s %s checks=%d", got.Status, got.Error, f.finished)
+		}
+		return
+	}
 	if got.Status != "succeeded" || got.CheckID != j.CheckID || got.Conclusion != "failure" || len(got.Result.Findings) != 1 || launches != 1 || f.finished != 1 {
 		t.Fatalf("%s %s %s launches=%d checks=%d", got.Status, got.Error, got.Conclusion, launches, f.finished)
 	}

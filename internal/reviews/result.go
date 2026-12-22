@@ -301,10 +301,6 @@ func instructions(j Job) string {
 	if j.ContentOnly || j.Project == Projectless {
 		testing = "Use static inspection only. Never run repository code or tests."
 	}
-	receiptField := ""
-	if j.Project == Projectless {
-		receiptField = `"sourceReceipt":"exact X-Quince-Receipt response header value",`
-	}
 	if j.ContentOnly {
 		testing += " Review the entire change using only the two tracked snapshots. Ignore history, commit messages, branch names and PR metadata. Check interactions with unchanged callers and anchor each defect to the changed line that caused it."
 	}
@@ -327,8 +323,8 @@ low: minor correctness/clarity with no user-visible consequence.
 The lowest failing severity is %s; lower findings are advisory.
 
 Complete both passes before selecting the most severe findings. Return only JSON (at most %d bytes total) with a nonempty summary (at most 60000 bytes) and at most %d findings:
-{%s"summary":"brief markdown","findings":[{"severity":"critical|high|medium|low","title":"short title","message":"specific impact","suggestion":"smallest fix","path":"relative/file.go","startLine":123,"endLine":123}]}
-`, context, rereview(j), methodology, testing, j.FailOn, maxReviewBytes, maxCandidates, receiptField)
+{"summary":"brief markdown","findings":[{"severity":"critical|high|medium|low","title":"short title","message":"specific impact","suggestion":"smallest fix","path":"relative/file.go","startLine":123,"endLine":123}]}
+`, context, rereview(j), methodology, testing, j.FailOn, maxReviewBytes, maxCandidates)
 }
 
 // rereview focuses a review on the changes since the PR's previous review.

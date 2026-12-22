@@ -199,7 +199,7 @@ func TestBetaCustomers(t *testing.T) {
 				if pack.Code != 200 || !strings.HasPrefix(pack.Body.String(), "PACK") {
 					t.Fatalf("%s pack %d", c.name, pack.Code)
 				}
-				answer := fmt.Sprintf(`{"summary":"Reviewed by %s","findings":[],"sourceReceipt":%q}`, c.name, pack.Header().Get("X-Quince-Receipt"))
+				answer := fmt.Sprintf(`{"summary":"Reviewed by %s","findings":[]}`, c.name)
 				return reply(`{"messages":[{"role":"user","content":[{"type":"text"}]},{"role":"assistant","content":[{"type":"text","text":%q}]}]}`, answer)
 			case r.Method == "PATCH" && strings.HasSuffix(path, c.thread):
 				w.WriteHeader(204)
