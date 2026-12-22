@@ -108,10 +108,10 @@ func (s *Service) RecordLocalReview(ctx context.Context, caller LocalCaller, in 
 	if err != nil {
 		return LocalReceipt{}, err
 	}
+	// GitHub may trim a range that crosses context lines. Sign only the
+	// start line, which must still be in the patch when the push lands.
 	for i, f := range result.Findings {
-		if f.EndLine == 0 {
-			result.Findings[i].EndLine = f.StartLine
-		}
+		result.Findings[i].EndLine = f.StartLine
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

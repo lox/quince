@@ -134,7 +134,9 @@ func TestTrunkReview(t *testing.T) {
 	if err != nil || policy.FailOn != "high" || !strings.Contains(policy.Instructions, "Use static inspection only") {
 		t.Fatal("local policy", err)
 	}
-	local := LocalReview{LocalSnapshot: snapshot, ThreadID: "T-00000000-0000-0000-0000-000000000789", Policy: policy.Policy, Result: issue}
+	// Only the first line of the local range is in the GitHub patch.
+	ranged := strings.Replace(issue, `"startLine":1`, `"startLine":1,"endLine":2`, 1)
+	local := LocalReview{LocalSnapshot: snapshot, ThreadID: "T-00000000-0000-0000-0000-000000000789", Policy: policy.Policy, Result: ranged}
 	original, err := s.RecordLocalReview(ctx, caller, local)
 	if err != nil || original.Conclusion != "failure" || !original.Reusable || len(f.checks) != 0 || len(amp.modes) != 0 {
 		t.Fatal("local receipt", original, err)
@@ -152,6 +154,9 @@ func TestTrunkReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	landed := step()
+	if len(landed.Result.Findings) != 1 || landed.Result.Findings[0].EndLine != 1 || len(amp.modes) != 0 {
+		t.Fatal("local range extending past the patch should reuse its changed start line")
+	}
 	localJob, err := s.Review(ctx, original.ID)
 	if err != nil {
 		t.Fatal(err)
