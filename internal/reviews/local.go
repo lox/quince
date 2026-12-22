@@ -129,6 +129,8 @@ func (s *Service) RecordLocalReview(ctx context.Context, caller LocalCaller, in 
 	if !Escalate(result) && len(result.Findings) < maxPublished {
 		j.ResultDigest = hash(result)
 	}
+	j.Submitter, j.PolicyDigest = caller.UserID, j.policyDigest()
+	s.attest(&j)
 	if err := s.store.InsertReview(ctx, j.record(), nil); err != nil {
 		return LocalReceipt{}, err
 	}

@@ -68,11 +68,16 @@ func (s *Service) resolveEvidence(ctx context.Context, gh *githubSession, j *Job
 	if old.Status != store.ReviewSucceeded || old.Evidence != key || old.Binding != j.Binding || old.Result == nil || old.ResultDigest != hash(old.Result) || old.Conclusion != old.Result.conclusion(j.FailOn) {
 		return nil
 	}
+	claim, ok := s.VerifyAttestation(old)
+	if !ok || !claim.Reusable || claim.PolicyDigest != j.PolicyDigest || claim.BaseTree != base || claim.HeadTree != head || claim.SourceID != "" {
+		return nil
+	}
 	anchored, dropped := Anchor(*old.Result, changed)
 	if dropped != 0 || hash(anchored) != old.ResultDigest {
 		return nil
 	}
 	j.Evidence = ""
+	j.SourceDigest = old.AttestationDigest()
 	j.LocalThread = old.LocalThread
 	j.Result, j.ResultDigest, j.ReusedFrom, j.Conclusion = old.Result, old.ResultDigest, old.ID, old.Conclusion
 	return nil

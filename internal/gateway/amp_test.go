@@ -225,6 +225,30 @@ func TestAmpIdentity(t *testing.T) {
 		if err != nil || j.Kind != "local" || j.Result.Summary != "Clean" || j.CheckID != 0 || j.OwnerID != "github:42" {
 			t.Fatal("receipt was not stored in the GitHub owner's ledger", err)
 		}
+		primary.Reviews = service
+		ui, cookie := adminUI(t, primary)
+		path := "/integrations/reviews/" + receipt.ID + "/attestation"
+		for _, suffix := range []string{"", "?download=json", "?download=key"} {
+			if w := formRequest(ui, nil, "GET", path+suffix, nil); w.Code != http.StatusSeeOther {
+				t.Fatal("anonymous attestation access", w.Code)
+			}
+		}
+		if w := formRequest(ui, cookie, "GET", path, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "user_trusted") || !strings.Contains(w.Body.String(), "Signature verified") {
+			t.Fatal("missing verified local submitter", w.Code)
+		}
+		w := formRequest(ui, cookie, "GET", path+"?download=json", nil)
+		downloaded := j
+		downloaded.Attestation = nil
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &downloaded.Attestation) != nil {
+			t.Fatal("invalid download", w.Code)
+		}
+		if _, ok := service.VerifyAttestation(downloaded); !ok {
+			t.Fatal("download does not match stored review")
+		}
+		payload, err := downloaded.Attestation.DecodeB64Payload()
+		if err != nil || strings.Contains(string(payload), "Clean") || strings.Contains(string(payload), j.LocalThread) {
+			t.Fatal("export exposed report text or private thread")
+		}
 	})
 }
 

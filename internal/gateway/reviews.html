@@ -1,3 +1,32 @@
+{{define "attestation"}}
+<div class="workspace"><div class="ws-assignment">
+<a href="/#review-history">← Reviews</a>
+<h1>Review attestation</h1>
+{{with .Claim}}
+<div class="ws-list">
+<div class="ws-line"><strong>{{.Repository}}{{if .PullRequest}} #{{.PullRequest}}{{end}}</strong><span class="badge succeeded">Signature verified</span></div>
+<div class="ws-line"><span>Review result</span><strong>{{if eq .Claim "no-change"}}No changes{{else if eq .Verdict "failure"}}Blocking issues{{else if eq .Verdict "neutral"}}Neutral{{else}}Passed{{end}}</strong></div>
+<p>{{if eq .Claim "local-submission"}}Quince verified who submitted this report ({{.Submitter}}). It cannot confirm that a reviewer ran.{{else if eq .Claim "coverage"}}Quince reused a <a href="/integrations/reviews/{{.SourceID}}/attestation">{{if .LocalSource}}local report{{else}}hosted review{{end}}</a>. Both Git trees and the review policy matched. No new reviewer ran.{{else if eq .Claim "no-change"}}The two Git trees were identical. No reviewer ran.{{else}}Quince ran this review{{if .PreviousHead}} using earlier findings{{end}}.{{end}}</p>
+<dl class="review-facts">
+<dt>Base commit</dt><dd><code>{{.BaseCommit}}</code></dd>
+<dt>Head commit</dt><dd><code>{{.HeadCommit}}</code></dd>
+<dt>Completed</dt><dd>{{.Completed}}</dd>
+<dt>Findings</dt><dd>{{.Findings}}{{if .Omitted}} · {{.Omitted}} omitted{{end}}</dd>
+</dl>
+<details><summary>Verification details</summary><dl class="review-facts">
+{{if .BaseTree}}<dt>Starting tree</dt><dd><code>{{.BaseTree}}</code></dd><dt>Final tree</dt><dd><code>{{.HeadTree}}</code></dd>{{end}}
+<dt>Signing key</dt><dd><code>{{$.KeyID}}</code></dd>
+<dt>Statement</dt><dd><code>{{$.Digest}}</code></dd>
+{{with .SourceDigest}}<dt>Original</dt><dd><code>{{.}}</code></dd>{{end}}
+<dt>Policy</dt><dd><code>{{.PolicyDigest}}</code></dd>
+<dt>Result</dt><dd><code>{{.ResultDigest}}</code></dd>
+</dl></details></div>
+<div class="actions"><a class="button primary" href="?download=json">Download attestation</a><a href="?download=key">Public key</a></div>
+<p class="help">Keep this account’s public key to verify signatures offline. The signed file includes repository and commit IDs, but no code or finding text.</p>
+{{end}}
+</div></div>
+{{end}}
+
 {{define "reviews"}}
 <div class="reviews">
 <div class="heading">
@@ -100,6 +129,7 @@
 {{if or (eq .Status "queued") (eq .Status "running")}}<form method="post" action="/integrations/reviews/{{.ID}}/cancel"><button class="danger">Cancel review</button></form>{{else}}<form method="post" action="/integrations/reviews/{{.ID}}/rerun?repo={{.Repository}}{{if not .Kind}}&amp;pr={{.Number}}{{end}}">{{if eq .Status "unknown"}}<label class="review-acknowledge"><input type="checkbox" name="acknowledge" required> I checked the external outcome and stopped any old execution.</label><button formaction="/integrations/reviews/{{.ID}}/cancel">Resolve without re-running</button>{{end}}<button>Re-run frozen review</button></form>{{end}}</div>
 {{end}}{{end}}
 <dl class="review-facts">
+{{if .Attestation}}<dt>Attestation</dt><dd><a href="/integrations/reviews/{{.ID}}/attestation">Verify signature</a> · <a href="/integrations/reviews/{{.ID}}/attestation?download=json">Download JSON</a></dd>{{end}}
 {{with .LocalThread}}<dt>Local review</dt><dd><a href="https://ampcode.com/threads/{{.}}">{{.}} ↗</a></dd>{{end}}
 {{if not $local}}<dt>Links</dt><dd>{{if .Kind}}<a href="https://github.com/{{.Repository}}/compare/{{.BaseSHA}}..{{.HeadSHA}}">Compare commits ↗</a>{{else}}<a href="https://github.com/{{.Repository}}/pull/{{.Number}}">Open pull request ↗</a>{{end}}{{if .CheckID}} · <a href="https://github.com/{{.Repository}}/runs/{{.CheckID}}">GitHub check ↗</a>{{end}}</dd>{{end}}
 <dt>Review ID</dt><dd><code>{{.ID}}</code>{{with .ReusedFrom}} · Reused from <code>{{.}}</code>{{end}}</dd>

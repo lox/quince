@@ -74,7 +74,7 @@ func (s *Store) CopyReviews(ctx context.Context, src *Store, mode CopyMode) erro
 	if _, err = tx.ExecContext(ctx, `DELETE FROM reviews WHERE `+s.partition()+`=?`, s.customer); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM tokens WHERE `+s.partition()+`=? AND (id IN (?,?) OR id GLOB 'reviews/trunk/*')`, s.customer, KeyReviewsConfig, KeyReviewsPending); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM tokens WHERE `+s.partition()+`=? AND (id IN (?,?,?) OR id GLOB 'reviews/trunk/*')`, s.customer, KeyReviewsConfig, KeyReviewsPending, KeyReviewSigning); err != nil {
 		return err
 	}
 	if err := s.copyPartition(ctx, tx, src, mode); err != nil {
@@ -126,8 +126,8 @@ func (s *Store) copyPartition(ctx context.Context, tx *sql.Tx, src *Store, mode 
 }
 
 func copyTokens(ctx context.Context, tx *sql.Tx, src, dst *Store, mode CopyMode) error {
-	query := `SELECT id,payload FROM tokens WHERE (id IN (?,?) OR id GLOB 'reviews/trunk/*')`
-	args := []any{KeyReviewsConfig, KeyReviewsPending}
+	query := `SELECT id,payload FROM tokens WHERE (id IN (?,?,?) OR id GLOB 'reviews/trunk/*')`
+	args := []any{KeyReviewsConfig, KeyReviewsPending, KeyReviewSigning}
 	if mode == importCustomer {
 		query = `SELECT id,payload FROM tokens WHERE 1`
 		args = nil

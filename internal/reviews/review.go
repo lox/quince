@@ -106,6 +106,7 @@ func (s *Service) prepare(ctx context.Context, a App, j *Job) (outcome, map[stri
 	if err != nil {
 		return failed(gh, err.Error()), nil
 	}
+	j.PolicyDigest = j.policyDigest()
 	if j.ContentOnly {
 		if err := s.resolveEvidence(ctx, gh, j, changed); err != nil {
 			return failed(gh, err.Error()), nil
@@ -276,8 +277,10 @@ func (s *Service) complete(ctx context.Context, gh *githubSession, j *Job) outco
 		return outcome{status: status, message: message, gh: gh, rejected: status == store.ReviewFailed}
 	}
 	j.Status, j.Completed, j.Phase, j.Error = store.ReviewSucceeded, time.Now().Unix(), "completed", ""
+	s.attest(j)
 	if err := s.update(ctx, j); err != nil {
 		// Published but not saved: recovery confirms it from the check.
+		j.Attestation = nil
 		j.Status = store.ReviewUnknown
 		return outcome{status: store.ReviewUnknown, message: incomplete, gh: gh}
 	}

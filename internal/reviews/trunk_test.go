@@ -151,6 +151,18 @@ func TestTrunkReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	landed := step()
+	localJob, err := s.Review(ctx, original.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	submission, ok := s.VerifyAttestation(localJob)
+	if !ok || submission.Claim != "local-submission" || submission.Submitter != caller.UserID || submission.HeadTree != snapshot.HeadTree {
+		t.Fatal("lost local submission across restart")
+	}
+	coverage, ok := s.VerifyAttestation(landed)
+	if !ok || coverage.Claim != "coverage" || coverage.SourceID != original.ID || coverage.SourceDigest != localJob.AttestationDigest() || coverage.Verdict != "failure" || coverage.ResultDigest != submission.ResultDigest || coverage.HeadCommit != squash {
+		t.Fatal("squash needs its own signed link to the blocking submission")
+	}
 	published := fmt.Sprint(f.checks[landed.CheckID]["output"])
 	if landed.ReusedFrom != original.ID || landed.LocalThread != local.ThreadID || landed.Conclusion != "failure" || len(amp.modes) != 0 || len(history(t, s)) != 2 || len(landed.Threads) != 0 || !strings.Contains(published, "Missing entry point") || !strings.Contains(published, "Trusted local Amp review") {
 		t.Fatal("squash lost findings or ran again")
@@ -180,6 +192,8 @@ func TestTrunkReview(t *testing.T) {
 	s.Reconcile(ctx)
 	if j := step(); !j.NoChange || j.BaseSHA != squash || len(amp.modes) != 1 {
 		t.Fatal("missed empty push launched a reviewer")
+	} else if claim, ok := s.VerifyAttestation(j); !ok || claim.Claim != "no-change" || claim.Reusable {
+		t.Fatal("empty push must not claim a review")
 	}
 	git("rm", "main.go")
 	git("commit", "-qm", "revert")
@@ -263,8 +277,40 @@ func TestTrunkReview(t *testing.T) {
 	git("merge", "--ff-only", "feature")
 	push("main", after, p.Head.SHA, "ff")
 	ff := step()
+	decision, ok := s.VerifyAttestation(pr)
+	if !ok || decision.Claim != "hosted-review" || decision.PullRequest != p.Number || decision.BaseTree != ff.BaseTree {
+		t.Fatal("missing signed PR review")
+	}
+	covered, ok := s.VerifyAttestation(ff)
+	if !ok || covered.SourceDigest != pr.AttestationDigest() || covered.SourceID != pr.ID || covered.PolicyDigest != decision.PolicyDigest {
+		t.Fatal("missing signed PR coverage")
+	}
 	if ff.ReusedFrom != pr.ID || ff.Conclusion != "success" || len(amp.modes) != 6 {
 		t.Fatal("fast-forward did not reuse PR")
+	}
+	// A valid result digest alone must not authorize reuse. Corrupt only the
+	// signature, then submit the same comparison through a different PR.
+	originalSig := pr.Attestation.Signatures[0].Sig
+	pr.Attestation.Signatures[0].Sig = strings.Repeat("A", 86) + "=="
+	if err := s.update(ctx, &pr); err != nil {
+		t.Fatal(err)
+	}
+	probe := pr
+	probe.Number++
+	probe.Attestation, probe.Result, probe.ResultDigest = nil, nil, ""
+	session, err := gh.session(ctx, a, pr.Repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.resolveEvidence(ctx, session, &probe, nil); err != nil || probe.ReusedFrom != "" || probe.Result != nil {
+		t.Fatal("reused a result with an invalid signature", err)
+	}
+	pr.Attestation.Signatures[0].Sig = originalSig
+	if err := s.update(ctx, &pr); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.resolveEvidence(ctx, session, &probe, nil); err != nil || probe.ReusedFrom != pr.ID {
+		t.Fatal("valid signature did not restore reuse", err)
 	}
 	// A failed manual rerun of a reused check must mask the older pass.
 	if err := s.Rerun(ctx, ff.ID, "retry-review", false); err != nil {

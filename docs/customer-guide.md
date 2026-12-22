@@ -14,6 +14,12 @@ Only enable this if you trust the designated Amp user and their plugins. Quince 
 
 Choose **Pull requests** for incremental PR reviews with PR text and history. Choose **Both** to review PRs and pushes to the default branch. With **Both**, Quince reviews the full PR diff without PR text or history. It automatically reuses a result only when both snapshots and review policy match. A squash can qualify. A different starting tree cannot. Blocking findings still block the check. Re-running the check requests a fresh review.
 
+## How can I verify a review?
+
+Expand a review in [Reviews](https://quince.sh/dashboard) and choose **Verify signature**. Quince checks the signature against your account’s key and the stored result. A valid signature can describe a blocking review. Accepting findings later doesn’t rewrite the signed verdict.
+
+Download the attestation and keep the public key from your own dashboard for [offline verification](reviews.md#verify-a-signed-review). A reused result links to the original attestation. Download both to verify the link. A local submission confirms who sent the report, not that an independent reviewer ran. Older reviews have no signature.
+
 ## Who pays?
 
 Hosted reviews use the connected Amp account’s workspace credits. Check usage in [Amp billing](https://ampcode.com/workspace/billing).

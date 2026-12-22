@@ -35,7 +35,7 @@ var page = template.Must(template.New("page").Funcs(reviewTemplateFuncs).Funcs(t
 }).Parse(`<!doctype html>
 <html lang="en" class="dashboard"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reviews · Quince</title>` + webui.Head + `</head>
 <body><a class="skip" href="#main">Skip to content</a><header class="topbar"><a class="brand" href="/"><img src="` + webui.Logo + `" alt="Quince" width="970" height="280"></a>{{if not .ReviewDemo}}{{template "tabs" .}}{{end}}{{template "user-menu" .}}</header>
-<main id="main">{{with .Workspace}}{{template "workspace" .}}{{else}}{{template "reviews" .}}{{end}}
+<main id="main">{{if .Workspace}}{{template "workspace" .Workspace}}{{else if .Claim}}{{template "attestation" .}}{{else}}{{template "reviews" .}}{{end}}
 <footer class="render-time">Rendered in {{elapsed .Start}}</footer></main></body></html>` + webui.UserMenu + reviewsHTML + workspaceHTML))
 
 func (g *Gateway) render(w http.ResponseWriter, r *http.Request, data map[string]any) {

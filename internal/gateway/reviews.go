@@ -2,7 +2,10 @@ package gateway
 
 import (
 	"crypto/rand"
+	"database/sql"
 	_ "embed"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"html/template"
@@ -283,7 +286,42 @@ func reviewUsage(days []reviews.DailyUsage) any {
 	return v
 }
 
+func (g *Gateway) attestation(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if g.Reviews == nil {
+		http.NotFound(w, r)
+		return
+	}
+	j, err := g.Reviews.Review(r.Context(), r.PathValue("id"))
+	if errors.Is(err, sql.ErrNoRows) || err == nil && j.Attestation == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Could not read this review.", http.StatusInternalServerError)
+		return
+	}
+	claim, ok := g.Reviews.VerifyAttestation(j)
+	if !ok {
+		http.Error(w, "Quince could not verify this attestation. Do not rely on it.", http.StatusConflict)
+		return
+	}
+	switch r.URL.Query().Get("download") {
+	case "json":
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", `attachment; filename="quince-`+j.ID+`.json"`)
+		json.NewEncoder(w).Encode(j.Attestation)
+	case "key":
+		w.Header().Set("Content-Type", "application/x-pem-file")
+		w.Header().Set("Content-Disposition", `attachment; filename="quince.pem"`)
+		pem.Encode(w, &pem.Block{Type: "PUBLIC KEY", Bytes: g.Reviews.PublicKeyDER()})
+	default:
+		g.render(w, r, map[string]any{"Start": time.Now(), "Claim": claim, "KeyID": j.Attestation.Signatures[0].KeyID, "Digest": j.AttestationDigest()})
+	}
+}
+
 func (g *Gateway) registerReviews(mux *http.ServeMux) {
+	mux.HandleFunc("GET /integrations/reviews/{id}/attestation", g.attestation)
 	mux.HandleFunc("GET /{$}", g.reviewsPage)
 	mux.HandleFunc("GET /dashboard", g.reviewsPage)
 	mux.HandleFunc("GET /integrations/reviews", func(w http.ResponseWriter, r *http.Request) {

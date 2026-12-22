@@ -366,10 +366,11 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 			if err != nil {
 				return err
 			}
+			j.Status, j.Error, j.Completed = status, message, time.Now().Unix()
 			if status == store.ReviewSucceeded {
 				j.Phase = "completed"
+				s.attest(j)
 			}
-			j.Status, j.Error, j.Completed = status, message, time.Now().Unix()
 			return s.update(ctx, j)
 		}
 		message := "PR closed, draft or superseded during review; Amp thread confirmed stopped."
@@ -380,6 +381,7 @@ func (s *Service) recover(ctx context.Context, a App, key string, j *Job) error 
 	}
 	if (j.Phase == "publishing" || j.Phase == "completed") && j.Result != nil && check.Conclusion == j.Conclusion {
 		j.Status, j.Phase, j.Error, j.Completed = store.ReviewSucceeded, "completed", "", time.Now().Unix()
+		s.attest(j)
 		return s.update(ctx, j)
 	}
 	if j.Phase == "finishing" && (check.Conclusion == "failure" || check.Conclusion == "cancelled") {

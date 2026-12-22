@@ -409,6 +409,21 @@ usage is recorded. Neither tool returns the PR body or any
 credential. Resolving, accepting, rerunning, cancelling and closing checks stay
 in the browser.
 
+## Verify a signed review
+
+In the signed-in dashboard, open a review, choose **Verify signature**, then download the JSON and public key. Pin the Ed25519 public key from the expected account over a trusted connection. Don’t accept a replacement key supplied alongside a report. The [offline verifier](reviews/verify.mjs) needs Node.js and no packages:
+
+```sh
+node docs/reviews/verify.mjs quince.pem review.json
+node docs/reviews/verify.mjs quince.pem coverage.json original.json
+```
+
+The second command verifies both signatures and the link between statements. Exit zero means the signatures and supplied link check out. It does **not** mean approval or freshness. Check the repository ID, commits, policy and verdict yourself. For snapshot coverage, compare the two trees with `git rev-parse <merge-base>^{tree} <head>^{tree}`. Check Quince for superseding reviews. A local submission records the authenticated Amp user and their claim; only a hosted review records a Quince-run review. A no-change statement records identical trees. Neither coverage nor no-change represents a new reviewer run.
+
+Quince stores a DSSE envelope with the encrypted review. Its in-toto v1 statement names the head commit and uses the Quince `https://quince.sh/attestations/review/v1` predicate. PR-only reviews include the frozen PR coordinates and any incremental starting head, and are never reusable. Snapshot reviews include the merge base and both trees. The result digest covers the stored summary and findings encoded as Go JSON. The source digest hashes the original signed payload bytes. The file excludes source code, finding text and private thread IDs, but includes repository metadata and, for local submissions, the submitter ID.
+
+Each account has a separate encrypted signing seed. Keep it with the database and storage key during backups and transfers. The key ID is the SHA-256 fingerprint of the public key’s DER SubjectPublicKeyInfo. This is an account signature, not a GitHub or Sigstore publication. History from before signing remains unsigned and cannot satisfy reuse.
+
 ## Record a local review
 
 The [Amp plugin](trunk/setup.md) uses `local_review_policy` and `record_local_review` in a private, single-user thread. Amp-linked owners use `/mcp` for any repository with trunk reviews enabled. GitHub signups use `/mcp/local/{installation}`, which exposes only those two tools. The installation selects the account. Only the Amp user named on the repository can submit through this endpoint. A blank ID allows no submissions. Quince checks the verified caller and current repository settings on both calls.

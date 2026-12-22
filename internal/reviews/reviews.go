@@ -4,6 +4,7 @@ package reviews
 import (
 	"cmp"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"ampcode.com/lox/quince/internal/store"
+	"github.com/secure-systems-lab/go-securesystemslib/dsse"
 	"golang.org/x/sync/semaphore"
 )
 
@@ -96,13 +98,15 @@ type Job struct {
 	InstallationID, RepositoryID          int64
 	Repository                            string
 	Number                                int
-	Kind                                  string `json:",omitempty"`
-	TrunkEpoch                            string `json:",omitempty"`
-	ContentOnly                           bool   `json:",omitempty"`
-	BaseTree, HeadTree                    string `json:",omitempty"`
-	Evidence, ResultDigest, ReusedFrom    string `json:",omitempty"`
-	LocalThread                           string `json:",omitempty"`
-	NoChange                              bool   `json:",omitempty"`
+	Kind                                  string         `json:",omitempty"`
+	TrunkEpoch                            string         `json:",omitempty"`
+	ContentOnly                           bool           `json:",omitempty"`
+	BaseTree, HeadTree                    string         `json:",omitempty"`
+	Evidence, ResultDigest, ReusedFrom    string         `json:",omitempty"`
+	PolicyDigest, SourceDigest, Submitter string         `json:",omitempty"`
+	Attestation                           *dsse.Envelope `json:",omitempty"`
+	LocalThread                           string         `json:",omitempty"`
+	NoChange                              bool           `json:",omitempty"`
 	BaseSHA, HeadSHA, Project             string
 	MergeBase                             string `json:",omitempty"`
 	Author                                string `json:",omitempty"`
@@ -312,7 +316,7 @@ func (s *Service) decode(r store.ReviewRecord) (Job, error) {
 	}
 	// Older jobs included internal diagnostics in the published text. Strip
 	// only Quince's exact suffix so history and re-publication agree.
-	if j.Result != nil && j.Escalation != nil && j.Escalation.Added > 0 {
+	if j.Attestation == nil && j.Result != nil && j.Escalation != nil && j.Escalation.Added > 0 {
 		note := fmt.Sprintf("\n\n_A second reviewer, run because this review found two or more high or critical issues, added %d finding(s)._", j.Escalation.Added)
 		j.Result.Summary = strings.TrimSuffix(j.Result.Summary, note)
 	}
@@ -352,6 +356,7 @@ type Service struct {
 	scopedOnly  bool
 	mu          sync.Mutex
 	owner       string
+	signingKey  ed25519.PrivateKey
 	store       *store.Store
 	config      Configuration
 	pending     pendingState
@@ -410,6 +415,9 @@ func New(ctx context.Context, owner string, st *store.Store, amp Executor, githu
 	}
 	if s.pending, err = readPending(b); err != nil {
 		return nil, errors.New("invalid pending reviews state")
+	}
+	if s.signingKey, err = signingKey(ctx, st); err != nil {
+		return nil, err
 	}
 	s.restarted = time.Now().UnixNano()
 	if err := st.RecoverReviews(ctx); err != nil {
@@ -666,6 +674,7 @@ func (s *Service) rerun(ctx context.Context, id, delivery string, ack bool, chec
 	j.Delivery, j.Event, j.Pauses = delivery, "check_run.rerequested", nil
 	j.ReusedFrom, j.ResultDigest, j.NoChange, j.Omitted = "", "", false, 0
 	j.Evidence, j.LocalThread = "", ""
+	j.Attestation, j.SourceDigest, j.PolicyDigest, j.Submitter = nil, "", "", ""
 	return s.enqueue(ctx, a, j)
 }
 

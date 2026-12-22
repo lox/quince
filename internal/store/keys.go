@@ -12,4 +12,5 @@ const (
 	// KeyReviewsConfig and KeyReviewsPending hold the Reviews integration.
 	KeyReviewsConfig  = "reviews/config/v1"
 	KeyReviewsPending = "reviews/pending/v1"
+	KeyReviewSigning  = "reviews/signing/v1"
 )
