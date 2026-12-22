@@ -306,13 +306,15 @@ func newGitHub(t *testing.T) (*fakeGitHub, *GitHub) {
 	return f, &GitHub{BaseURL: server.URL, Client: server.Client()}
 }
 
-var fixturePrivateKey = sync.OnceValues(func() (string, error) {
+var fixturePrivateKey = sync.OnceValues(newFixtureKey)
+
+func newFixtureKey() (string, error) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		return "", err
 	}
 	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})), nil
-})
+}
 
 func fixtureApp(t *testing.T, owner string) App {
 	t.Helper()

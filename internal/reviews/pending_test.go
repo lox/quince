@@ -8,7 +8,7 @@ import (
 )
 
 func TestUnmappedRepositoriesAwaitApproval(t *testing.T) {
-	_, gh := newGitHub(t)
+	f, gh := newGitHub(t)
 	s, st, _, _ := fixtureService(t, "admin", &fakeAmp{}, gh, semaphore.NewWeighted(4))
 	a := fixtureApp(t, "lox")
 	a.Projects = map[string]string{} // The installation is approved; no repository is.
@@ -45,7 +45,8 @@ func TestUnmappedRepositoriesAwaitApproval(t *testing.T) {
 	approve := func() error {
 		c, revision := s.Snapshot()
 		in := c.Integrations["lox"]
-		in.Installations[0].Repositories = []Repository{{Name: "lox/repo", Project: "work/reviewed", Enabled: true}}
+		// A form-supplied ID must never count as verification.
+		in.Installations[0].Repositories = []Repository{{ID: 999, Name: "lox/repo", Project: "work/reviewed", Enabled: true}}
 		return s.SaveWorkspace(t.Context(), in, nil, revision)
 	}
 	_, rev = s.Snapshot()
@@ -62,6 +63,12 @@ func TestUnmappedRepositoriesAwaitApproval(t *testing.T) {
 		t.Fatalf("approved a recreated repository: %v", err)
 	}
 	deliver(t, s, a, p, "d7", "pull_request", "synchronize", nil)
+	// GitHub can return the original ID under a new name after a rename.
+	f.pulls["lox/repo"] = fixturePull("lox/renamed", 44)
+	if err := approve(); err == nil || len(s.Pending("lox")) != 1 {
+		t.Fatalf("approved a renamed repository: %v", err)
+	}
+	f.pulls["lox/repo"] = p
 	if err := approve(); err != nil {
 		t.Fatal(err)
 	}
