@@ -459,6 +459,17 @@ quince gate -repo "$REPO_ID" -key review.pem -artifact image.json \
   -builder-key builder.pem -bundle release.json "$range"
 ```
 
+### Track production
+
+With the evidence feed enabled, choose **one** trusted reporter. Leave both settings unset to keep tracking and the extra GitHub check off.
+
+- For a deployment script, set `QUINCE_DEPLOY_TOKEN_SHA256` on the server to the SHA-256 hex digest of a separate random token of at least 32 characters. Set `QUINCE_DEPLOY_TOKEN` only in the trusted rollout job. After confirming the rollout succeeded, run `quince deployed -repo "$REPO_ID" -sequence "$ROLLOUT_NUMBER" "$DEPLOYED_SHA"`. Use a full commit SHA and a positive sequence that increases with each rollout, even rollbacks. Repeating the same report is safe. Older or conflicting reports fail.
+- For GitHub Deployments, set `QUINCE_DEPLOYER_ID` to the numeric GitHub user ID of a dedicated deployment bot. Grant the App **Deployments: read** and subscribe to **Deployment status**. Both the deployment and its successful status must come from that bot and name the `production` environment. Quince orders reports by status ID. Do not trust a shared bot that untrusted workflows can act as.
+
+`quince deployed -repo "$REPO_ID"` prints the last reported SHA using `QUINCE_RELEASE_TOKEN`. Reports live in the repository's current trunk tracking period, separately for each reporter. Confirm the running commit when switching reporters or restarting trunk tracking. Publication alone never advances production. With tracking enabled, `attest` and `gate` reject ranges that don't start at the reported SHA. `verify` can still inspect historical ranges.
+
+Quince refreshes **Quince / production** on the current protected branch tip about once a minute. Open the check to compare the tip with production or jump to a missing or blocked review. For a failed attempt, **Retry review** starts a new hosted review. Missing pushes use normal reconciliation. Pending reviews and an already deployed tip show as neutral. Older tips retain their last snapshot. Don't require this check for merging or use it as deployment authorization. Always confirm the running version independently and run `gate` on the exact artifact.
+
 ## Record a local review
 
 The [Amp plugin](trunk/setup.md) uses `local_review_policy` and `record_local_review` in a private, single-user thread. Amp-linked owners use `/mcp` for any repository with trunk reviews enabled. GitHub signups use `/mcp/local/{installation}`, which exposes only those two tools. The installation selects the account. Only the Amp user named on the repository can submit through this endpoint. A blank ID allows no submissions. Quince checks the verified caller and current repository settings on both calls.

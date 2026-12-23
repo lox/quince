@@ -374,6 +374,8 @@ type Service struct {
 	acceptNext string
 	// First observation of a missing range, keyed by repository assignment.
 	trunkGaps map[string]string
+	// Optional production check for the primary account, set before Run.
+	productionRepo, deployerID int64
 }
 
 // activeReview's cancel is an explicit stop: owner cancellation, revoked

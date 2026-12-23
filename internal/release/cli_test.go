@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -12,11 +13,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"ampcode.com/lox/quince/internal/reviews"
+	"ampcode.com/lox/quince/internal/store"
+	"golang.org/x/sync/semaphore"
 )
 
 func TestRelease(t *testing.T) {
@@ -150,6 +154,8 @@ func TestRelease(t *testing.T) {
 }
 
 func TestFeedAccess(t *testing.T) {
+	t.Setenv("QUINCE_DEPLOY_TOKEN_SHA256", "")
+	t.Setenv("QUINCE_DEPLOYER_ID", "")
 	mux := http.NewServeMux()
 	check := func(token string, want int) {
 		t.Helper()
@@ -175,4 +181,60 @@ func TestFeedAccess(t *testing.T) {
 	check("", 401)
 	check(token+"x", 401)
 	check(token, 409)
+}
+
+func TestDeployed(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(filepath.Join(t.TempDir(), "pilot.db"), base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	config := `{"Version":4,"Credentials":{},"Integrations":{"pilot":{"ID":"pilot","Enabled":true,"Installations":[{"ID":11,"OwnerID":123,"Repositories":[{"ID":42,"Name":"lox/repo","Enabled":true,"Trunk":true,"TrunkEpoch":"first"}]}]}}}`
+	if err := db.SaveToken(ctx, store.KeyReviewsConfig, []byte(config)); err != nil {
+		t.Fatal(err)
+	}
+	read, write := strings.Repeat("r", 32), strings.Repeat("w", 32)
+	t.Setenv("QUINCE_DEPLOYER_ID", "")
+	t.Setenv("QUINCE_RELEASE_TOKEN", read)
+	t.Setenv("QUINCE_DEPLOY_TOKEN_SHA256", fmt.Sprintf("%x", sha256.Sum256([]byte(write))))
+	start := func() *httptest.Server {
+		s, err := reviews.New(ctx, "owner", db, reviews.CLI{}, &reviews.GitHub{}, semaphore.NewWeighted(1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		mux := http.NewServeMux()
+		if err := Register(mux, s, "42", fmt.Sprintf("%x", sha256.Sum256([]byte(read)))); err != nil {
+			t.Fatal(err)
+		}
+		server := httptest.NewTLSServer(mux)
+		t.Setenv("QUINCE_URL", server.URL)
+		return server
+	}
+	server := start()
+	call := func(args, want string) {
+		t.Helper()
+		var out bytes.Buffer
+		err := run(server.Client(), strings.Fields("deployed -repo 42 "+args), &out, &out)
+		if want == "" && err == nil || want != "" && (err != nil || out.String() != want+"\n") {
+			t.Fatalf("%q: %s, %v", args, out.String(), err)
+		}
+	}
+	first, second := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	t.Setenv("QUINCE_DEPLOY_TOKEN", read)
+	call("-sequence 2 "+first, "")
+	call("", "")
+	t.Setenv("QUINCE_DEPLOY_TOKEN", write)
+	call("-repo 43 -sequence 2 "+first, "")
+	call("-sequence 2 "+first, first)
+	call("-sequence 2 "+first, first)
+	call("-sequence 2 "+second, "")
+	call("-sequence 1 "+second, "")
+	server.Close()
+	server = start()
+	defer server.Close()
+	call("", first)
+	call("-repo 43", "")
+	call("-sequence 3 "+second, second)
+	call("", second)
 }

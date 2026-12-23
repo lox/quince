@@ -48,12 +48,23 @@ func (a *accountRuntime) run(ctx context.Context) error {
 }
 
 func main() {
-	if len(os.Args) > 1 && (os.Args[1] == "verify" || os.Args[1] == "attest" || os.Args[1] == "gate") {
+	if len(os.Args) > 1 && (os.Args[1] == "verify" || os.Args[1] == "attest" || os.Args[1] == "gate" || os.Args[1] == "deployed") {
 		if err := release.Run(os.Args[1:], os.Stdout, os.Stderr); err != nil && !errors.Is(err, flag.ErrHelp) {
 			fmt.Fprintln(os.Stderr, "quince:", err)
 			os.Exit(1)
 		}
 		return
+	}
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, `Usage: quince [server flags] | COMMAND -h
+
+  verify    Check review coverage or verify a release offline
+  attest    Sign a reviewed artifact on a trusted builder
+  gate      Check the artifact and live reviews before deployment
+  deployed  Read or report the production commit
+
+Server flags:`)
+		flag.PrintDefaults()
 	}
 	listen := flag.String("listen", ":8080", "HTTP listen address behind HTTPS proxy")
 	database := flag.String("database", "reviews.db", "primary database")

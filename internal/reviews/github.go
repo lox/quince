@@ -430,6 +430,7 @@ func (g *githubSession) accept(ctx context.Context, j Job, a *Acceptance) error 
 
 type checkRun struct {
 	ID                 int64
+	Name               string
 	ExternalID         string `json:"external_id"`
 	HeadSHA            string `json:"head_sha"`
 	Status, Conclusion string

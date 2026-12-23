@@ -93,13 +93,24 @@ func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner fu
 			ID       int64
 			FullName string `json:"full_name"`
 		} `json:"repository"`
-		Pull  pull `json:"pull_request"`
+		Pull       pull `json:"pull_request"`
+		Deployment struct {
+			Environment, SHA string
+			Creator          struct{ ID int64 }
+		} `json:"deployment"`
+		Status struct {
+			ID                 int64
+			State, Environment string
+			Creator            struct{ ID int64 }
+		} `json:"deployment_status"`
 		Check struct {
 			ID         int64
+			HeadSHA    string `json:"head_sha"`
 			ExternalID string `json:"external_id"`
 			App        struct{ ID int64 }
 		} `json:"check_run"`
-		Suite struct {
+		Requested struct{ Identifier string } `json:"requested_action"`
+		Suite     struct {
 			ID  int64
 			App struct{ ID int64 }
 		} `json:"check_suite"`
@@ -145,6 +156,12 @@ func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner fu
 		return
 	}
 	switch r.Header.Get("X-GitHub-Event") {
+	case "deployment_status":
+		d, status := event.Deployment, event.Status
+		if !a.Trunk || s.productionRepo != a.RepositoryID || s.deployerID == 0 || event.Action != "created" || status.State != "success" || d.Environment != "production" || status.Environment != "production" || d.Creator.ID != s.deployerID || status.Creator.ID != s.deployerID {
+			break
+		}
+		err = s.recordDeployment(r.Context(), a, Deployment{RepositoryID: a.RepositoryID, Sequence: status.ID, SHA: d.SHA})
 	case "push":
 		if !a.Trunk || event.Ref != "refs/heads/"+a.TrunkRef {
 			break
@@ -183,7 +200,29 @@ func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner fu
 		// state check (also while running). Delayed webhooks must not cancel
 		// a subsequently reopened PR or a newer head based on arrival order.
 	case "check_run":
-		if event.Action == "rerequested" && event.Check.App.ID == a.AppID {
+		if event.Check.App.ID != a.AppID {
+			break
+		}
+		if strings.HasPrefix(event.Check.ExternalID, "production:") {
+			// A generic re-run must never start a paid review. Revalidate the
+			// specific failed push before accepting the explicit retry action.
+			if event.Action == "requested_action" && a.Trunk && a.RepositoryID == s.productionRepo && shaPattern.MatchString(event.Check.HeadSHA) {
+				d, readErr := s.production(r.Context(), a)
+				if readErr != nil || d.SHA == "" {
+					http.Error(w, "production unavailable", 409)
+					return
+				}
+				_, reason := s.releaseEvidence(r.Context(), a, d.SHA, event.Check.HeadSHA)
+				var state *reviewState
+				if !errors.As(reason, &state) || state.status != store.ReviewFailed || retryID(d, event.Check.HeadSHA, state.id) != event.Requested.Identifier {
+					http.Error(w, "review changed", 409)
+					return
+				}
+				err = s.rerun(r.Context(), state.id, delivery, false, 0, "")
+			}
+			break
+		}
+		if event.Action == "rerequested" {
 			old, getErr := s.checkJob(r.Context(), a, event.Check.ExternalID)
 			if getErr != nil || old.RepositoryID != event.Repository.ID || old.Repository != strings.ToLower(event.Repository.FullName) {
 				http.Error(w, "check is not owned by this integration", 403)

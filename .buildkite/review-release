@@ -5,7 +5,9 @@ umask 077
 manifest=$1
 bundle=$PWD/quince-release.json
 : "${QUINCE_RELEASE_CLI:?provide the trusted verifier binary}"
-: "${QUINCE_RELEASE_BASE:?provide the last deployed commit}"
+if [[ -z ${QUINCE_RELEASE_BASE:-} ]]; then
+  QUINCE_RELEASE_BASE=$("$QUINCE_RELEASE_CLI" deployed -repo "$QUINCE_RELEASE_REPOSITORY_ID")
+fi
 [[ $QUINCE_RELEASE_BASE =~ ^[0-9a-f]{40}$ && $BUILDKITE_COMMIT =~ ^[0-9a-f]{40}$ ]]
 range=$QUINCE_RELEASE_BASE..$BUILDKITE_COMMIT
 args=(-repo "$QUINCE_RELEASE_REPOSITORY_ID" -key "$QUINCE_REVIEW_KEY" -artifact "$manifest")

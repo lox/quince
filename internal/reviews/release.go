@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 
+	"ampcode.com/lox/quince/internal/store"
 	"github.com/secure-systems-lab/go-securesystemslib/dsse"
 )
 
@@ -20,24 +21,42 @@ type PushEvidence struct {
 
 // ReleaseEvidence walks actual push boundaries, not individual commits. Hold
 // admission while reading so a rerun cannot supersede part of the response.
-func (s *Service) ReleaseEvidence(ctx context.Context, repoID int64, from, to string) ([]PushEvidence, error) {
+func (s *Service) ReleaseEvidence(ctx context.Context, repoID int64, from, to string, production bool) ([]PushEvidence, error) {
 	if repoID <= 0 || !shaPattern.MatchString(from) || !shaPattern.MatchString(to) || from == to {
 		return nil, errors.New("expected two distinct full commit IDs")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	a, err := s.releaseApp(repoID)
+	if err != nil {
+		return nil, err
+	}
+	if production && s.productionRepo == repoID {
+		d, err := s.production(ctx, a)
+		if err != nil || d.SHA != from {
+			return nil, errors.New("range must start at the reported production commit")
+		}
+	}
+	return s.releaseEvidence(ctx, a, from, to)
+}
+
+func (s *Service) releaseApp(repoID int64) (App, error) {
 	var a App
 	for _, candidate := range s.config.apps() {
 		if candidate.Enabled && candidate.Trunk && candidate.RepositoryID == repoID {
 			if a.ID != "" {
-				return nil, errors.New("ambiguous repository assignment")
+				return App{}, errors.New("ambiguous repository assignment")
 			}
 			a = candidate
 		}
 	}
 	if s.deleted || a.ID == "" {
-		return nil, errors.New("trunk reviews unavailable")
+		return App{}, errors.New("trunk reviews unavailable")
 	}
+	return a, nil
+}
+
+func (s *Service) releaseEvidence(ctx context.Context, a App, from, to string) ([]PushEvidence, error) {
 	if _, err := s.cursor(ctx, a); err != nil {
 		return nil, err
 	}
@@ -52,9 +71,12 @@ func (s *Service) ReleaseEvidence(ctx context.Context, repoID int64, from, to st
 			return nil, err
 		}
 		if len(jobs) == 0 {
-			return nil, fmt.Errorf("missing push ending at %s", to)
+			return nil, &reviewState{head: to, status: "missing"}
 		}
 		j := jobs[0]
+		if j.Status != store.ReviewSucceeded {
+			return nil, &reviewState{head: to, status: j.Status, id: j.ID}
+		}
 		if !shaPattern.MatchString(j.BaseSHA) || j.Binding != a.binding() || j.FailOn != a.FailOn || j.PolicyDigest != j.policyDigest() {
 			return nil, fmt.Errorf("%s: review pending or configuration changed", to)
 		}
@@ -85,6 +107,23 @@ func (s *Service) ReleaseEvidence(ctx context.Context, repoID int64, from, to st
 	}
 	slices.Reverse(chain)
 	return chain, nil
+}
+
+type reviewState struct{ head, status, id string }
+
+func (e *reviewState) Error() string { return e.head + ": review " + e.status }
+
+// ReleaseProblem applies the same hosted-review requirement to checks and gates.
+func (p ReviewClaim) ReleaseProblem(src ReviewClaim) string {
+	switch {
+	case src.Claim == "local-submission":
+		return "local report is not an independent review"
+	case p.Verdict != "success" && p.Verdict != "neutral":
+		return "blocking or unknown verdict"
+	case p.Omitted != 0 || (p.Claim != "no-change" && !src.Reusable):
+		return "incomplete review"
+	}
+	return ""
 }
 
 // SnapshotPolicyDigest identifies this binary's expected full-snapshot policy.

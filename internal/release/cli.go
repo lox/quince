@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -31,6 +32,9 @@ func run(client *http.Client, args []string, stdout, stderr io.Writer) error {
 	mode := args[0]
 	f := flag.NewFlagSet("quince "+mode, flag.ContinueOnError)
 	f.SetOutput(stderr)
+	if mode == "deployed" {
+		return deployed(client, f, args[1:], stdout)
+	}
 	f.Usage = func() {
 		fmt.Fprintf(stderr, "Usage: quince %s [flags] FROM..TO\nLive checks require QUINCE_RELEASE_TOKEN. QUINCE_URL defaults to https://quince.sh.\n", mode)
 		f.PrintDefaults()
@@ -122,7 +126,7 @@ func run(client *http.Client, args []string, stdout, stderr io.Writer) error {
 		c.Pushes = statement.Predicate.Pushes
 	}
 	if bundle == "" {
-		c.Pushes, err = fetch(client, c.From, c.To)
+		c.Pushes, err = fetch(client, c.From, c.To, mode == "attest")
 		if err != nil {
 			return err
 		}
@@ -163,7 +167,7 @@ func run(client *http.Client, args []string, stdout, stderr io.Writer) error {
 		return errors.New("release does not match expected artifact, range or policy")
 	}
 	if mode == "gate" {
-		c.Pushes, err = fetch(client, c.From, c.To)
+		c.Pushes, err = fetch(client, c.From, c.To, true)
 		if err != nil {
 			return err
 		}
@@ -175,6 +179,36 @@ func run(client *http.Client, args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stdout, "Verified sha256:%s offline; freshness not checked\n", digest)
 	}
 	return nil
+}
+
+func deployed(client *http.Client, f *flag.FlagSet, args []string, out io.Writer) error {
+	f.Usage = func() {
+		fmt.Fprintln(f.Output(), `Usage: quince deployed -repo ID [-sequence N SHA]
+Read the production SHA with QUINCE_RELEASE_TOKEN.
+After a successful rollout, report its full SHA with QUINCE_DEPLOY_TOKEN.`)
+		f.PrintDefaults()
+	}
+	id := f.Int64("repo", 0, "GitHub repository ID")
+	seq := f.Int64("sequence", 0, "increasing rollout number, including rollbacks")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	var report *reviews.Deployment
+	if *id <= 0 || f.NArg() > 1 || *seq < 0 || (*seq > 0) != (f.NArg() == 1) || f.NArg() == 1 && !commitID.MatchString(f.Arg(0)) {
+		return errors.New("expected -repo ID and optionally -sequence N FULL_SHA")
+	}
+	if *seq > 0 {
+		report = &reviews.Deployment{RepositoryID: *id, Sequence: *seq, SHA: f.Arg(0)}
+	}
+	var got reviews.Deployment
+	if err := request(client, productionPath, url.Values{}, report, &got); err != nil {
+		return err
+	}
+	if got.RepositoryID != *id || !commitID.MatchString(got.SHA) || got.Sequence <= 0 || report != nil && *report != got {
+		return errors.New("unexpected production deployment")
+	}
+	_, err := fmt.Fprintln(out, got.SHA)
+	return err
 }
 
 func (c coverage) statement(digest string) []byte {

@@ -76,7 +76,6 @@ func (c coverage) check(key ed25519.PublicKey, out io.Writer) error {
 			unchanged++
 		case src.Claim == "local-submission":
 			origin = "local submission"
-			problems = append(problems, fmt.Errorf("%s: local report is not an independent review", p.HeadCommit))
 		case p.Claim == "coverage" && src.PullRequest > 0:
 			prs++
 			origin = fmt.Sprintf("reused PR #%d", src.PullRequest)
@@ -87,11 +86,8 @@ func (c coverage) check(key ed25519.PublicKey, out io.Writer) error {
 			direct++
 		}
 		fmt.Fprintf(out, "%.12s..%.12s  %s  %s  %s\n", cursor, p.HeadCommit, origin, p.Verdict, src.ID)
-		if p.Verdict != "success" && p.Verdict != "neutral" {
-			problems = append(problems, fmt.Errorf("%s: blocking or unknown verdict", p.HeadCommit))
-		}
-		if p.Omitted != 0 || (p.Claim != "no-change" && !src.Reusable) {
-			problems = append(problems, fmt.Errorf("%s: incomplete review", p.HeadCommit))
+		if problem := p.ReleaseProblem(src); problem != "" {
+			problems = append(problems, fmt.Errorf("%s: %s", p.HeadCommit, problem))
 		}
 		cursor = p.HeadCommit
 	}
