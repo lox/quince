@@ -8,7 +8,9 @@ In a private owner-only Quince Amp orb, check `kubectl lox release` and then `ku
 
 Only `check` runs on the `ovh` queue. Smolkite gives each job a fresh VM with Go and Node selected by `.buildkite/smolkite.yml`. Keep fork builds disabled: this worker runs trusted code only. Pipeline upload, Docker builds and publishing stay on the hosted `default` queue.
 
-If a check is slow, look for the cache restore in the agent pre-command log. Branch builds can reuse compiled Go packages from `main` when `mise.toml` matches. Successful commands save to their own branch. Smolkite skips archive caching for pull requests and tags. Even on a cache hit, `-count=1` forces Go to run every test.
+Enable [Smolkite project checkout and preparation](https://github.com/lox/smolkite/blob/main/docs/projects.md) for this pipeline. Smolkite warms the Go compiler and npm download caches from `main`, then discards the checkout. Each job checks out its own commit, installs `node_modules` and runs the full check with `-count=1`.
+
+Look for `using the prepared environment` in the job log. Branch builds use a copy of the prepared VM when the recipe and its inputs match `main`. Workers with PR snapshot support can do the same for verified PRs from this repository. If inputs differ or preparation fails, the job starts from the generic VM. Only branch builds can fall back to Buildkite cache archives. PRs and tags never read or write them.
 
 Before merging, check for active reviews. A restart can interrupt a running review and leave its check waiting for recovery. Do not rerun it while the original thread may still be working.
 
