@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -151,7 +152,7 @@ func TestAmpIdentity(t *testing.T) {
 		ctx := t.Context()
 		primary, st, in := workspaceFixture(t, &reviews.GitHub{})
 		repo := &in.Installations[0].Repositories[0]
-		repo.Trunk, repo.LocalUser = true, "user_trusted"
+		repo.Trunk = true
 		repo.TrunkRef, repo.TrunkEpoch, repo.TrunkStart = "main", "epoch", strings.Repeat("a", 40)
 		repo.Project = reviews.Projectless
 		raw, _ := json.Marshal(reviews.Configuration{Version: 4, Integrations: map[string]reviews.Integration{in.ID: in}, Credentials: map[string]string{"old": "fixture"}})
@@ -187,8 +188,8 @@ func TestAmpIdentity(t *testing.T) {
 		}
 		s := connect("11", nil)
 		tools, err := s.ListTools(ctx, nil)
-		if err != nil || len(tools.Tools) != 2 {
-			t.Fatal("expected only the two local tools", err)
+		if err != nil || len(tools.Tools) != 3 {
+			t.Fatal("expected only pairing, policy and submission", err)
 		}
 		call := func(s *mcp.ClientSession, name string, args any, wantError bool) string {
 			t.Helper()
@@ -199,6 +200,51 @@ func TestAmpIdentity(t *testing.T) {
 			return res.Content[0].(*mcp.TextContent).Text
 		}
 		snapshot := reviews.LocalSnapshot{Repository: repo.Name, BaseSHA: repo.TrunkStart, HeadSHA: strings.Repeat("b", 40), BaseTree: strings.Repeat("c", 40), HeadTree: strings.Repeat("d", 40)}
+		primary.Reviews = service
+		primary.cfg.AmpUserID = ""
+		ui, cookie := adminUI(t, primary)
+		setup := formRequest(ui, cookie, "GET", "/repositories?local="+repo.Name, nil).Body.String()
+		if !strings.Contains(setup, primary.cfg.BaseURL+"/mcp/local/11") || !strings.Contains(setup, "workload identity") || !strings.Contains(setup, "pair_local_reviews") {
+			t.Fatal("missing installation-specific setup")
+		}
+		args := map[string]string{"repository": repo.Name}
+		call(connect("11", map[string]any{"thread_multiplayer": true}), "pair_local_reviews", args, true)
+		pair := func(session *mcp.ClientSession) string {
+			var out struct{ Code string }
+			if json.Unmarshal([]byte(call(session, "pair_local_reviews", args, false)), &out) != nil || out.Code == "" {
+				t.Fatal("missing pairing code")
+			}
+			return out.Code
+		}
+		_, rev := service.Snapshot()
+		form := url.Values{"revision": {rev}, "repository": {repo.Name}, "local": {"check"}, "code": {pair(connect("22", nil))}}
+		post := func(want int) string {
+			t.Helper()
+			w := formRequest(ui, cookie, "POST", "/repositories?local="+repo.Name, form)
+			if w.Code != want {
+				t.Fatalf("%s: %d, want %d: %s", form.Get("local"), w.Code, want, w.Body.String())
+			}
+			return w.Body.String()
+		}
+		post(400)
+		form.Set("code", pair(s))
+		form.Set("repository", "lox/other")
+		post(400)
+		form.Set("repository", repo.Name)
+		if page := post(200); !strings.Contains(page, "https://ampcode.com/threads/"+thread) || strings.Contains(page, "user_trusted") {
+			t.Fatal("expected private thread confirmation without raw user ID")
+		}
+		form.Set("local", "approve")
+		post(400)
+		form.Set("thread", thread)
+		form.Set("revision", "stale")
+		post(400)
+		form.Set("revision", rev)
+		if w := formRequest(ui, nil, "POST", "/repositories?local="+repo.Name, form); w.Code != 303 {
+			t.Fatal("expected login", w.Code)
+		}
+		call(s, "local_review_policy", snapshot, true)
+		post(303)
 		var policy reviews.LocalPolicy
 		text := call(s, "local_review_policy", snapshot, false)
 		if json.Unmarshal([]byte(text), &policy) != nil || policy.Policy == "" || strings.Contains(policy.Instructions, "sourceReceipt") {
@@ -225,8 +271,19 @@ func TestAmpIdentity(t *testing.T) {
 		if err != nil || j.Kind != "local" || j.Result.Summary != "Clean" || j.CheckID != 0 || j.OwnerID != "github:42" {
 			t.Fatal("receipt was not stored in the GitHub owner's ledger", err)
 		}
-		primary.Reviews = service
-		ui, cookie := adminUI(t, primary)
+		_, rev = service.Snapshot()
+		form.Set("revision", rev)
+		form.Set("local", "disconnect")
+		post(303)
+		_, rev = service.Snapshot()
+		form.Set("revision", rev)
+		form.Set("local", "approve")
+		post(400)
+		call(s, "local_review_policy", snapshot, true)
+		text = call(s, "record_local_review", inReview, true)
+		if !strings.Contains(text, "Amp identity") {
+			t.Fatal(text)
+		}
 		path := "/integrations/reviews/" + receipt.ID + "/attestation"
 		for _, suffix := range []string{"", "?download=json", "?download=key"} {
 			if w := formRequest(ui, nil, "GET", path+suffix, nil); w.Code != http.StatusSeeOther {

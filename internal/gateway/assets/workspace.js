@@ -29,10 +29,7 @@
       form.elements.minutes.disabled = options.hidden;
       document.querySelector('#trunk-help').hidden = scope.value === 'pr';
       document.querySelector('#both-help').hidden = scope.value !== 'both';
-      if (setup) {
-        setup.hidden = scope.value === 'pr';
-        form.elements.local_user.disabled = setup.hidden || options.hidden;
-      }
+      if (setup) setup.hidden = scope.value === 'pr';
     }
     form.addEventListener('change', updateSetup);
     window.addEventListener('pageshow', updateSetup);

@@ -18,7 +18,9 @@ The instructions ask Amp to watch each push for 30 minutes and report findings i
 
 ## Can I review before pushing?
 
-For earlier feedback, install the [Amp plugin](trunk/setup.md). Trunk reviews use your linked Amp identity. If you signed up with GitHub, expand **Local reviews** and enter your Amp user ID first. Commit locally and ask Amp to run `quince_pre_push_review`. A fresh Amp thread reviews the change without pushing a branch. If you fix anything, commit and ask again. Quince can publish the last matching result on trunk, including blocking findings, without running another review.
+Install the [Amp plugin](trunk/setup.md). If you signed up with GitHub, go to **Repositories → Edit → Local reviews** and pair your Amp account using a code from a private thread. Skip pairing if you already linked Amp or only want feedback after pushing.
+
+Commit locally and ask Amp to run `quince_pre_push_review`. A fresh Amp thread reviews the change without pushing a branch. If you fix anything, commit and ask again. Quince can publish the last matching result on trunk, including blocking findings, without running another review.
 
 Only enable this if you trust the designated Amp user and their plugins. Quince verifies the submitting identity and checks the Git trees when you push. It cannot prove that a reviewer ran. The local review uses the developer’s Amp account. Hosted reviews use the configured service account.
 

@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,8 +18,6 @@ import (
 
 //go:embed workspace.html
 var workspaceHTML string
-
-var localUserID = regexp.MustCompile(`^user_[A-Za-z0-9]{1,100}$`)
 
 type assignment struct {
 	Before, After reviews.Repository
@@ -63,6 +60,8 @@ type workspace struct {
 	HasPR                                        bool
 	LocalOrigin                                  string
 	LocalInstallation                            int64
+	LocalRepo                                    reviews.Repository
+	PairCode, PairThread                         string
 	Protection                                   *reviews.UnprotectedBranchError
 	Feedback                                     string
 	Blocked, Saved, Discover                     bool
@@ -114,6 +113,10 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 		for _, repo := range i.Repositories {
 			repo.ExecutionCredential = repo.Account(i)
 			v.Rows[repo.Name] = repo
+			if v.Tab == "repositories" && v.Beta && repo.Name == q.Get("local") && repo.Trunk && (repo.Enabled || repo.LocalUser != "") {
+				v.LocalRepo, v.LocalInstallation = repo, i.ID
+				v.LocalOrigin = strings.TrimSuffix(g.cfg.BaseURL, "/")
+			}
 			if !repo.UseDefault {
 				v.Overrides[repo.ExecutionCredential]++
 			}
@@ -160,11 +163,15 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 		} else if v.Feedback != "" {
 			http.Redirect(w, r, "/repositories?feedback="+url.QueryEscape(v.Feedback), http.StatusSeeOther)
 			return
-		} else if len(v.Changes) == 0 {
-			http.Redirect(w, r, r.URL.Path+"?saved=1", http.StatusSeeOther)
+		} else if len(v.Changes) == 0 && v.PairThread == "" {
+			dest := r.URL.Path + "?saved=1"
+			if r.PostForm.Get("local") == "approve" {
+				dest += "&local=" + url.QueryEscape(v.LocalRepo.Name)
+			}
+			http.Redirect(w, r, dest, http.StatusSeeOther)
 			return
 		}
-	} else if v.Tab == "repositories" && id != "" {
+	} else if v.Tab == "repositories" && id != "" && v.LocalRepo.Name == "" {
 		if repo := v.Rows[q.Get("feedback")]; repo.Enabled && repo.Trunk && repo.TrunkRef != "" {
 			v.Feedback = repo.Name
 		}
@@ -272,6 +279,31 @@ func (g *Gateway) changeWorkspace(r *http.Request, v *workspace) error {
 			return errors.New("unknown settings change")
 		}
 	case "repositories":
+		if f.Has("local_user") {
+			return errors.New("use a pairing code from Amp instead")
+		}
+		if action := f.Get("local"); action != "" {
+			repo := v.LocalRepo.Name
+			if repo == "" || repo != f.Get("repository") {
+				return errors.New("open Local reviews for the repository first")
+			}
+			v.PairCode = strings.TrimSpace(f.Get("code"))
+			switch action {
+			case "check":
+				var err error
+				v.PairThread, err = g.Reviews.PairingThread(v.LocalInstallation, repo, v.PairCode)
+				return err
+			case "approve":
+				if v.PairCode == "" {
+					return errors.New("enter the code from Amp")
+				}
+				return g.Reviews.SetLocalReviewer(r.Context(), v.Revision, repo, v.PairCode, f.Get("thread"))
+			case "disconnect":
+				return g.Reviews.SetLocalReviewer(r.Context(), v.Revision, repo, "", "")
+			default:
+				return errors.New("unknown pairing action")
+			}
+		}
 		if repo := f.Get("ignore"); repo != "" {
 			return g.Reviews.IgnorePending(r.Context(), in.ID, repo, v.Revision)
 		}
@@ -373,10 +405,6 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 		}
 		seen[name] = true
 		i := &v.App.Installations[n]
-		if len(names) == 1 && g.cfg.AmpUserID == "" {
-			v.LocalOrigin = strings.TrimSuffix(g.cfg.BaseURL, "/")
-			v.LocalInstallation = i.ID
-		}
 		before := v.Rows[name]
 		after := before
 		after.Name = name
@@ -407,12 +435,8 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 				case "pr", "both", "trunk":
 					after.Trunk = scope != "pr"
 					after.SkipPR = scope == "trunk"
-					after.LocalUser = ""
-					if after.Trunk && g.cfg.AmpUserID == "" {
-						after.LocalUser = strings.TrimSpace(f.Get("local_user"))
-						if after.LocalUser != "" && !localUserID.MatchString(after.LocalUser) {
-							return errors.New("enter your Amp user ID: user_ followed by letters and numbers")
-						}
+					if !after.Trunk {
+						after.LocalUser = ""
 					}
 				default:
 					return errors.New("choose a valid review scope")

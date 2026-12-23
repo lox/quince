@@ -599,7 +599,7 @@ func TestRepositoryLocalUser(t *testing.T) {
 	http.DefaultTransport = scopedActor{}
 	t.Cleanup(func() { http.DefaultTransport = original })
 	in.Installations = in.Installations[:1]
-	in.Installations[0].Repositories = []reviews.Repository{{ID: 44, Name: "lox/repo", Project: reviews.Projectless}}
+	in.Installations[0].Repositories = []reviews.Repository{{ID: 44, Name: "lox/repo", Project: reviews.Projectless, Trunk: true, LocalUser: "user_Test1"}}
 	raw, err := json.Marshal(reviews.Configuration{Version: 2, Integrations: map[string]reviews.Integration{"shared": in}, Credentials: map[string]string{"old": "amp_pat_fixture"}})
 	if err != nil {
 		t.Fatal(err)
@@ -618,28 +618,23 @@ func TestRepositoryLocalUser(t *testing.T) {
 	g.Reviews.SetSourceURL("https://quince.example/review-source")
 	g.cfg.AmpUserID = ""
 	edit := post("", 200)
-	for _, want := range []string{`name="local_user"`, "https://quince.example/mcp/local/11", "workload identity"} {
-		if !strings.Contains(edit, want) {
-			t.Errorf("missing %q", want)
-		}
+	if !strings.Contains(edit, "Local reviews · Connected") || strings.Contains(edit, "user_Test1") || strings.Contains(edit, `name="local_user"`) {
+		t.Fatal("expected connection status without a manual user ID")
 	}
 	form.Set("scope", "both")
 	post("confirm", 303)
-	for _, invalid := range []string{"user_", "user_a-b", "other123"} {
+	for _, invalid := range []string{"user_", "user_a-b", "other123", "user_Test2", ""} {
 		form.Set("local_user", invalid)
 		post("confirm", 400)
 	}
-	for _, id := range []string{"user_Test1", "user_Test2"} {
-		form.Set("local_user", id)
-		if preview := post("preview", 200); !strings.Contains(preview, `<code>`+id+`</code>`) || strings.Count(preview, `type="checkbox"`) != 1 {
-			t.Fatal("expected local identity and only the billing checkbox")
-		}
-		post("confirm", 303)
-		if got := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]; got.LocalUser != id {
-			t.Fatalf("local trust not saved: %+v", got)
-		}
-	}
 	form.Del("local_user")
+	if got := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]; got.LocalUser != "user_Test1" {
+		t.Fatal("existing grant changed")
+	}
+	if preview := post("preview", 200); strings.Contains(preview, "user_Test1") || strings.Count(preview, `type="checkbox"`) != 1 {
+		t.Fatal("expected only the billing checkbox and no raw ID")
+	}
+	form.Set("scope", "pr")
 	post("confirm", 303)
 	if got := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]; got.LocalUser != "" {
 		t.Fatalf("local trust not cleared: %+v", got)

@@ -77,6 +77,28 @@
 <div class="ws-list">{{template "rules" .App}}</div>
 <p class="help">Pausing or changing effective rules can stop queued and running reviews.</p>
 <div class="ws-line"><button type="reset">Discard</button><button class="primary" name="action" value="defaults">Save defaults</button></div></form>
+{{else if .LocalRepo.Name}}
+<form method="post" class="ws-assignment" action="/repositories?local={{.LocalRepo.Name}}">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<input type="hidden" name="repository" value="{{.LocalRepo.Name}}">
+<a href="/repositories">← Repositories</a>
+<h1>Local reviews</h1><p class="sub">{{.LocalRepo.Name}}</p>
+{{if .LocalRepo.LocalUser}}
+<p>Connected to Amp. Disconnect to stop new local reviews. Past reviews stay in your history.</p>
+<button name="local" value="disconnect">Disconnect local reviews</button>
+{{else if .PairThread}}
+<input type="hidden" name="code" value="{{.PairCode}}"><input type="hidden" name="thread" value="{{.PairThread}}">
+<p>Did you request this code in <a href="https://ampcode.com/threads/{{.PairThread}}" target="_blank" rel="noreferrer">this Amp thread ↗</a>?</p>
+<p>Private threads on that Amp account can submit reviews for <strong>{{.LocalRepo.Name}}</strong>. A matching review can replace a hosted run.</p>
+<div class="ws-line"><a class="button" href="/repositories">Cancel</a><button class="primary" name="local" value="approve">Allow local reviews</button></div>
+{{else}}
+<div class="ws-list">
+<details><summary>Connect Quince to Amp</summary><p>Add <code>{{.LocalOrigin}}/mcp/local/{{.LocalInstallation}}</code> as the <code>quince</code> MCP server with workload identity for <code>{{.LocalOrigin}}</code>.</p><a href="https://github.com/lox/quince/blob/main/docs/trunk/setup.md" target="_blank" rel="noreferrer">Plugin setup ↗</a></details>
+<p>In a private Amp thread, ask: <strong>Run pair_local_reviews for {{.LocalRepo.Name}}.</strong></p>
+<label>Code from Amp<input type="text" name="code" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+<p class="help">Codes expire after 10 minutes.</p></div>
+<button class="primary" name="local" value="check">Check code</button>
+{{end}}</form>
 {{else if .Feedback}}
 {{template "amp-feedback" .}}
 {{else}}
@@ -165,11 +187,7 @@
 </select></label>
 <div class="help" id="scope-help"><p id="trunk-help">Quince reviews pushes to your protected default branch after they land.<span id="both-help"> It reviews full PR diffs without PR text or history and reuses matching results.</span>
 {{with (index .Changes 0).Before}}{{if and .Enabled .Trunk}}<a href="/repositories?feedback={{.Name}}">Set up Amp feedback</a>{{end}}{{end}}</p></div>
-{{if .LocalInstallation}}<details id="local-setup"><summary>Local reviews{{if $first.LocalUser}} · Configured{{end}}</summary>
-<label>Amp user ID (optional)<input type="text" name="local_user" value="{{$first.LocalUser}}" pattern="user_[A-Za-z0-9]{1,100}" placeholder="user_…" aria-describedby="local-setup-help"></label>
-<p class="help" id="local-setup-help">Ask Amp for your ID to reuse local reviews. Leave blank for hosted reviews only.</p>
-<details><summary>Connect the Amp plugin</summary><p>Set the <code>quince</code> MCP URL to <code>{{.LocalOrigin}}/mcp/local/{{.LocalInstallation}}</code> and use workload identity for <code>{{.LocalOrigin}}</code>.</p></details>
-</details>{{end}}
+{{with (index .Changes 0).Before}}{{if and $.Beta .Trunk (or .Enabled .LocalUser)}}<a id="local-setup" href="/repositories?local={{.Name}}">Local reviews{{if .LocalUser}} · Connected{{end}}</a>{{end}}{{end}}
 <details><summary>Review rules</summary>{{template "rules" $first}}</details>{{end}}
 </div></div>
 <script src="{{workspaceJS}}" defer></script>
@@ -177,7 +195,6 @@
 {{if not $one}}<details class="ws-list"><summary>Selected repositories ({{len .Changes}})</summary>{{range .Changes}}<div class="ws-line"><strong>{{.After.Name}}</strong><span>{{if .Before.Enabled}}On{{else}}Off{{end}} · {{or .Before.ExecutionCredential "Unassigned"}}</span></div>{{end}}</details>{{end}}
 {{else}}
 <input type="hidden" name="action" value="{{.Action}}"><input type="hidden" name="account" value="{{.Account}}">
-{{if $one}}{{with $first.LocalUser}}<input type="hidden" name="local_user" value="{{.}}">{{end}}{{end}}
 {{if $one}}<input type="hidden" name="scope" value="{{(index .Changes 0).Scope}}"><input type="hidden" name="severity" value="{{$first.FailOn}}"><input type="hidden" name="visibility" value="{{.RequestedVisibility}}"><input type="hidden" name="minutes" value="{{$first.TimeoutMinutes}}">{{end}}
 {{if .NeedsPrivate}}<h1>Private visibility required</h1>{{template "private-required" .}}
 <button name="step" value="back" formnovalidate>Back</button>
@@ -196,12 +213,12 @@
 {{if .Ambiguous}}{{template "matches" .}}{{else}}
 <input type="hidden" name="project:{{$first.Name}}" value="{{$first.Project}}">
 {{if and (not (index .Projectless .Payer)) (ne $first.Project $first.Name)}}<div class="ws-line"><span>Amp project</span><strong>{{$first.Project}}</strong></div>{{end}}{{end}}
-{{with $first.LocalUser}}<div class="ws-line"><span>Local reviews</span><code>{{.}}</code></div>{{end}}
+{{if $first.LocalUser}}<div class="ws-line"><span>Local reviews</span><strong>Connected</strong></div>{{else if (index .Changes 0).Before.LocalUser}}<p>Switching to pull requests disconnects local reviews.</p>{{end}}
 {{if and $first.Trunk $first.Enabled}}<p class="help">Anyone who can push to the default branch can start a review. Don’t require <strong>Quince / trunk</strong> before merging.</p>{{end}}
 <details><summary>Review details</summary>
 <p>Fail on {{or $first.FailOn .App.FailOn}} or above · {{or $first.Visibility .App.Visibility}} · {{or $first.TimeoutMinutes .App.TimeoutMinutes}} min</p>
 {{if index .Projectless .Payer}}<p>No Amp project is required. <a href="https://ampcode.com/workspace/billing" target="_blank" rel="noreferrer">View scoped token usage ↗</a></p>{{end}}
-{{if and $first.Trunk (or (not .LocalInstallation) $first.LocalUser)}}<p>Quince reuses matching reviews from private Amp threads.</p>{{end}}
+{{if and $first.Trunk (or (not .Beta) $first.LocalUser)}}<p>Quince reuses matching reviews from private Amp threads.</p>{{end}}
 </details></div>{{end}}
 {{else}}
 <h1>{{if .Missing}}Review project matches{{else}}Confirm changes{{end}}</h1><p class="sub">{{len .Changes}} selected · All other repositories stay unchanged.</p>
