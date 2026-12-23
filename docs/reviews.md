@@ -431,7 +431,7 @@ Each account has a separate encrypted signing seed. Keep it with the database an
 
 The [Amp plugin](trunk/setup.md) uses `local_review_policy` and `record_local_review` in a private, single-user thread. Amp-linked owners use `/mcp` for any repository with trunk reviews enabled. GitHub signups use `/mcp/local/{installation}`, which also exposes `pair_local_reviews` but no review history.
 
-The installation selects the Quince account. Pairing binds a code to the verified Amp user, thread, installation and repository. Codes expire after ten minutes, on restart or when Quince saves account configuration. Only the signed-in Quince owner can approve a code. Quince checks the current grant on both plugin calls. Disconnecting stops new submissions and preserves review history.
+The installation selects the Quince account. Pairing binds a code to the verified Amp user, thread, installation and repository. Each Amp user can have one pending code per Quince account. A new request replaces that user’s previous code. Codes expire after ten minutes, on restart or when Quince saves account configuration. Only the signed-in Quince owner can approve a code. Quince checks the current grant on both plugin calls. Disconnecting stops new submissions and preserves review history.
 
 The plugin sends the commit and tree IDs, then records the separate reviewer thread ID and report against that policy. This trusts the submitting user, not a signed statement from the reviewer. Quince does not fetch the local code, control the developer's thread or collect its usage. Report text can contain code and can appear on GitHub when the change lands. A local receipt never satisfies a PR check.
 

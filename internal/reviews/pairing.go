@@ -26,9 +26,11 @@ func (s *Service) RequestPairing(caller LocalCaller, repository string) (string,
 		return "", errors.New("expected a private Amp thread and owner/repository")
 	}
 	now := time.Now()
-	s.pairings = slices.DeleteFunc(s.pairings, func(p localPairing) bool { return !now.Before(p.expires) })
+	s.pairings = slices.DeleteFunc(s.pairings, func(p localPairing) bool {
+		return p.caller.UserID == caller.UserID || !now.Before(p.expires)
+	})
 	if len(s.pairings) == 64 {
-		s.pairings = s.pairings[1:]
+		return "", errors.New("too many pending pairings. Try again in ten minutes")
 	}
 	code := rand.Text()[:12]
 	s.pairings = append(s.pairings, localPairing{caller, repository, code, now.Add(10 * time.Minute)})

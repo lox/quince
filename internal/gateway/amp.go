@@ -161,7 +161,7 @@ func (v *AmpVerifier) RegisterLocalReviews(mux *http.ServeMux, owner func(int64)
 	type pairInput struct {
 		Repository string `json:"repository" jsonschema:"GitHub owner/repository"`
 	}
-	mcp.AddTool(s, &mcp.Tool{Name: "pair_local_reviews", Description: "Request a 10-minute code to connect this Amp account for pre-push reviews. Show the code to the user for approval in Quince under Repositories → Edit → Local reviews. A code alone grants no access."}, func(ctx context.Context, _ *mcp.CallToolRequest, in pairInput) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(s, &mcp.Tool{Name: "pair_local_reviews", Description: "Request a 10-minute code to connect this Amp account for pre-push reviews. This replaces your previous code for this Quince account. Show the code to the user for approval in Quince under Repositories → Edit → Local reviews. A code alone grants no access."}, func(ctx context.Context, _ *mcp.CallToolRequest, in pairInput) (*mcp.CallToolResult, any, error) {
 		service, caller, err := resolve(ctx)
 		if err != nil {
 			return nil, nil, err
