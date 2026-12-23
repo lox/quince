@@ -330,6 +330,13 @@
 .workspace .ws-line :is(h1,h2,label) { margin:0; }
 .ws-assignment { max-width:640px; margin:auto; }
 .ws-assignment h1 { margin-bottom:20px; }
+.ws-assignment .card h2 { margin-top:0; }
+#feedback-preview summary { color:var(--link); }
+#feedback-text {
+  width:100%; padding:12px; resize:vertical;
+  background:var(--inset); color:var(--ink); border:1px solid var(--divider);
+  border-radius:8px; font:13px/1.5 var(--font-mono);
+}
 .ws-assignment .ws-list { padding-inline:20px; }
 .ws-assignment .ws-list details { border-top:1px solid var(--divider-soft); }
 .ws-assignment .ws-list summary { color:var(--link); font-size:14px; }

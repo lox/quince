@@ -465,6 +465,51 @@ func TestWorkspaceDefault(t *testing.T) {
 	}
 }
 
+func TestTrunkOnboarding(t *testing.T) {
+	var protected atomic.Bool
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app/installations/11":
+			io.WriteString(w, `{"id":11,"app_id":1,"account":{"id":111,"login":"lox"}}`)
+		case "/app/installations/11/access_tokens":
+			io.WriteString(w, `{"token":"fixture"}`)
+		case "/repos/lox/repo":
+			io.WriteString(w, `{"id":44,"full_name":"lox/repo","default_branch":"stable"}`)
+		case "/repos/lox/repo/branches/stable":
+			json.NewEncoder(w).Encode(map[string]any{"name": "stable", "protected": protected.Load(), "commit": map[string]string{"sha": strings.Repeat("a", 40)}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gh.Close()
+	g, _, _ := workspaceFixture(t, &reviews.GitHub{BaseURL: gh.URL, Client: gh.Client()})
+	h, cookie := adminUI(t, g)
+	_, rev := g.Reviews.Snapshot()
+	form := url.Values{"revision": {rev}, "repository": {"lox/repo"}, "action": {"assign"}, "account": {"old"}, "project:lox/repo": {"lox/repo"}, "scope": {"trunk"}, "step": {"confirm"}, "billing": {"on"}}
+	w := formRequest(h, cookie, "POST", "/repositories", form)
+	for _, want := range []string{"stable", "github.com/lox/repo/settings/rules", `name="scope" value="trunk"`, "Check again"} {
+		if w.Code != 400 || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("missing %q in protection retry: %d %s", want, w.Code, w.Body)
+		}
+	}
+	protected.Store(true)
+	w = formRequest(h, cookie, "POST", "/repositories", form)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("retry: %d %s", w.Code, w.Body)
+	}
+	page := formRequest(h, cookie, "GET", w.Header().Get("Location"), nil).Body.String()
+	for _, want := range []string{"stable", "`lox/repo`", "Quince / trunk", "AGENTS.md", "Copy instructions", "30 minutes"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("missing %q after enabling Main", want)
+		}
+	}
+	for _, name := range []string{"lox/other", "unrelated/repo"} {
+		if strings.Contains(formRequest(h, cookie, "GET", "/repositories?feedback="+name, nil).Body.String(), "Copy instructions") {
+			t.Fatalf("offered feedback for %s", name)
+		}
+	}
+}
+
 func TestRepositoryReviewScope(t *testing.T) {
 	g, _, _ := workspaceFixture(t, &reviews.GitHub{})
 	h, cookie := adminUI(t, g)

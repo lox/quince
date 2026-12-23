@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -62,6 +63,8 @@ type workspace struct {
 	HasPR                                        bool
 	LocalOrigin                                  string
 	LocalInstallation                            int64
+	Protection                                   *reviews.UnprotectedBranchError
+	Feedback                                     string
 	Blocked, Saved, Discover                     bool
 }
 
@@ -146,15 +149,25 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 			v.Error = "Configuration changed or the form expired. Reload before trying again."
 		} else if err := g.changeWorkspace(r, &v); err != nil {
 			v.Error = err.Error()
-			v.Changes = nil
+			if protection, ok := errors.AsType[*reviews.UnprotectedBranchError](err); ok && len(v.Changes) > 0 {
+				v.Protection = protection
+			} else {
+				v.Changes = nil
+			}
 		} else if g.Reviews.Deleted() {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		} else if v.Feedback != "" {
+			http.Redirect(w, r, "/repositories?feedback="+url.QueryEscape(v.Feedback), http.StatusSeeOther)
 			return
 		} else if len(v.Changes) == 0 {
 			http.Redirect(w, r, r.URL.Path+"?saved=1", http.StatusSeeOther)
 			return
 		}
 	} else if v.Tab == "repositories" && id != "" {
+		if repo := v.Rows[q.Get("feedback")]; repo.Enabled && repo.Trunk && repo.TrunkRef != "" {
+			v.Feedback = repo.Name
+		}
 		v.Owner = q.Get("owner")
 		if slices.Contains(v.Accounts, q.Get("account")) {
 			v.Account = q.Get("account")
@@ -273,6 +286,12 @@ func (g *Gateway) changeWorkspace(r *http.Request, v *workspace) error {
 	}
 	if err := g.Reviews.SaveWorkspace(r.Context(), *in, nil, v.Revision); err != nil {
 		return err
+	}
+	if len(v.Changes) == 1 {
+		change := v.Changes[0]
+		if change.After.Enabled && change.After.Trunk && !(change.Before.Enabled && change.Before.Trunk) {
+			v.Feedback = change.After.Name
+		}
 	}
 	v.Changes = nil
 	return nil
