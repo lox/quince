@@ -227,7 +227,7 @@ func TestAmpIdentity(t *testing.T) {
 			return w.Body.String()
 		}
 		post(400)
-		form.Set("code", pair(s))
+		form.Set("code", " "+strings.ToLower(pair(s))+" ")
 		form.Set("repository", "lox/other")
 		post(400)
 		form.Set("repository", repo.Name)

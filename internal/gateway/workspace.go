@@ -287,7 +287,7 @@ func (g *Gateway) changeWorkspace(r *http.Request, v *workspace) error {
 			if repo == "" || repo != f.Get("repository") {
 				return errors.New("open Local reviews for the repository first")
 			}
-			v.PairCode = strings.TrimSpace(f.Get("code"))
+			v.PairCode = strings.ToUpper(strings.TrimSpace(f.Get("code")))
 			switch action {
 			case "check":
 				var err error
