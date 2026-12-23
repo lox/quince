@@ -4,8 +4,8 @@ Ask Amp to run `quince_pre_push_review` when you want a second opinion on commit
 
 ## Enable it
 
-1. In Quince, edit a single repository and choose **Main** or **Both**. Quince uses your linked Amp identity. If you signed up with GitHub, open **Local reviews**, enter your Amp user ID (ask Amp for it) and copy the MCP URL under **Connect the Amp plugin**. Leave the ID blank for hosted reviews only. Save the change. Any qualifying thread of that user can report a result. Quince cannot independently verify the reviewer ran.
-2. Connect the remote MCP server as `quince` in Amp, with workload identity for `https://quince.sh`. For GitHub signups use the displayed `https://quince.sh/mcp/local/<installation>` URL. It only exposes `local_review_policy` and `record_local_review`. Existing Amp-linked owners use `https://quince.sh/mcp`. Start a private thread with multiplayer disabled and no other participants.
+1. This plugin requires an existing local review grant or a linked Amp owner. New GitHub signups use [hosted reviews](../customer-guide.md). Keep **Main** or **Both** enabled. Choosing **Pull requests** or **Disconnect local reviews** removes a saved grant. You can’t restore it from the dashboard.
+2. Keep your existing `quince` MCP connection with workload identity for `https://quince.sh`. Amp-linked owners use `https://quince.sh/mcp`. Existing GitHub grants use `https://quince.sh/mcp/local/<installation>`. Any private, single-user thread on the authorised account can submit results. Quince cannot independently verify the reviewer ran.
 3. Configure noninteractive Git read access to a single GitHub.com `origin`. Fetch and push URLs must name the same repository. Use SSH or HTTPS without embedded credentials. No GitHub CLI or write access is needed for the review.
 4. Copy [quince.ts](quince.ts) to `~/.config/amp/plugins/quince.ts` on the machine running Amp. Alternatively, put it in `.amp/plugins/quince.ts` in the project and commit or locally exclude it. Restart Amp. To disable the plugin, remove the copy and restart Amp.
 

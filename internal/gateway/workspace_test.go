@@ -465,6 +465,51 @@ func TestWorkspaceDefault(t *testing.T) {
 	}
 }
 
+func TestTrunkOnboarding(t *testing.T) {
+	var protected atomic.Bool
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app/installations/11":
+			io.WriteString(w, `{"id":11,"app_id":1,"account":{"id":111,"login":"lox"}}`)
+		case "/app/installations/11/access_tokens":
+			io.WriteString(w, `{"token":"fixture"}`)
+		case "/repos/lox/repo":
+			io.WriteString(w, `{"id":44,"full_name":"lox/repo","default_branch":"stable"}`)
+		case "/repos/lox/repo/branches/stable":
+			json.NewEncoder(w).Encode(map[string]any{"name": "stable", "protected": protected.Load(), "commit": map[string]string{"sha": strings.Repeat("a", 40)}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gh.Close()
+	g, _, _ := workspaceFixture(t, &reviews.GitHub{BaseURL: gh.URL, Client: gh.Client()})
+	h, cookie := adminUI(t, g)
+	_, rev := g.Reviews.Snapshot()
+	form := url.Values{"revision": {rev}, "repository": {"lox/repo"}, "action": {"assign"}, "account": {"old"}, "project:lox/repo": {"lox/repo"}, "scope": {"trunk"}, "step": {"confirm"}, "billing": {"on"}}
+	w := formRequest(h, cookie, "POST", "/repositories", form)
+	for _, want := range []string{"stable", "github.com/lox/repo/settings/rules", `name="scope" value="trunk"`, "Check again"} {
+		if w.Code != 400 || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("missing %q in protection retry: %d %s", want, w.Code, w.Body)
+		}
+	}
+	protected.Store(true)
+	w = formRequest(h, cookie, "POST", "/repositories", form)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("retry: %d %s", w.Code, w.Body)
+	}
+	page := formRequest(h, cookie, "GET", w.Header().Get("Location"), nil).Body.String()
+	for _, want := range []string{"stable", "`lox/repo`", "Quince / trunk", "AGENTS.md", "Copy instructions", "30 minutes"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("missing %q after enabling Main", want)
+		}
+	}
+	for _, name := range []string{"lox/other", "unrelated/repo"} {
+		if strings.Contains(formRequest(h, cookie, "GET", "/repositories?feedback="+name, nil).Body.String(), "Copy instructions") {
+			t.Fatalf("offered feedback for %s", name)
+		}
+	}
+}
+
 func TestRepositoryReviewScope(t *testing.T) {
 	g, _, _ := workspaceFixture(t, &reviews.GitHub{})
 	h, cookie := adminUI(t, g)
@@ -554,7 +599,7 @@ func TestRepositoryLocalUser(t *testing.T) {
 	http.DefaultTransport = scopedActor{}
 	t.Cleanup(func() { http.DefaultTransport = original })
 	in.Installations = in.Installations[:1]
-	in.Installations[0].Repositories = []reviews.Repository{{ID: 44, Name: "lox/repo", Project: reviews.Projectless}}
+	in.Installations[0].Repositories = []reviews.Repository{{ID: 44, Name: "lox/repo", Project: reviews.Projectless, Trunk: true, LocalUser: "user_Test1"}}
 	raw, err := json.Marshal(reviews.Configuration{Version: 2, Integrations: map[string]reviews.Integration{"shared": in}, Credentials: map[string]string{"old": "amp_pat_fixture"}})
 	if err != nil {
 		t.Fatal(err)
@@ -573,31 +618,33 @@ func TestRepositoryLocalUser(t *testing.T) {
 	g.Reviews.SetSourceURL("https://quince.example/review-source")
 	g.cfg.AmpUserID = ""
 	edit := post("", 200)
-	for _, want := range []string{`name="local_user"`, "https://quince.example/mcp/local/11", "workload identity"} {
-		if !strings.Contains(edit, want) {
-			t.Errorf("missing %q", want)
-		}
+	if !strings.Contains(edit, `name="disconnect_local"`) || strings.Contains(edit, "user_Test1") || strings.Contains(edit, `name="local_user"`) {
+		t.Fatal("expected connection status without a manual user ID")
 	}
 	form.Set("scope", "both")
 	post("confirm", 303)
-	for _, invalid := range []string{"user_", "user_a-b", "other123"} {
+	for _, invalid := range []string{"user_", "user_a-b", "other123", "user_Test2", ""} {
 		form.Set("local_user", invalid)
 		post("confirm", 400)
 	}
-	for _, id := range []string{"user_Test1", "user_Test2"} {
-		form.Set("local_user", id)
-		if preview := post("preview", 200); !strings.Contains(preview, `<code>`+id+`</code>`) || strings.Count(preview, `type="checkbox"`) != 1 {
-			t.Fatal("expected local identity and only the billing checkbox")
-		}
-		post("confirm", 303)
-		if got := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]; got.LocalUser != id {
-			t.Fatalf("local trust not saved: %+v", got)
-		}
-	}
 	form.Del("local_user")
+	if got := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]; got.LocalUser != "user_Test1" {
+		t.Fatal("existing grant changed")
+	}
+	if preview := post("preview", 200); strings.Contains(preview, "user_Test1") || strings.Count(preview, `type="checkbox"`) != 1 {
+		t.Fatal("expected only the billing checkbox and no raw ID")
+	}
+	form.Set("disconnect_local", "yes")
+	if preview := post("preview", 200); !strings.Contains(preview, `name="disconnect_local" value="yes"`) || !strings.Contains(preview, "Disconnect local reviews") {
+		t.Fatal("missing disconnect confirmation")
+	}
 	post("confirm", 303)
-	if got := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]; got.LocalUser != "" {
+	if got := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]; got.LocalUser != "" || !got.Trunk {
 		t.Fatalf("local trust not cleared: %+v", got)
+	}
+	form.Del("disconnect_local")
+	if edit := post("", 200); strings.Contains(edit, "Local reviews") || strings.Contains(edit, "local_user") || strings.Contains(edit, "local-setup") {
+		t.Fatal("unexpected local setup for hosted reviews")
 	}
 }
 

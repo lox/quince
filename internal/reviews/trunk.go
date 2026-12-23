@@ -17,17 +17,28 @@ func pushJob(a App, repo, kind, base, head, ref string) Job {
 		Context: Context{Title: fmt.Sprintf("%s %.8s..%.8s", kind, base, head), BaseRef: a.TrunkRef, HeadRef: ref}}
 }
 
+type UnprotectedBranchError struct {
+	Repository, Branch string
+}
+
+func (e *UnprotectedBranchError) Error() string {
+	return fmt.Sprintf("protect the default branch %s on %s before enabling push reviews", e.Branch, e.Repository)
+}
+
 func (g *githubSession) protectedBranch(ctx context.Context, name string) (string, error) {
 	var b struct {
 		Name      string
-		Protected bool
+		Protected *bool
 		Commit    struct{ SHA string }
 	}
 	if err := g.request(ctx, "GET", "/branches/"+url.PathEscape(name), nil, &b); err != nil {
 		return "", err
 	}
-	if b.Name != name || !shaPattern.MatchString(b.Commit.SHA) || !b.Protected {
+	if b.Name != name || !shaPattern.MatchString(b.Commit.SHA) || b.Protected == nil {
 		return "", errors.New("GitHub must confirm a protected default branch and valid tip")
+	}
+	if !*b.Protected {
+		return "", &UnprotectedBranchError{Repository: g.repo, Branch: name}
 	}
 	return b.Commit.SHA, nil
 }

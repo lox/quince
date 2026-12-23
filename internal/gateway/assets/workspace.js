@@ -1,4 +1,23 @@
 (() => {
+  const copy = document.querySelector('#copy-feedback');
+  if (copy) {
+    const instructions = document.querySelector('#feedback-text');
+    const status = document.querySelector('#copy-status');
+    copy.hidden = false;
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(instructions.value);
+        status.textContent = 'Copied';
+      } catch {
+        document.querySelector('#feedback-preview').open = true;
+        instructions.focus();
+        instructions.select();
+        status.textContent = 'Copy the selected text below.';
+      }
+    });
+    return;
+  }
+
   const options = document.querySelector('#assignment-options');
   if (options) {
     const form = options.closest('form');
@@ -10,10 +29,7 @@
       form.elements.minutes.disabled = options.hidden;
       document.querySelector('#trunk-help').hidden = scope.value === 'pr';
       document.querySelector('#both-help').hidden = scope.value !== 'both';
-      if (setup) {
-        setup.hidden = scope.value === 'pr';
-        form.elements.local_user.disabled = setup.hidden || options.hidden;
-      }
+      if (setup) setup.hidden = scope.value === 'pr';
     }
     form.addEventListener('change', updateSetup);
     window.addEventListener('pageshow', updateSetup);
