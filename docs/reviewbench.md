@@ -133,19 +133,43 @@ concurrent connections.
 
 `/` and `/benchmarks` read compiled aggregates, never account history. The current
 [Quince Bench baseline](https://github.com/lox/quince-bench/tree/810b2369d7d001e031a7575925a098b0faf362d6/results/2026-12-21/)
-counts each known cause once across files. Copy that report’s `summary.json`
-to `internal/webui/quince-bench.json` verbatim. When updating it, pin the new
-report URL and check the comparison text and plot scale in `internal/webui/bench.html`
-and the homepage in `internal/webui/site.html` against the same revision.
+counts each known cause once across files. `internal/webui/quince-bench.json`
+extends its `summary.json` with [experiments 4 and 5](https://github.com/lox/quince-bench/tree/main/results)
+and matched timing and cost estimates. Keep the default pair first: it supplies
+the homepage price, calculator and blocking audit. Keep Fable before Neon in
+both score lists. The 13 bugs on the failed PR count as misses for every row.
+For each judge and threshold, resample whole repositories 20,000 times (seed
+20261221) and check that the 95% intervals fit the plot scale in `bench.html`.
 
-The [cost estimate](https://quince.sh/benchmarks#cost) comes from a separate
-25-PR development run. In `quince-dev25-paired.csv`, select `GPT-6.2 Sol medium`
-with `DeepSeek V4.1 Flash high` only. Sum `first_est_usd` and `second_est_usd`
-once per PR, including the timeout. Group by `lines_added` + `lines_removed`
-in the pinned ReviewBench manifest (under 100, 100–999, 1,000+). Update the
-table in `bench.html` and the unrounded mean in `site.html` together:
-$12.628 ÷ 25 = $0.50512. Round to cents only after multiplying by review count.
-These are model estimates, not production bills. Keep the raw export private.
+### Cost and time per completed PR
+
+Use the same 136 completed PRs for all five rows. Add the second review only
+on PRs where the primary triggered it. Take the median of the summed durations
+including setup and retries. The original baseline included the failed setup
+in its timing; excluding it leaves both displayed Sol medians unchanged.
+
+For the [cost column](https://quince.sh/benchmarks#reviewers), price the direct
+reviewer calls, excluding benchmark coordination, judges, orbs and subscription
+fees. We used the December 2026 standard API rates per million tokens below,
+assuming 30-minute cache writes for [Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
+and 5-minute writes for [Sonnet](https://platform.claude.com/docs/en/models/sonnet-5-6/overview).
+No Sol request crossed 272,000 input tokens. Subscription charges of zero
+aren’t a price estimate.
+
+| Reviewer | Input ($2) | Cache reads ($0.10) | Cache writes ($2.50) | Output ($10) | Estimated USD |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sol, 136 PRs | 0 | 146,997,955 | 12,415,389 | 574,806 | 51.486328 |
+| Sonnet, 136 PRs | 4,168 | 198,291,203 | 13,429,242 | 2,230,243 | 75.7129913 |
+| Sonnet after Sol, 43 of those PRs | 1,494 | 81,337,147 | 5,490,757 | 944,237 | 31.3059652 |
+
+DeepSeek’s recorded Amp charges totalled $5.55 after Sol (43 PRs) and $4.88
+after Sonnet (42 PRs). Divide each configuration’s total by 136 for `meanUSD`.
+The [calculator](https://quince.sh/benchmarks#cost) rounds after multiplication:
+100 × ($51.486328 + $5.55) ÷ 136 = $41.94. Group the default pair by lines
+added plus deleted in the pinned manifest to refresh the size breakdown.
+Keep per-PR receipts private.
+
+### ReviewBench runs
 
 The [comparison](https://quince.sh/benchmarks#reviewbench-snapshot) uses the full
 219-PR local run and selected entries from the [ReviewBench leaderboard](https://review-bench.ai/).

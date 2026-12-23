@@ -1390,40 +1390,34 @@
 .site .comparison:has([value=detected]:checked) .actionable { display: none; }
 .site .comparison > p { max-width: none; }
 .site .comparison > p:first-of-type, .site .comparison > p.detected { color: var(--muted); font-size: 16px; }
+.site .comparison details + details { margin-top: 12px; }
 .site .recall { margin: 0; font-size: 15px; white-space: nowrap; }
 .site .recall thead { border-bottom: 1.5px solid var(--green-900); font-size: 13px; }
-.site .recall th, .site .recall td { padding: 6px; border: 0; }
-.site .recall tbody { border-bottom: 1px solid var(--divider); }
-.site .recall tr:first-child > :not([rowspan]) { padding-top: 12px; }
-.site .recall tr:last-child > :not([rowspan]) { padding-bottom: 12px; }
-.site .recall .config, .site .recall thead th:first-child { padding-left: 0; }
-.site .recall tr:first-child > :last-child { padding-right: 0; }
-.site .recall th:nth-child(2), .site .recall .judge { text-align: left; }
-.site .recall tbody th { font-weight: 450; }
-.site .config b { display: block; font-size: 17px; }
-.site .config small, .site .recall .heads, .site .judge span + span { display: none; }
-.site .recall .rate { font-weight: 700; font-size: 18px; }
-.site .recall td span, .site .solo .config span { color: var(--muted); }
-.site .recall .plot { width: 23%; padding-inline: 22px; }
-.site .axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); font-weight: 500; }
-.site .axis span:first-child { transform: translateX(-50%); }
-.site .axis span:last-child { transform: translateX(50%); }
-.site .plot svg { display: block; width: 100%; height: 32px; overflow: visible; color: var(--green-700); }
-.site .solo svg { color: var(--muted); }
+.site .recall th, .site .recall td { padding: 12px; }
+.site .recall tbody th { font-weight: 400; }
+.site .recall .default { background: var(--green-100); }
+.site .recall .badge { margin-left: 6px; padding: 2px 7px; border-radius: 12px; background: var(--green-900); color: var(--cream); font-size: 11px; font-weight: 600; vertical-align: 2px; }
+.site .recall .second, .site .recall .high span { display: block; font-size: 14px; }
+.site .recall td b { font-size: 17px; }
+.site .recall small { font-size: 13px; color: var(--muted); }
+.site .recall .high small { display: block; }
+.site .recall .plot { width: 15%; }
+.site .plot svg { display: block; width: 100%; height: 19px; color: var(--green-700); }
 .site .plot path { vector-effect: non-scaling-stroke; stroke: currentColor; stroke-width: 2; fill: none; }
-.site .plot .gridlines { stroke: var(--divider); stroke-width: 1; }
-.site .plot .estimate { stroke-width: 14; }
-.site .interval-key { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; margin: 10px 0 18px; }
-.site .interval-key::before { content: ''; width: 28px; height: 9px; border-inline: 2px solid; background: linear-gradient(currentColor 0 0) center / 100% 2px no-repeat, linear-gradient(currentColor 0 0) center / 10px 100% no-repeat; }
+.site .plot .gridlines { stroke: var(--control); stroke-opacity: .45; stroke-width: 1; }
+.site .plot .estimate { stroke-width: 9; }
+.site .table-key { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 10px 0 20px; color: var(--muted); font-size: 13px; }
+.site .interval-key { display: flex; align-items: center; gap: 8px; }
+.site .interval-key::before { content: ''; flex: 0 0 28px; height: 9px; border-inline: 2px solid; background: linear-gradient(currentColor 0 0) center / 100% 2px no-repeat, linear-gradient(currentColor 0 0) center / 10px 100% no-repeat; }
 .site .breakdown { display: grid; grid-template-columns: 1fr 1.1fr; column-gap: 7%; }
 .site .breakdown table { align-self: start; font-size: 15px; }
 .site .breakdown tbody th { font-weight: 450; }
 .site .breakdown details { grid-column: 1 / -1; }
 .site .blocking th { padding-right: 12px; }
 .site .blocking td:last-child { padding-left: 12px; font-weight: 700; }
+.site #cost { scroll-margin-top: 52px; }
 .site #cost tfoot { font-weight: 700; background: var(--green-100); }
 .site #cost th, .site #cost td { padding-inline: clamp(4px, 1vw, 12px); }
-.site #cost .exclusions { font-size: 14px; color: var(--muted); }
 .site #calculator:not([hidden]) {
   display: grid;
   grid-template-columns: minmax(102px, 2fr) 3fr;
@@ -1450,25 +1444,18 @@
 .site #reviewbench-snapshot .local { background: var(--green-100); }
 @media (max-width: 1110px) {
   .site .recall { font-size: 14px; }
-  .site .recall .plot { padding-inline: 18px; }
-  .site .judge span:first-child { display: none; }
-  .site .judge span + span { display: inline; }
+  .site .recall th, .site .recall td { padding-inline: 6px; }
 }
 @media (max-width: 960px) {
   .site .breakdown { display: block; }
   .site .recall thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .site .recall { display: block; border-top: 1px solid var(--green-900); }
-  .site .recall tbody { display: block; padding: 15px 0; }
-  .site .recall tbody tr, .site .recall .heads { display: grid; grid-template-columns: 1fr 1fr 2.4fr .95fr .95fr; align-items: center; }
-  .site .recall .heads { font-size: 13px; text-align: right; color: var(--muted); margin-top: 12px; }
-  .site .heads > span:first-child { text-align: left; }
-  .site .heads .axis { margin: 0 18px; }
-  .site .recall tbody tr > * { padding: 0; }
-  .site .recall td[rowspan] { display: none; }
-  .site .recall .config { grid-column: 1 / -1; white-space: normal; }
-  .site .config b { display: inline; font-size: inherit; }
-  .site .config small { display: block; color: var(--muted); font-size: 13px; }
-  .site .recall tbody .plot { width: auto; padding-inline: 18px; }
+  .site .recall tbody { display: block; border-top: 1px solid var(--green-900); }
+  .site .recall tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; padding: 14px 10px; border-bottom: 1px solid var(--divider); }
+  .site .recall tbody th { grid-column: 1 / -1; white-space: normal; font-size: 16px; }
+  .site .recall th, .site .recall td { padding: 0; border: 0; }
+  .site .recall td { text-align: left; }
+  .site .recall td::before { content: attr(data-label); display: block; color: var(--muted); font-size: 12px; }
+  .site .recall .plot { width: auto; }
 }
 @media (max-width: 760px) {
   .site .wrap { width: 90%; }
@@ -1491,16 +1478,9 @@
   .site .note, .site .research section { padding: 32px 0; }
   .site .research .baseline { padding-bottom: 32px; }
   .site .threshold { margin-bottom: 14px; }
-  .site .recall .rate { font-size: 15px; }
-  .site .recall .denominator { display: none; }
-  .site .recall .heads, .site .axis { font-size: 11px; }
-  .site .recall tbody tr, .site .recall .heads { grid-template-columns: 1fr 1fr 2.4fr .65fr 1fr; }
-  .site .plot .estimate { stroke-width: 10; }
   .site .breakdown table { font-size: 14px; }
 }
-@media (max-width: 400px) {
-  .site .recall { font-size: 12px; }
-  .site .recall .rate { font-size: 13px; }
-  .site .axis { font-size: 10px; }
-  .site .config { font-size: 14px; }
+@media (max-width: 490px) {
+  .site .recall .plot small { display: block; }
+  .site .recall .high span { font-size: 12px; }
 }

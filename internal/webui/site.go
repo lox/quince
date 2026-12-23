@@ -30,13 +30,14 @@ type judgeScore struct {
 }
 
 type reviewers struct {
-	Primary, Second    string
-	Comments, MedianMS int
-	Scores             map[string][]judgeScore
+	Primary, Second   string
+	Comments          int
+	MedianMS, MeanUSD float64
+	Scores            map[string][]judgeScore
 }
 
 func (r reviewers) Median() string {
-	seconds := (r.MedianMS + 500) / 1000
+	seconds := int((r.MedianMS + 500) / 1000)
 	return fmt.Sprintf("%dm %02ds", seconds/60, seconds%60)
 }
 
