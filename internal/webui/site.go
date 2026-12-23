@@ -29,6 +29,8 @@ type judgeScore struct {
 	CI         [2]float64
 }
 
+type recallRange struct{ Low, High, Total int }
+
 type reviewers struct {
 	Primary, Second   string
 	Comments          int
@@ -79,7 +81,10 @@ type benchmarks struct {
 var results benchmarks
 var site = template.Must(template.New("site").Funcs(template.FuncMap{
 	"percent": func(n, total int) float64 { return 100 * float64(n) / float64(total) },
-	"costJS":  func() string { return urls["/assets/cost.js"] },
+	"recallRange": func(a, b, total int) recallRange {
+		return recallRange{min(a, b), max(a, b), total}
+	},
+	"costJS": func() string { return urls["/assets/cost.js"] },
 }).Parse(siteHTML + benchHTML))
 
 func init() {

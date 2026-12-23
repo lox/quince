@@ -16,7 +16,9 @@ func TestPublicBenchmarkPages(t *testing.T) {
 		{"/", []string{report, leaderboard, "36 of 40", "known high-severity bugs", `href="/benchmarks"`, `href="/benchmarks#reviewbench-snapshot"`,
 			`href="/benchmarks#cost"`, "US$0.42 per review", "136 completed PRs"}},
 		{"/benchmarks", []string{
-			report, leaderboard, "36 of 40", "63.7%", "Fable 37/40", "Neon 36/40", "55/67", "51/67", "99.0%", "Est. cost/PR",
+			report, leaderboard, "36 of 40", "62.7–63.7%", "90.0–92.5%", "36–37/40", "55/67", "51/67", "99.0%", "Est. cost/PR",
+			`data-label="Claude Fable 5.2"><b>63.7%</b> · 320/502`, "37/40 high", "57.9–69.4%",
+			`data-label="Gemini 4 Neon"><b>62.7%</b> · 315/502`, "36/40 high", "56.9–68.5%",
 			`id="cost"`, "US$0.42 per review", "$0.37", "$0.67", "$1.05", `data-mean="0.4193847647058824"`, `src="/assets/cost.js?v=`,
 			`id="reviewbench-snapshot"`, "21 December 2026", "one local run", "three runs", "OhMyBug", "Qodo",
 			"<td>75.0%</td><td>99.0%</td><td>60.4%</td>",
@@ -41,13 +43,14 @@ func TestPublicBenchmarkPages(t *testing.T) {
 func TestReviewerComparison(t *testing.T) {
 	w := httptest.NewRecorder()
 	Site(w, httptest.NewRequest("GET", "/benchmarks", nil))
-	rows := strings.Split(w.Body.String(), `<tr class="actionable`)[1:]
+	table, _, _ := strings.Cut(w.Body.String(), "</table>")
+	rows := strings.Split(table, `<tr class="actionable`)[1:]
 	want := [][]string{
-		{"GPT-6.2 Sol", "Default", "DeepSeek V4.1 Flash", "62.7%", "62.0%", "36/40", "963", "$0.42"},
-		{"GPT-6.2 Sol", "Claude Sonnet 5.6", "60.4%", "60.0%", "36/40", "969", "$0.61"},
-		{"GPT-6.2 Sol", "Alone", "58.2%", "57.8%", "35/40", "807", "$0.38"},
-		{"Claude Sonnet 5.6", "DeepSeek V4.1 Flash", "55.2%", "54.8%", "36/40", "859", "$0.59"},
-		{"Claude Sonnet 5.6", "Alone", "52.0%", "52.0%", "36/40", "739", "$0.56"},
+		{"GPT-6.2 Sol", "Default", "DeepSeek V4.1 Flash", "62.0–62.7%", "311–315/502", "36/40", "963", "$0.42"},
+		{"GPT-6.2 Sol", "Claude Sonnet 5.6", "60.0–60.4%", "301–303/502", "36/40", "969", "$0.61"},
+		{"GPT-6.2 Sol", "Alone", "57.8–58.2%", "290–292/502", "35/40", "807", "$0.38"},
+		{"Claude Sonnet 5.6", "DeepSeek V4.1 Flash", "54.8–55.2%", "275–277/502", "36/40", "859", "$0.59"},
+		{"Claude Sonnet 5.6", "Alone", ">52.0%<", ">261/502<", "36/40", "739", "$0.56"},
 	}
 	if len(rows) != len(want) {
 		t.Fatalf("got %d reviewer rows, want %d", len(rows), len(want))

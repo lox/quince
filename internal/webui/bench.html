@@ -6,6 +6,11 @@
 </div>
 {{end}}
 
+{{define "recall"}}
+<b>{{if ne .Low .High}}{{printf "%.1f" (percent .Low .Total)}}–{{end}}{{printf "%.1f" (percent .High .Total)}}%</b>
+<small>{{if ne .Low .High}}{{.Low}}–{{end}}{{.High}}/{{.Total}}</small>
+{{end}}
+
 {{define "bench"}}
 <div class="baseline">
 <div><div class="kicker">Quince Bench · December 2026</div>
@@ -23,8 +28,8 @@
 </div></div>
 <p class="actionable">Did the review explain the cause, impact and trigger, and suggest a safe fix?</p>
 <p class="detected">Did the review explain the cause and impact, even without a safe fix?</p>
-<table class="recall" aria-label="Reviewer configurations and independent judge scores">
-<thead><tr><th scope="col">Reviewers</th><th scope="col">Fable</th><th scope="col">Neon</th>
+<table class="recall" aria-label="Reviewer configurations and recall across both judges">
+<thead><tr><th scope="col">Reviewers</th><th scope="col">Overall recall</th>
 <th scope="col">High severity</th><th scope="col">Comments</th><th scope="col">Median time</th><th scope="col">Est. cost/PR</th></tr></thead>
 <tbody>
 {{range $i, $config := .Reviewers}}
@@ -32,19 +37,9 @@
 <tr class="{{$metric}}{{if not $i}} default{{end}}">
 <th scope="row"><b>{{$config.Primary}}</b>{{if not $i}} <span class="badge">Default</span>{{end}}
 <span class="second">{{if $config.Second}}+ {{$config.Second}}{{else}}Alone{{end}}</span></th>
-{{range $j, $_ := $scores}}
-<td class="plot" data-label="{{if $j}}Neon{{else}}Fable{{end}}">
-<b>{{printf "%.1f" (percent .Hits $.Bugs)}}%</b> <small>{{.Hits}}/{{$.Bugs}}</small>
-<svg role="img" aria-label="{{.Judge}}: 95% interval {{printf "%.1f" (index .CI 0)}} to {{printf "%.1f" (index .CI 1)}} percent" viewBox="40 0 30 20" preserveAspectRatio="none">
-<path class="gridlines" d="M40 10h30M50 6v8M60 6v8"/>
-<path d="M{{index .CI 0}} 7v6m0 -3H{{index .CI 1}}m0 -3v6"/>
-<path class="estimate" d="M{{percent .Hits $.Bugs}} 7v6"/>
-</svg></td>
-{{end}}
-{{$fable := (index $scores 0).High}}{{$neon := (index $scores 1).High}}
-<td class="high" data-label="High severity">
-{{if eq $fable $neon}}<b>{{printf "%.3g" (percent $fable $.High)}}%</b><small>{{$fable}}/{{$.High}} each</small>
-{{else}}<span>Fable {{$fable}}/{{$.High}}</span><span>Neon {{$neon}}/{{$.High}}</span>{{end}}</td>
+{{$a := index $scores 0}}{{$b := index $scores 1}}
+<td data-label="Overall recall">{{template "recall" (recallRange $a.Hits $b.Hits $.Bugs)}}</td>
+<td data-label="High severity">{{template "recall" (recallRange $a.High $b.High $.High)}}</td>
 <td data-label="Comments">{{$config.Comments}}</td>
 <td data-label="Median time">{{$config.Median}}</td>
 <td data-label="Est. cost/PR">${{printf "%.2f" $config.MeanUSD}}</td>
@@ -53,15 +48,32 @@
 {{end}}
 </tbody>
 </table>
-<div class="table-key"><span class="interval-key">Recall and 95% confidence interval (40–70% scale)</span><span>Average model cost in USD per completed PR</span></div>
-<p>Sol triggered a second review on {{.Escalations}} PRs. <span class="actionable">DeepSeek suggested fixes for <b>21–23 more bugs</b> than Sol alone. Sonnet added <b>11</b>. Each judge credited both pairs with fixes for the same {{.HighWithFixPerJudge}} high-severity bugs.</span><span class="detected">DeepSeek identified <b>22–23 more bugs</b> than Sol alone. Sonnet added <b>11–12</b>, depending on the judge.</span></p>
+<div class="table-key"><span>Ranges show the scores from our two judges, Fable and Neon. Matching totals appear once.</span><span>Average model cost in USD per completed PR</span></div>
+<p>Sol triggered a second review on {{.Escalations}} PRs. <span class="actionable">DeepSeek suggested fixes for <b>21–23 more bugs</b> than Sol alone. Sonnet added <b>11</b>. Switching second reviewers didn’t change which high-severity bugs either judge credited.</span><span class="detected">DeepSeek identified <b>22–23 more bugs</b> than Sol alone. Sonnet added <b>11–12</b>, depending on the judge.</span></p>
+<details><summary>Scores by judge and 95% confidence intervals</summary>
+<p>These scores use the <b class="actionable">Actionable</b><b class="detected">Detected</b> threshold. The 95% confidence intervals show how overall recall varies with the mix of repositories. We resampled all {{.Repositories}} repositories 20,000 times, keeping each repository’s PRs together. We didn’t measure variation between runs.</p>
+<table class="recall" aria-label="Individual judge scores and 95% confidence intervals">
+<thead><tr><th scope="col">Reviewers</th>{{range (index .Reviewers 0).Scores.actionable}}<th scope="col">{{.Judge}}</th>{{end}}</tr></thead>
+<tbody>
+{{range $config := .Reviewers}}
+{{range $metric, $scores := .Scores}}
+<tr class="{{$metric}}">
+<th scope="row"><b>{{$config.Primary}}</b><span class="second">{{if $config.Second}}+ {{$config.Second}}{{else}}Alone{{end}}</span></th>
+{{range $scores}}
+<td data-label="{{.Judge}}"><b>{{printf "%.1f" (percent .Hits $.Bugs)}}%</b> · {{.Hits}}/{{$.Bugs}}
+<small>95% CI: {{printf "%.1f" (index .CI 0)}}–{{printf "%.1f" (index .CI 1)}}%</small>
+<small>{{.High}}/{{$.High}} high severity</small></td>
+{{end}}
+</tr>
+{{end}}
+{{end}}
+</tbody></table></details>
 {{template "cost" .}}
 <details><summary>How we compared the reviewers</summary>
 <p>GPT-6.2 Sol (medium effort) and Claude Sonnet 5.6 (high) reviewed the same changes independently. In paired reviews, the first model had to flag at least two high or critical issues on changed lines to trigger the second. Sol triggered {{.Escalations}} second reviews and Sonnet triggered 42. Both second reviewers ran at high effort.</p>
 <p>We replayed the saved reviews with each pairing and each primary alone. Quince removes second opinions that overlap the first reviewer’s lines and publishes up to 20 comments per PR.</p>
 <p>Claude Fable 5.2 and Gemini 4 Neon each graded the same anonymised claims against the code before and after the change. We scored the best single comment the author would see for each known bug.</p>
 <p>ReviewBench matches comments by file. We match by cause. For example, a comment on a caller can explain why a shared function loses data. That earns credit even if the reference points to the function. Repeating the diagnosis on another caller earns no extra credit.</p>
-<p>We resampled the {{.Repositories}} repositories 20,000 times, keeping each repository’s PRs together. The intervals show how much the mix of repositories matters. They don’t measure variation between runs.</p>
 <p>We added reviewer times including setup and retries for each completed PR. We didn’t enforce production deadlines. Excluding the 11 DeepSeek reviews that took over seven minutes with Sol leaves 307 actionable fixes for Fable and 303 for Neon. Both still count {{.HighWithFixPerJudge}} high-severity fixes.</p>
 </details></section>
 
@@ -88,7 +100,7 @@
 <section class="method">
 <div class="kicker">Methodology</div><h2>What this run tells us</h2>
 <p>We built Quince Bench to track Quince over time. We selected {{.PRs}} public PRs from <a href="https://review-bench.ai/methodology/">ReviewBench</a> and checked each known bug against the source or a targeted test. <a href="https://github.com/lox/quince/tree/{{.Quince}}">Quince {{printf "%.7s" .Quince}}</a> completed {{.Completed}} reviews. All {{.MissedOnFailure}} bugs on the failed review counted as misses.</p>
-<p>The models may have seen these public changes during training. We report each judge’s score separately, without human adjudication. We haven’t audited the default pair’s {{.Blocking.UnauditedAdvisoryClaims}} advisory claims or tested clean PRs, so we can’t estimate overall precision or how often Quince blocks a clean change.</p>
+<p>The models may have seen these public changes during training. We used two AI judges without human adjudication. We haven’t audited the default pair’s {{.Blocking.UnauditedAdvisoryClaims}} advisory claims or tested clean PRs, so we can’t estimate overall precision or how often Quince blocks a clean change.</p>
 <div class="setup-links"><a href="{{template "reportURL"}}" class="more">Release baseline ↗</a><a href="https://github.com/lox/quince-bench/tree/main/results">Experiment log ↗</a></div>
 </section>
 {{end}}

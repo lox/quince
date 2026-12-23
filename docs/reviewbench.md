@@ -138,8 +138,12 @@ extends its `summary.json` with [experiments 4 and 5](https://github.com/lox/qui
 and matched timing and cost estimates. Keep the default pair first: it supplies
 the homepage price, calculator and blocking audit. Keep Fable before Neon in
 both score lists. The 13 bugs on the failed PR count as misses for every row.
-For each judge and threshold, resample whole repositories 20,000 times (seed
-20261221) and check that the 95% intervals fit the plot scale in `bench.html`.
+
+The comparison shows the lower and higher judge totals for overall and
+high-severity recall. Equal totals show once, even if the judges credited
+different bugs. The expanded breakdown gives each judge’s scores and 95%
+confidence interval for overall recall. For each judge and threshold, resample
+whole repositories 20,000 times (seed 20261221) to calculate that interval.
 
 ### Cost and time per completed PR
 
