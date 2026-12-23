@@ -25,4 +25,11 @@ func TestSmolkiteChildIsolation(t *testing.T) {
 			t.Fatalf("%s = %s, Buildkite scheduled %s", ref, got, want)
 		}
 	}
+	count, err := exec.Command("git", "rev-list", "--count", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.TrimSpace(string(count)); n != "1" {
+		t.Fatalf("snapshot contains %s commits, want one", n)
+	}
 }
