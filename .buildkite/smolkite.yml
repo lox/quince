@@ -1,3 +1,4 @@
+# Benchmark control: changing only this comment invalidates the prepared VM.
 mise: [go, node]
 checkout: snapshot
 prepare:
