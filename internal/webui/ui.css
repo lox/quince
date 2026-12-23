@@ -1295,8 +1295,8 @@
 .site .wordmark { margin-right: auto; }
 .site .wordmark img { display: block; width: 142px; height: auto; }
 .site .enter { border: 1px solid #ffffff70; padding: 8px 16px; border-radius: 99px; }
-.site header [aria-current], .site .hero :is(em, .kicker) { color: var(--gold); }
-.site .hero .wrap, .site .example { display: grid; align-items: center; grid-template-columns: 55% 45%; padding: 64px 0 74px; }
+.site header [aria-current], .site .hero em { color: var(--gold); }
+.site .hero .wrap { display: grid; align-items: center; grid-template-columns: 55% 45%; padding: 36px 0 48px; }
 .site .kicker, .site .file, .site .finding small, .site li small {
   font: 600 12px/1.5 var(--font-mono);
   text-transform: uppercase;
@@ -1310,12 +1310,11 @@
   text-wrap: balance;
 }
 .site em { color: var(--green-700); }
-.site .hero h1 { font-size: clamp(38px, 5.2vw, 68px); }
+.site .hero h1 { font-size: min(4.6vw, 58px); }
 .site h2 { font-size: clamp(32px, 3.4vw, 46px); margin: 12px 0 18px; }
 .site p { max-width: 66ch; margin: 0 0 20px; }
-.site .hero p, .site .lead { font-size: clamp(18px, 1.6vw, 21px); }
-.site .hero p { max-width: 43ch; color: #e2ebd9; }
-.site .hero .cost-note { margin: 22px 0 0; max-width: 62ch; font-size: 15px; text-wrap: pretty; }
+.site .hero p { max-width: 43ch; color: #e2ebd9; font-size: clamp(18px, 1.6vw, 21px); text-wrap: pretty; }
+.site .hero .cost-note { margin: 22px 0 0; font-size: 15px; }
 .site .cost-note b { white-space: nowrap; color: var(--cream); }
 .site .setup-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 16px 24px; }
 .site .install {
@@ -1330,27 +1329,36 @@
   margin-top: 10px;
 }
 .site .orchard { width: 100%; }
-.site .example { grid-template-columns: 37% 55%; gap: 8%; }
+.site .workflows { padding: 52px 0; }
+.site .example { display: grid; grid-template-columns: 44% 56%; margin-top: 28px; border: 1px solid var(--divider); background: var(--surface); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); }
+.site .workflows:not(:has([value=pr]:checked)) .pr,
+.site .workflows:not(:has([value=push]:checked)) .push,
+.site .workflows:not(:has([value=reuse]:checked)) .reuse { display: none; }
 .site .more { color: var(--green-700); font-weight: 650; }
-.site article { border: 1px solid var(--divider); background: var(--surface); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); }
+.site .note details { margin-top: 12px; font-size: 15px; }
 .site .file { padding: 14px 22px; background: var(--cream-deep); text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; }
 .site pre { margin: 0; padding: 12px 0; font: 14px/1.6 var(--font-mono); }
-.site pre > * { display: block; padding: 0 22px; }
+.site pre > * { display: block; padding: 0 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .site pre b { background: var(--green-100); }
-.site .finding { padding: 20px 22px; border-top: 1px solid var(--divider); font-size: 15px; }
+.site .finding { padding: 22px 28px; border-left: 1px solid var(--divider); font-size: 16px; }
 .site .finding strong { gap: 8px; margin-bottom: 10px; }
 .site .finding small { color: var(--rust); background: var(--rust-soft); padding: 2px 7px; border-radius: 4px; }
-.site .finding p { margin: 10px 0 0; }
-.site .note, .site .reading section, .site .research section, .site footer { border-top: 1px solid var(--divider); padding: 40px 0; }
+.site .finding p { margin: 12px 0 0; font-size: 15px; row-gap: 6px; }
+.site .note, .site .reading aside, .site .research section, .site footer { border-top: 1px solid var(--divider); padding: 40px 0; }
 .site .note { padding: 60px 0; }
 .site footer { gap: 10px; }
 .site footer a:first-of-type { margin-left: auto; margin-right: 15px; }
 .site .reading, .site .research { padding: 64px 0 24px; max-width: 760px; }
 .site .research { max-width: 1100px; }
-.site .lead { margin-bottom: 40px; }
 .site .reading { counter-reset: step; }
-.site .reading section { counter-increment: step; }
-.site .reading h2::before { content: '0' counter(step) ' / '; color: var(--green-700); font: 16px var(--font-mono); vertical-align: middle; }
+.site .reading section { counter-increment: step; position: relative; padding: 16px 0 20px 48px; }
+.site .reading section::before { content: '0' counter(step); position: absolute; left: 0; top: 22px; color: var(--green-700); font: 16px var(--font-mono); }
+.site .reading section h2 { margin: 0 0 8px; font-size: clamp(27px, 3vw, 36px); }
+.site .reading section p { margin-bottom: 0; }
+.site .reading .install { margin: 24px 0 16px; }
+.site #feedback { scroll-margin-top: 100px; }
+.site .reading details { padding: 14px 0; border-bottom: 1px solid var(--divider); }
+.site .reading aside .more { display: inline-block; margin-top: 24px; }
 .site table { width: 100%; border-collapse: collapse; margin-bottom: 24px; font-variant-numeric: tabular-nums; }
 .site th, .site td { text-align: right; padding: 12px 0; border-bottom: 1px solid var(--divider); }
 .site th:first-child { text-align: left; }
@@ -1379,9 +1387,9 @@
 .site .research h1 { font-size: clamp(38px, 5vw, 65px); }
 .site .research .lead { margin: 0; font-size: clamp(17px, 1.5vw, 20px); }
 .site .research h2 { font-size: clamp(30px, 3vw, 40px); }
-.site .research summary { cursor: pointer; width: fit-content; font-weight: 650; color: var(--green-700); }
-.site .research summary:hover { text-decoration: underline; text-underline-offset: 4px; }
-.site .research details[open] > summary { margin-bottom: 16px; }
+.site summary { cursor: pointer; width: fit-content; font-weight: 650; color: var(--green-700); }
+.site summary:hover { text-decoration: underline; text-underline-offset: 4px; }
+.site details[open] > summary { margin-bottom: 16px; }
 .site .research section details { font-size: 15px; }
 .site .research section details p, .site .method p { max-width: 84ch; }
 .site #reviewbench { border-top: 1px solid var(--divider); padding: 24px 0 0; }
@@ -1463,9 +1471,14 @@
   .site .wordmark img { width: 116px; }
   .site .enter { padding: 5px 8px; margin-left: auto; }
   .site .wordmark { flex-basis: 100%; }
-  .site .hero .wrap, .site .example { grid-template-columns: 1fr; padding: 36px 0; gap: 28px; }
-  .site .hero h1 { font-size: clamp(32px, 10.2vw, 60px); }
-  .site .orchard { max-width: 290px; justify-self: center; }
+  .site .hero .wrap { grid-template-columns: 1fr; padding: 24px 0; gap: 20px; }
+  .site .example { display: block; margin-top: 20px; }
+  .site .finding { padding: 20px; border-left: 0; border-top: 1px solid var(--divider); }
+  .site .hero h1 { font-size: min(8.6vw, 58px); }
+  .site .workflows { padding: 36px 0; }
+  .site .workflows label { font-size: clamp(12px, 3.4vw, 14px); padding: 9px 2vw; text-align: center; }
+  .site .reading section { padding-left: 36px; }
+  .site .orchard { max-width: 210px; justify-self: center; }
   .site .reading, .site .research { padding-top: 40px; }
   .site table { font-size: clamp(11px, 3.3vw, 16px); }
   .site .research nav { font-size: 13px; flex-wrap: wrap; }

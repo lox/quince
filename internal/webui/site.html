@@ -3,7 +3,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 {{define "title"}}{{if eq .Path "/"}}Quince · Code review for GitHub{{else if eq .Path "/benchmarks"}}Benchmarks · Quince{{else}}How it works · Quince{{end}}{{end}}
 <title>{{template "title" .}}</title>
-{{$description := "Code review for GitHub, powered by Amp. Catch bugs before you merge."}}
+{{$description := "Quince uses Amp to review GitHub pull requests and direct pushes to main. Get findings and suggested fixes right on GitHub."}}
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Quince">
 <meta property="og:url" content="https://quince.sh{{.Path}}">
@@ -29,11 +29,10 @@
 <main>
 {{if eq .Path "/"}}
 <section class="hero"><div class="wrap">
-<div><div class="kicker">Code review for GitHub</div>
-<h1>Catch bugs<br> <em>before you merge.</em></h1>
-<p>Quince uses <a href="https://ampcode.com">Amp</a> to review your pull requests. Each review runs in an <a href="https://ampcode.com/docs/orbs">Amp Orb</a>, where Amp can follow the code beyond the diff and suggest a fix.</p>
-<div class="setup-links"><a class="install" href="https://github.com/apps/quince-reviewbot/installations/new">Install on GitHub <span aria-hidden="true">↗</span></a><a href="/how-it-works#connect">Connect to Amp →</a></div>
-<p class="cost-note">Estimated model cost: <b>US${{printf "%.2f" (index .Bench.Reviewers 0).MeanUSD}} per review</b> on average across {{.Bench.Completed}} completed PRs. <a href="/benchmarks#cost">Calculate your monthly cost →</a></p></div>
+<div><h1>Code review.<br> <em>With or without a PR.</em></h1>
+<p>Quince uses <a href="https://ampcode.com">Amp</a> to review your code on GitHub. Open a pull request or push straight to main.</p>
+<div class="setup-links"><a class="install" href="https://github.com/apps/quince-reviewbot/installations/new">Install on GitHub <span aria-hidden="true">↗</span></a><a href="/how-it-works">How it works →</a></div>
+<p class="cost-note"><b>~US${{printf "%.2f" (index .Bench.Reviewers 0).MeanUSD}} per review</b> · <a href="/benchmarks#cost">Estimate your cost →</a></p></div>
 <svg class="orchard" viewBox="0 0 440 366" aria-hidden="true">
 <defs>
 <g id="leaf"><path fill="currentColor" d="M0 0Q30 -52 105 -16Q53 33 0 0"/><path fill="none" stroke="#123e30" stroke-width="2" d="M0 0Q37 -10 81 -13"/></g>
@@ -46,37 +45,60 @@
 <image href="/assets/quince-mark.svg" x="75" y="39" width="278" height="278" transform="rotate(-14 214 178)"/>
 <use href="#star" x="67" y="146"/><use href="#star" x="331" y="294"/><use href="#star" x="392" y="111"/><use href="#star" x="114" y="38"/>
 </svg></div></section>
-<section class="wrap example">
-<div><div class="kicker">Quince reviews Quince</div><h2>Why did Tab jump backwards?</h2>
-<p>When we built this page, we moved Dashboard next to the logo on narrow screens. Quince caught a problem you could miss with a mouse.</p>
-<a href="https://github.com/lox/quince/runs/155659938137" class="more">Read the GitHub check ↗</a></div>
-<article><div class="file">internal/webui/ui.css · line 1796</div>
-<pre><span>.site .enter {</span><b>  order: -1;</b><span>  padding: 5px 12px;</span><span>}</span></pre>
+<section class="wrap workflows" aria-labelledby="workflows">
+<div class="threshold"><h2 id="workflows">See it <em>in action.</em></h2>
+<div role="radiogroup" aria-label="Review example">
+<label><input type="radio" name="example" value="pr" checked>Pull request</label>
+<label><input type="radio" name="example" value="push">Direct push</label>
+<label><input type="radio" name="example" value="reuse">Squash merge</label>
+</div></div>
+<div aria-live="polite">
+<article class="example pr">
+<div><div class="file">quince · internal/webui/ui.css:1796</div>
+<pre><span>.site .enter {</span><b>  order: -1;</b><span>  padding: 5px 12px;</span><span>}</span></pre></div>
 <div class="finding"><strong><img src="/assets/quince-mark.svg" alt="" width="23" height="23">Quince <small>Medium</small></strong>
-CSS moves Dashboard to the first row, but it’s still the last link in the HTML. Pressing Tab takes you down to How it works and Benchmarks, then back up to Dashboard.
-<p><b>Suggested fix:</b> Remove the <code>order</code> rules and let the links wrap in the same order you tab through them.</p></div></article>
+Dashboard sits in the first row but gets focus last. Remove <code>order</code> so Tab follows the layout.
+<p><a href="https://github.com/lox/quince/runs/155659938137">GitHub check ↗</a></p></div></article>
+<article class="example push">
+<div><div class="file">smolkite · README.md:53</div>
+<pre><b>Send `SIGTERM` to Smolkite to finish the current job and shut down.</b></pre></div>
+<div class="finding"><strong><img src="/assets/quince-mark.svg" alt="" width="23" height="23">Quince / trunk <small>Advisory</small></strong>
+Signal Smolkite <b>alone</b>. Signalling the whole group can send the agent SIGTERM twice and stop the job early.
+<p class="setup-links"><a href="https://github.com/lox/smolkite/runs/158283210653">GitHub check ↗</a><a href="/how-it-works#feedback">Get findings in Amp →</a></p></div></article>
+<article class="example reuse">
+<div><div class="file">smolkite · AGENTS.md</div>
+<pre><span>PR #7     59b3bd7 → 32f240c</span><b>main      59b3bd7 → 8504ada</b></pre></div>
+<div class="finding"><strong><img src="/assets/quince-mark.svg" alt="" width="23" height="23">Quince / trunk <small>Reused</small></strong>
+The squash changed the commit ID, but the files and review rules matched. Quince reused PR #7’s review without another Amp run.
+<p><a href="https://github.com/lox/smolkite/runs/158316434867">GitHub check ↗</a></p></div></article>
+</div>
 </section>
 {{with .Bench}}
 <section class="wrap note baseline" id="quince-bench">
 <div><div class="kicker">Quince Bench · December 2026</div>
 <h2>Quince suggested fixes for <em>{{.HighWithFixPerJudge}} of {{.High}}</em> known high-severity bugs.</h2>
-<p>We tested Quince on {{.PRs}} real pull requests from <a href="https://review-bench.ai/">ReviewBench</a>, an open benchmark for AI code review. Under our scoring rules, two AI judges checked whether Quince explained what went wrong and how to fix it.</p>
-<div class="setup-links"><a class="more" href="/benchmarks">Explore the results →</a><a href="/benchmarks#reviewbench-snapshot">Compare reviewers →</a><a href="{{template "reportURL"}}">Source data ↗</a></div></div>
+<a class="more" href="/benchmarks">Explore benchmarks →</a>
+<details><summary>Sources</summary><p>Cost estimate: {{.Completed}} completed PRs from <a href="https://review-bench.ai/">ReviewBench</a>. <a href="{{template "reportURL"}}">Source data ↗</a> · <a href="/benchmarks#reviewbench-snapshot">Compare reviewers →</a></p></details></div>
 {{template "tally" .}}</section>
 {{end}}
 {{else if eq .Path "/how-it-works"}}
-<div class="wrap reading"><div class="kicker">How it works</div><h1>From pull request<br> to <em>GitHub check.</em></h1>
-<p class="lead">Quince uses Amp to review your code and suggests fixes right on your pull request.</p>
-<section id="connect"><h2>Connect GitHub and Amp</h2>
-<p>Install Quince on GitHub, then add an <a href="https://ampcode.com/workspace/service-accounts">Amp service account</a> token in Quince. Reviews stay off until you enable them.</p>
-<a class="install" href="/setup/">Sign in with GitHub →</a></section>
-<section><h2>Choose your repositories</h2>
-<p>In <b>Repositories</b>, choose where to enable reviews and which account pays. <b>Reviews can spend Amp credits immediately</b> on eligible open pull requests updated in the last seven days.</p>
-<p>Scoped tokens let Quince run reviews but don’t let it read charges. Check your workspace’s <a href="https://ampcode.com/workspace/billing">Amp billing</a>.</p></section>
-<section><h2>Open a pull request</h2>
-<p>Look for the <b>Quince</b> check on GitHub. It brings the findings and suggested fixes together in one review.</p>
-<p>For forks and other unverified contributions, the Quince account owner must approve each new commit or rerun in <b>Reviews</b> before the check appears.</p>
-<a class="more" href="https://github.com/lox/quince/blob/main/docs/customer-guide.md">Queue times, data handling and support →</a></section></div>
+<div class="wrap reading"><h1>How it <em>works.</em></h1>
+<section id="connect"><h2>Connect</h2>
+<p>Install Quince on GitHub and connect an <a href="https://ampcode.com/workspace/service-accounts">Amp service account</a>.</p></section>
+<section><h2>Choose what to review</h2>
+<p>Pull requests, pushes to main, or both. Quince reuses matching reviews, even after a squash.</p></section>
+<section><h2>Get feedback</h2>
+<p>Findings and suggested fixes appear on GitHub. Push from Amp and you can get them in the same thread.</p>
+<a class="install" href="/setup/">Get started →</a></section>
+<aside><h2>Common questions</h2>
+<details><summary>How do I get findings in Amp?</summary><p id="feedback">In <a href="/repositories">Repositories</a>, save <b>Main</b> or <b>Both</b> and choose <b>Copy instructions</b>. Commit them to <code>AGENTS.md</code> at the repository root and <a href="https://ampcode.com/settings/integrations">connect GitHub in Amp</a>.</p><p>The instructions ask Amp to watch the check for 30 minutes. After that, check <a href="/dashboard">Reviews</a> or GitHub.</p></details>
+<details><summary>Where’s the GitHub check?</summary><p>Look for <b>Quince</b> on the PR or <b>Quince / trunk</b> on the last commit of a push. The trunk check runs after the push, so don’t require it before merging.</p></details>
+<details><summary>Can I protect main and still push directly?</summary><p>Yes. In GitHub, create an active branch ruleset for the default branch. Restrict deletions and block force pushes. Leave the pull request requirement off. Back in Quince, choose <b>Check again and save</b>.</p></details>
+<details><summary>When can Quince reuse a review?</summary><p>With <b>Both</b>, Quince reviews the full PR diff without PR text or history. The files before and after the change and the review rules must all match. A new commit ID alone doesn’t matter. <a href="https://github.com/lox/smolkite/runs/158316434867">See a reused review ↗</a></p><p>A reused blocking finding still fails the check. Re-run the check for a fresh review.</p></details>
+<details><summary>How do I verify a signed review?</summary><p>In <a href="/dashboard">Reviews</a>, expand the review and choose <b>Verify signature</b>. You can also download the signed result and <a href="https://github.com/lox/quince/blob/main/docs/reviews.md#verify-a-signed-review">verify it offline</a>. A valid signature confirms the recorded result, even if the check failed.</p></details>
+<details><summary>Who can start a review?</summary><p>Anyone who can push to your default branch can trigger a main review. For forks and other unverified contributions, the Quince account owner must approve each new commit or rerun in <b>Reviews</b> before the PR check appears.</p></details>
+<details><summary>What does a review cost?</summary><p>Reviews use Amp credits. Enabling PR reviews can immediately start reviews on eligible open PRs updated in the last seven days. Reuse costs no extra credits. <a href="/benchmarks#cost">Estimate your cost</a> or check <a href="https://ampcode.com/workspace/billing">Amp billing</a>.</p></details>
+<a class="more" href="https://github.com/lox/quince/blob/main/docs/customer-guide.md">Read the guide →</a></aside></div>
 {{else}}
 <div class="wrap research">
 {{template "bench" .Bench}}
