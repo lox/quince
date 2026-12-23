@@ -360,7 +360,6 @@ type Service struct {
 	signingKey  ed25519.PrivateKey
 	store       *store.Store
 	config      Configuration
-	pairings    []localPairing
 	pending     pendingState
 	amp         Executor
 	scoped      httpAmp

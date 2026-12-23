@@ -553,7 +553,7 @@ func (in *Integration) verifyInstallations(ctx context.Context, github *GitHub, 
 			if !r.Trunk || !scopedOnly {
 				r.LocalUser = ""
 			} else if r.LocalUser != "" && !localUserPattern.MatchString(r.LocalUser) {
-				return nil, errors.New("disconnect and pair local reviews again")
+				return nil, errors.New("enter a valid Amp user ID for local reviews")
 			}
 			if r.SkipPR && !r.Trunk {
 				return nil, errors.New("choose pull requests, main or both")
@@ -648,11 +648,6 @@ func (s *Service) commitIntegration(ctx context.Context, base string, next Confi
 			return err
 		}
 	}
-	return s.saveAndRevoke(ctx, next)
-}
-
-// Caller holds s.mu.
-func (s *Service) saveAndRevoke(ctx context.Context, next Configuration) error {
 	// Evaluate revocation before the commit; disconnecting the browser after a
 	// successful save must not prevent cancellation. Shared key edits affect all Apps.
 	var revoked []context.CancelFunc
@@ -707,7 +702,6 @@ func (s *Service) saveConfiguration(ctx context.Context, next Configuration) err
 		return err
 	}
 	s.config = next
-	s.pairings = nil // No outstanding code survives a grant or configuration change.
 	if s.startWorker != nil && len(next.Credentials) > 0 {
 		s.startWorker()
 		s.startWorker = nil

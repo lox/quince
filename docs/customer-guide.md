@@ -16,13 +16,7 @@ After enabling **Main** or **Both**, choose **Copy instructions**. You can also 
 
 The instructions ask Amp to watch each push for 30 minutes and report findings in the pushing thread. No plugin is required. If you push outside Amp, archive the thread or miss a result, check GitHub or Quince directly.
 
-## Can I review before pushing?
-
-Install the [Amp plugin](trunk/setup.md). If you signed up with GitHub, go to **Repositories → Edit → Local reviews** and pair your Amp account using a code from a private thread. Skip pairing if you already linked Amp or only want feedback after pushing.
-
-Commit locally and ask Amp to run `quince_pre_push_review`. A fresh Amp thread reviews the change without pushing a branch. If you fix anything, commit and ask again. Quince can publish the last matching result on trunk, including blocking findings, without running another review.
-
-Only enable this if you trust the designated Amp user and their plugins. Quince verifies the submitting identity and checks the Git trees when you push. It cannot prove that a reviewer ran. The local review uses the developer’s Amp account. Hosted reviews use the configured service account.
+## When does Quince reuse a PR review?
 
 Choose **Pull requests** for incremental PR reviews with PR text and history. Choose **Both** to review PRs and pushes to the default branch. With **Both**, Quince reviews the full PR diff without PR text or history. It automatically reuses a result only when both snapshots and review policy match. A squash can qualify. A different starting tree cannot. Blocking findings still block the check. Re-running the check requests a fresh review.
 

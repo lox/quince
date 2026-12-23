@@ -152,22 +152,10 @@ func (g *Gateway) ampAuthenticated(verifier *oidc.IDTokenVerifier, next http.Han
 func (v *AmpVerifier) RegisterLocalReviews(mux *http.ServeMux, owner func(int64) *reviews.Service) {
 	type installationKey struct{}
 	s := mcp.NewServer(&mcp.Implementation{Name: "quince", Version: "1"}, nil)
-	resolve := func(ctx context.Context) (*reviews.Service, reviews.LocalCaller, error) {
+	registerLocalTools(s, func(ctx context.Context) (*reviews.Service, reviews.LocalCaller, error) {
 		id := ctx.Value(installationKey{}).(int64)
 		identity := ctx.Value(ampIdentityKey{}).(ampIdentity)
 		return identity.localReviewer(owner(id), id)
-	}
-	registerLocalTools(s, resolve)
-	type pairInput struct {
-		Repository string `json:"repository" jsonschema:"GitHub owner/repository"`
-	}
-	mcp.AddTool(s, &mcp.Tool{Name: "pair_local_reviews", Description: "Request a 10-minute code to connect this Amp account for pre-push reviews. This replaces your previous code for this Quince account. Show the code to the user for approval in Quince under Repositories → Edit → Local reviews. A code alone grants no access."}, func(ctx context.Context, _ *mcp.CallToolRequest, in pairInput) (*mcp.CallToolResult, any, error) {
-		service, caller, err := resolve(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-		code, err := service.RequestPairing(caller, in.Repository)
-		return nil, map[string]string{"code": code}, err
 	})
 	h := serveMCP(s)
 	mux.Handle("/mcp/local/{installation}", verifiedMCP(v.verifier, func(identity ampIdentity) bool {

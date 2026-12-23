@@ -4,8 +4,8 @@ Ask Amp to run `quince_pre_push_review` when you want a second opinion on commit
 
 ## Enable it
 
-1. In Quince, enable **Main** or **Both** for the repository and save. If you signed up with GitHub, return to **Repositories → Edit → Local reviews → Connect Quince to Amp** for your MCP URL. Existing Amp-linked owners use `https://quince.sh/mcp`.
-2. Connect the remote MCP server as `quince` in Amp, with workload identity for `https://quince.sh`. If you signed up with GitHub and haven’t paired yet, ask a private, single-user Amp thread to run `pair_local_reviews` for `owner/repo`. Enter the code in **Local reviews** within ten minutes. Check that the linked thread is yours before choosing **Allow local reviews**. Any private, single-user thread on that account can submit results. Quince cannot independently verify the reviewer ran. Return here to disconnect.
+1. This plugin requires an existing local review grant or a linked Amp owner. New GitHub signups use [hosted reviews](../customer-guide.md). Keep **Main** or **Both** enabled. Choosing **Pull requests** or **Disconnect local reviews** removes a saved grant. You can’t restore it from the dashboard.
+2. Keep your existing `quince` MCP connection with workload identity for `https://quince.sh`. Amp-linked owners use `https://quince.sh/mcp`. Existing GitHub grants use `https://quince.sh/mcp/local/<installation>`. Any private, single-user thread on the authorised account can submit results. Quince cannot independently verify the reviewer ran.
 3. Configure noninteractive Git read access to a single GitHub.com `origin`. Fetch and push URLs must name the same repository. Use SSH or HTTPS without embedded credentials. No GitHub CLI or write access is needed for the review.
 4. Copy [quince.ts](quince.ts) to `~/.config/amp/plugins/quince.ts` on the machine running Amp. Alternatively, put it in `.amp/plugins/quince.ts` in the project and commit or locally exclude it. Restart Amp. To disable the plugin, remove the copy and restart Amp.
 

@@ -618,7 +618,7 @@ func TestRepositoryLocalUser(t *testing.T) {
 	g.Reviews.SetSourceURL("https://quince.example/review-source")
 	g.cfg.AmpUserID = ""
 	edit := post("", 200)
-	if !strings.Contains(edit, "Local reviews · Connected") || strings.Contains(edit, "user_Test1") || strings.Contains(edit, `name="local_user"`) {
+	if !strings.Contains(edit, `name="disconnect_local"`) || strings.Contains(edit, "user_Test1") || strings.Contains(edit, `name="local_user"`) {
 		t.Fatal("expected connection status without a manual user ID")
 	}
 	form.Set("scope", "both")
@@ -634,10 +634,17 @@ func TestRepositoryLocalUser(t *testing.T) {
 	if preview := post("preview", 200); strings.Contains(preview, "user_Test1") || strings.Count(preview, `type="checkbox"`) != 1 {
 		t.Fatal("expected only the billing checkbox and no raw ID")
 	}
-	form.Set("scope", "pr")
+	form.Set("disconnect_local", "yes")
+	if preview := post("preview", 200); !strings.Contains(preview, `name="disconnect_local" value="yes"`) || !strings.Contains(preview, "Disconnect local reviews") {
+		t.Fatal("missing disconnect confirmation")
+	}
 	post("confirm", 303)
-	if got := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]; got.LocalUser != "" {
+	if got := g.Reviews.Configuration().Integrations["shared"].Installations[0].Repositories[0]; got.LocalUser != "" || !got.Trunk {
 		t.Fatalf("local trust not cleared: %+v", got)
+	}
+	form.Del("disconnect_local")
+	if edit := post("", 200); strings.Contains(edit, "Local reviews") || strings.Contains(edit, "local_user") || strings.Contains(edit, "local-setup") {
+		t.Fatal("unexpected local setup for hosted reviews")
 	}
 }
 
