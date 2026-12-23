@@ -75,10 +75,10 @@ The squash changed the commit ID, but the files and review rules matched. Quince
 </section>
 {{with .Bench}}
 <section class="wrap note baseline" id="quince-bench">
-<div><div class="kicker">Quince Bench · December 2026</div>
+<div><div class="kicker">Quince Bench · 23 December 2026</div>
 <h2>Quince suggested fixes for <em>{{.HighWithFixPerJudge}} of {{.High}}</em> known high-severity bugs.</h2>
 <a class="more" href="/benchmarks">Explore benchmarks →</a>
-<details><summary>Sources</summary><p>Cost estimate: {{.Completed}} completed PRs from <a href="https://review-bench.ai/">ReviewBench</a>. <a href="{{template "reportURL"}}">Source data ↗</a> · <a href="/benchmarks#reviewbench-snapshot">Compare reviewers →</a></p></details></div>
+<details><summary>Sources</summary><p>We rescored Quince on {{.PRs}} public PRs from <a href="https://review-bench.ai/">ReviewBench</a>. We estimated cost from the {{.Completed}} completed PRs. <a href="{{template "reportURL"}}">Quince Bench results ↗</a> · <a href="/benchmarks#reviewbench-snapshot">Compare reviewers →</a></p></details></div>
 {{template "tally" .}}</section>
 {{end}}
 {{else if eq .Path "/how-it-works"}}

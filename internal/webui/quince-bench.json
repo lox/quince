@@ -1,6 +1,6 @@
 {
-  "date": "2026-12-21",
-  "quince": "0ecf7d24555e20f53ff449ba0f3af70a702792df",
+  "date": "2026-12-23",
+  "quince": "d79e9968238775b45a21ee115249f6ce6bdc56a6",
   "benchmark": "14427b75d7a0475c82ce23c804ebe49e336a9075",
   "manifestSHA256": "56cd072a8e5f2003e10e654a35fb126d2b3b37af9836243f63adddc092976433",
   "prs": 137,
@@ -17,98 +17,259 @@
     {
       "primary": "GPT-6.2 Sol",
       "second": "DeepSeek V4.1 Flash",
-      "comments": 963,
+      "comments": 966,
       "medianMs": 128666.5,
       "meanUSD": 0.4193847647058824,
       "scores": {
         "actionable": [
-          {"judge": "Claude Fable 5.2", "hits": 315, "high": 36, "ci": [57.023, 68.3398]},
-          {"judge": "Gemini 4 Neon", "hits": 311, "high": 36, "ci": [56.1367, 67.6588]}
+          {
+            "judge": "Claude Fable 5.2",
+            "hits": 316,
+            "high": 36,
+            "ci": [
+              57.1977,
+              68.5499
+            ]
+          },
+          {
+            "judge": "Gemini 4 Neon",
+            "hits": 312,
+            "high": 36,
+            "ci": [
+              56.2839,
+              67.8709
+            ]
+          }
         ],
         "detected": [
-          {"judge": "Claude Fable 5.2", "hits": 320, "high": 37, "ci": [57.8947, 69.4166]},
-          {"judge": "Gemini 4 Neon", "hits": 315, "high": 36, "ci": [56.8872, 68.4581]}
+          {
+            "judge": "Claude Fable 5.2",
+            "hits": 321,
+            "high": 37,
+            "ci": [
+              58.0851,
+              69.6281
+            ]
+          },
+          {
+            "judge": "Gemini 4 Neon",
+            "hits": 316,
+            "high": 36,
+            "ci": [
+              57.0874,
+              68.6667
+            ]
+          }
         ]
       }
     },
     {
       "primary": "GPT-6.2 Sol",
       "second": "Claude Sonnet 5.6",
-      "comments": 969,
+      "comments": 971,
       "medianMs": 128666.5,
       "meanUSD": 0.6087668617647058,
       "scores": {
         "actionable": [
-          {"judge": "Claude Fable 5.2", "hits": 303, "high": 36, "ci": [54.906, 65.7718]},
-          {"judge": "Gemini 4 Neon", "hits": 301, "high": 36, "ci": [54.4143, 65.5391]}
+          {
+            "judge": "Claude Fable 5.2",
+            "hits": 303,
+            "high": 36,
+            "ci": [
+              54.8262,
+              65.8933
+            ]
+          },
+          {
+            "judge": "Gemini 4 Neon",
+            "hits": 301,
+            "high": 36,
+            "ci": [
+              54.2744,
+              65.643
+            ]
+          }
         ],
         "detected": [
-          {"judge": "Claude Fable 5.2", "hits": 309, "high": 37, "ci": [56.0144, 67.0887]},
-          {"judge": "Gemini 4 Neon", "hits": 304, "high": 36, "ci": [55.0296, 66.0982]}
+          {
+            "judge": "Claude Fable 5.2",
+            "hits": 309,
+            "high": 37,
+            "ci": [
+              55.9099,
+              67.1969
+            ]
+          },
+          {
+            "judge": "Gemini 4 Neon",
+            "hits": 304,
+            "high": 36,
+            "ci": [
+              54.9195,
+              66.2222
+            ]
+          }
         ]
       }
     },
     {
       "primary": "GPT-6.2 Sol",
-      "comments": 807,
+      "comments": 809,
       "medianMs": 120854,
       "meanUSD": 0.3785759411764706,
       "scores": {
         "actionable": [
-          {"judge": "Claude Fable 5.2", "hits": 292, "high": 35, "ci": [52.4731, 63.9345]},
-          {"judge": "Gemini 4 Neon", "hits": 290, "high": 35, "ci": [51.9231, 63.6364]}
+          {
+            "judge": "Claude Fable 5.2",
+            "hits": 293,
+            "high": 35,
+            "ci": [
+              52.6559,
+              64.1954
+            ]
+          },
+          {
+            "judge": "Gemini 4 Neon",
+            "hits": 291,
+            "high": 35,
+            "ci": [
+              52.12,
+              63.8767
+            ]
+          }
         ],
         "detected": [
-          {"judge": "Claude Fable 5.2", "hits": 297, "high": 36, "ci": [53.4296, 64.9607]},
-          {"judge": "Gemini 4 Neon", "hits": 293, "high": 35, "ci": [52.5454, 64.2005]}
+          {
+            "judge": "Claude Fable 5.2",
+            "hits": 298,
+            "high": 36,
+            "ci": [
+              53.6255,
+              65.1852
+            ]
+          },
+          {
+            "judge": "Gemini 4 Neon",
+            "hits": 294,
+            "high": 35,
+            "ci": [
+              52.7352,
+              64.4592
+            ]
+          }
         ]
       }
     },
     {
       "primary": "Claude Sonnet 5.6",
       "second": "DeepSeek V4.1 Flash",
-      "comments": 859,
+      "comments": 861,
       "medianMs": 170489.5,
       "meanUSD": 0.5925955242647059,
       "scores": {
         "actionable": [
-          {"judge": "Claude Fable 5.2", "hits": 277, "high": 36, "ci": [50.188, 60.0402]},
-          {"judge": "Gemini 4 Neon", "hits": 275, "high": 36, "ci": [49.8188, 59.5652]}
+          {
+            "judge": "Claude Fable 5.2",
+            "hits": 278,
+            "high": 36,
+            "ci": [
+              50.3731,
+              60.2804
+            ]
+          },
+          {
+            "judge": "Gemini 4 Neon",
+            "hits": 276,
+            "high": 36,
+            "ci": [
+              50.0,
+              59.8059
+            ]
+          }
         ],
         "detected": [
-          {"judge": "Claude Fable 5.2", "hits": 286, "high": 37, "ci": [51.8443, 61.8143]},
-          {"judge": "Gemini 4 Neon", "hits": 282, "high": 37, "ci": [51.028, 61.1308]}
+          {
+            "judge": "Claude Fable 5.2",
+            "hits": 287,
+            "high": 37,
+            "ci": [
+              52.0286,
+              62.0301
+            ]
+          },
+          {
+            "judge": "Gemini 4 Neon",
+            "hits": 283,
+            "high": 37,
+            "ci": [
+              51.2088,
+              61.3636
+            ]
+          }
         ]
       }
     },
     {
       "primary": "Claude Sonnet 5.6",
-      "comments": 739,
+      "comments": 740,
       "medianMs": 153338,
       "meanUSD": 0.5567131713235294,
       "scores": {
         "actionable": [
-          {"judge": "Claude Fable 5.2", "hits": 261, "high": 36, "ci": [47.1954, 56.71]},
-          {"judge": "Gemini 4 Neon", "hits": 261, "high": 36, "ci": [47.2169, 56.621]}
+          {
+            "judge": "Claude Fable 5.2",
+            "hits": 261,
+            "high": 36,
+            "ci": [
+              47.1954,
+              56.71
+            ]
+          },
+          {
+            "judge": "Gemini 4 Neon",
+            "hits": 261,
+            "high": 36,
+            "ci": [
+              47.2169,
+              56.621
+            ]
+          }
         ],
         "detected": [
-          {"judge": "Claude Fable 5.2", "hits": 270, "high": 37, "ci": [48.8371, 58.5527]},
-          {"judge": "Gemini 4 Neon", "hits": 268, "high": 37, "ci": [48.4684, 58.1897]}
+          {
+            "judge": "Claude Fable 5.2",
+            "hits": 270,
+            "high": 37,
+            "ci": [
+              48.8371,
+              58.5527
+            ]
+          },
+          {
+            "judge": "Gemini 4 Neon",
+            "hits": 268,
+            "high": 37,
+            "ci": [
+              48.4684,
+              58.1897
+            ]
+          }
         ]
       }
     }
   ],
   "blocking": {
     "assessor": "GPT-6.3 Astra",
-    "claims": 188,
+    "claims": 189,
     "diagnoses": 167,
     "warranted": 113,
-    "comments": 166,
+    "comments": 167,
     "checks": 67,
     "justified": 55,
     "adviceOnly": 10,
     "unclear": 2,
     "justifiedWithReferenceSeverity": 51,
-    "unauditedAdvisoryClaims": 914
-  }
+    "unauditedAdvisoryClaims": 916
+  },
+  "reviewedAt": "0ecf7d24555e20f53ff449ba0f3af70a702792df"
 }

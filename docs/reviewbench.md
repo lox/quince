@@ -131,13 +131,20 @@ concurrent connections.
 
 ## Public benchmarks
 
-`/` and `/benchmarks` read compiled aggregates, never account history. The current
-[Quince Bench baseline](https://github.com/lox/quince-bench/tree/810b2369d7d001e031a7575925a098b0faf362d6/results/2026-12-21/)
-counts each known cause once across files. `internal/webui/quince-bench.json`
-extends its `summary.json` with [experiments 4 and 5](https://github.com/lox/quince-bench/tree/main/results)
-and matched timing and cost estimates. Keep the default pair first: it supplies
-the homepage price, calculator and blocking audit. Keep Fable before Neon in
-both score lists. The 13 bugs on the failed PR count as misses for every row.
+`/` and `/benchmarks` read compiled aggregates, never account history.
+`internal/webui/quince-bench.json` is an exact copy of the
+[23 December replay](https://github.com/lox/quince-bench/blob/2e9275dc68a9ea6a72ddbfc522c9e327f7c09419/results/2026-12-23/summary.json).
+We replayed the saved reviews after fixing comment anchoring. `reviewedAt`
+identifies the original reviewer code and `quince` the replay. We kept the
+original costs and times. The [21 December baseline](https://github.com/lox/quince-bench/tree/2e9275dc68a9ea6a72ddbfc522c9e327f7c09419/results/2026-12-21/)
+keeps its original scores.
+
+When refreshing the snapshot, pin `reportURL` to the same results revision.
+Check the dates, second-review gains and seven-minute fallback against that
+replay. Keep the default pair first: it supplies the homepage price, calculator
+and blocking audit. Keep Fable before Neon in both score lists. Quince Bench
+counts each known cause once across files. The 13 bugs on the failed PR count
+as misses for every row.
 
 The comparison shows the lower and higher judge totals for overall and
 high-severity recall. Equal totals show once, even if the judges credited

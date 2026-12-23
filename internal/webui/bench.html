@@ -1,4 +1,4 @@
-{{define "reportURL"}}https://github.com/lox/quince-bench/tree/810b2369d7d001e031a7575925a098b0faf362d6/results/2026-12-21/{{end}}
+{{define "reportURL"}}https://github.com/lox/quince-bench/tree/2e9275dc68a9ea6a72ddbfc522c9e327f7c09419/results{{end}}
 
 {{define "tally"}}
 <div class="tally" aria-hidden="true">
@@ -13,9 +13,9 @@
 
 {{define "bench"}}
 <div class="baseline">
-<div><div class="kicker">Quince Bench · December 2026</div>
+<div><div class="kicker">Quince Bench · 23 December 2026</div>
 <h1>What did Quince <em>catch?</em></h1>
-<p class="lead">We tested five reviewer configurations on {{.PRs}} pull requests across {{.Repositories}} repositories. Each AI judge credited the default pair with actionable advice for <b>{{.HighWithFixPerJudge}} of {{.High}} high-severity bugs.</b> They agreed on {{.HighWithFixInCommon}} of them.</p></div>
+<p class="lead">We rescored five reviewer configurations on {{.PRs}} pull requests across {{.Repositories}} repositories. Each AI judge credited the default pair with actionable advice for <b>{{.HighWithFixPerJudge}} of {{.High}} high-severity bugs.</b> They agreed on {{.HighWithFixInCommon}} of them.</p></div>
 {{template "tally" .}}
 </div>
 
@@ -49,7 +49,7 @@
 </tbody>
 </table>
 <div class="table-key"><span>Ranges show the scores from our two judges, Fable and Neon. Matching totals appear once.</span><span>Average model cost in USD per completed PR</span></div>
-<p>Sol triggered a second review on {{.Escalations}} PRs. <span class="actionable">DeepSeek suggested fixes for <b>21–23 more bugs</b> than Sol alone. Sonnet added <b>11</b>. Switching second reviewers didn’t change which high-severity bugs either judge credited.</span><span class="detected">DeepSeek identified <b>22–23 more bugs</b> than Sol alone. Sonnet added <b>11–12</b>, depending on the judge.</span></p>
+<p>Sol triggered a second review on {{.Escalations}} PRs. <span class="actionable">With DeepSeek, Quince suggested fixes for <b>21–23 more bugs</b> than Sol alone. With Sonnet, it suggested fixes for <b>10 more</b>. Each judge credited both pairs with the same high-severity fixes.</span><span class="detected">With DeepSeek, Quince identified <b>22–23 more bugs</b> than Sol alone. With Sonnet, it identified <b>10–11 more</b>.</span></p>
 <details><summary>Scores by judge and 95% confidence intervals</summary>
 <p>These scores use the <b class="actionable">Actionable</b><b class="detected">Detected</b> threshold. The 95% confidence intervals show how overall recall varies with the mix of repositories. We resampled all {{.Repositories}} repositories 20,000 times, keeping each repository’s PRs together. We didn’t measure variation between runs.</p>
 <table class="recall" aria-label="Individual judge scores and 95% confidence intervals">
@@ -74,7 +74,7 @@
 <p>We replayed the saved reviews with each pairing and each primary alone. Quince removes second opinions that overlap the first reviewer’s lines and publishes up to 20 comments per PR.</p>
 <p>Claude Fable 5.2 and Gemini 4 Neon each graded the same anonymised claims against the code before and after the change. We scored the best single comment the author would see for each known bug.</p>
 <p>ReviewBench matches comments by file. We match by cause. For example, a comment on a caller can explain why a shared function loses data. That earns credit even if the reference points to the function. Repeating the diagnosis on another caller earns no extra credit.</p>
-<p>We added reviewer times including setup and retries for each completed PR. We didn’t enforce production deadlines. Excluding the 11 DeepSeek reviews that took over seven minutes with Sol leaves 307 actionable fixes for Fable and 303 for Neon. Both still count {{.HighWithFixPerJudge}} high-severity fixes.</p>
+<p>We summed the original reviewer times, including setup and retries, for each completed PR. We didn’t enforce production deadlines. Falling back to Sol alone on the 11 PRs where DeepSeek took over seven minutes leaves 308 actionable fixes for Fable and 304 for Neon. Both still count {{.HighWithFixPerJudge}} high-severity fixes.</p>
 </details></section>
 
 <section class="breakdown blocking">
@@ -91,17 +91,19 @@
 <tr><th scope="row">Using original severity labels</th><td>{{.JustifiedWithReferenceSeverity}}/{{.Checks}}</td><td>{{printf "%.1f" (percent .JustifiedWithReferenceSeverity .Checks)}}%</td></tr>
 </tbody></table>
 <details><summary>How we assessed severity</summary>
-<p>A high or critical comment fails the check by default. One comment can make several claims. {{.Assessor}} assessed all {{.Claims}} claims in {{.Comments}} blocking comments against both revisions. Each distinct cause counted once per PR. Repeats and unresolved claims stayed in the denominator.</p>
+<p>A high or critical comment fails the check by default. One comment can make several claims. {{.Assessor}} assessed {{.Claims}} claims in {{.Comments}} blocking comments against both revisions. Each distinct cause counted once per PR. Repeats, unresolved claims and one claim outside the audit scope stayed in the denominator.</p>
 <p>One valid reason is enough to justify failing a check. Keeping the benchmark’s original severity wherever a claim matched a known bug reduced the count from {{.Justified}} to {{.JustifiedWithReferenceSeverity}}.</p>
 <p>Quince can also understate severity. Each judge credited actionable fixes in blocking comments for {{$.HighWithBlockingFixPerJudge}} of {{$.High}} high-severity bugs. Another 11 received actionable advice only as warnings.</p>
 </details>
 {{end}}</section>
 
 <section class="method">
-<div class="kicker">Methodology</div><h2>What this run tells us</h2>
-<p>We built Quince Bench to track Quince over time. We selected {{.PRs}} public PRs from <a href="https://review-bench.ai/methodology/">ReviewBench</a> and checked each known bug against the source or a targeted test. <a href="https://github.com/lox/quince/tree/{{.Quince}}">Quince {{printf "%.7s" .Quince}}</a> completed {{.Completed}} reviews. All {{.MissedOnFailure}} bugs on the failed review counted as misses.</p>
+<div class="kicker">Methodology</div><h2>What changed in this replay?</h2>
+<p>Quince dropped some comments because the reviewer included one line of context before the changed code. We replayed the saved reviews with <a href="https://github.com/lox/quince/commit/{{.Quince}}">Quince {{printf "%.7s" .Quince}}</a>, which trims that line. The default pair recovered three comments and one actionable fix for a medium-severity bug. No high-severity scores or pass/fail decisions changed.</p>
+<p>We kept the original grades, times and costs. The only new work for the two judges was to grade five recovered comments across four PRs.</p>
+<p>We selected {{.PRs}} public PRs from <a href="https://review-bench.ai/methodology/">ReviewBench</a> and checked each known bug against the source or a targeted test. Quince completed {{.Completed}} reviews. All {{.MissedOnFailure}} bugs on the failed review counted as misses.</p>
 <p>The models may have seen these public changes during training. We used two AI judges without human adjudication. We haven’t audited the default pair’s {{.Blocking.UnauditedAdvisoryClaims}} advisory claims or tested clean PRs, so we can’t estimate overall precision or how often Quince blocks a clean change.</p>
-<div class="setup-links"><a href="{{template "reportURL"}}" class="more">Release baseline ↗</a><a href="https://github.com/lox/quince-bench/tree/main/results">Experiment log ↗</a></div>
+<div class="setup-links"><a href="{{template "reportURL"}}" class="more">Experiment log ↗</a><a href="{{template "reportURL"}}/2026-12-21/">21 December baseline ↗</a></div>
 </section>
 {{end}}
 
