@@ -222,9 +222,42 @@ func TestFindingValidationAndChangedLines(t *testing.T) {
 	if conclusion := anchored.conclusion("high"); conclusion != "failure" {
 		t.Fatal(conclusion)
 	}
+	want := result.Findings[0]
+	want.StartLine = 4
 	anchored, omitted := Anchor(result, map[string]map[int]bool{"a.go": {4: true}})
+	if anchored.conclusion("high") != "failure" || omitted != 0 || !slices.Equal(anchored.Findings, []Finding{want}) {
+		t.Fatalf("expected an annotation on the changed end of the range: %+v, omitted %d", anchored, omitted)
+	}
+	anchored, omitted = Anchor(result, map[string]map[int]bool{"a.go": {5: true}})
 	if anchored.conclusion("high") != "success" || omitted != 1 {
 		t.Fatal("unchanged finding affected conclusion")
+	}
+}
+
+func TestSnapshotAnchorTrimsOneLeadingContextLine(t *testing.T) {
+	changed := map[string]map[int]bool{"a.go": ChangedLines("@@ -8,2 +8,5 @@\n context\n+one\n+two\n context\n+three")}
+	raw := Result{Summary: "Reviewed", Findings: []Finding{
+		{Title: "Range", Path: "a.go", StartLine: 8, EndLine: 10},
+		{Title: "Gap", Path: "a.go", StartLine: 8, EndLine: 12},
+		{Title: "Single", Path: "a.go", StartLine: 8},
+		{Title: "Point", Path: "a.go", StartLine: 8, EndLine: 8},
+		{Title: "Distant", Path: "a.go", StartLine: 7, EndLine: 10},
+	}}
+	got, omitted := (Job{ContentOnly: true}).anchor(raw, changed)
+	want := []Finding{
+		{Title: "Range", Path: "a.go", StartLine: 9, EndLine: 10},
+		{Title: "Gap", Path: "a.go", StartLine: 9, EndLine: 9},
+	}
+	if !slices.Equal(got.Findings, want) || omitted != 3 {
+		t.Fatalf("anchored %+v, omitted %d", got.Findings, omitted)
+	}
+	if strings.Contains(got.Summary, "Range") || strings.Contains(got.Summary, "Gap") {
+		t.Fatalf("listed anchored findings as omitted: %s", got.Summary)
+	}
+	for _, location := range []string{"Single (a.go:8)", "Point (a.go:8)", "Distant (a.go:7)"} {
+		if !strings.Contains(got.Summary, location) {
+			t.Fatalf("missing %s from summary: %s", location, got.Summary)
+		}
 	}
 }
 

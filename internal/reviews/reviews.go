@@ -534,7 +534,7 @@ func (s *Service) enqueue(ctx context.Context, a App, j Job) error {
 	j.FailOn, j.Visibility, j.TimeoutMinutes = a.FailOn, a.Visibility, a.TimeoutMinutes
 	j.ExecutionBinding = hash(a.AmpKey)
 	j.ExecutionCredential = a.ExecutionCredential
-	j.PromptVersion = "gateway-review-v1"
+	j.PromptVersion = "gateway-review-v2"
 	// With both triggers enabled, review the full diff so a matching push can reuse it.
 	j.ContentOnly = j.Kind != "" || a.Trunk
 	if j.ContentOnly {

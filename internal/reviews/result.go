@@ -111,12 +111,25 @@ func ChangedLines(patch string) map[int]bool {
 	return lines
 }
 
+// A reviewer may include one leading context line. Never move a finding
+// beyond its reported range or search the rest of the file for an anchor.
+func (f Finding) anchorStart(lines map[int]bool) int {
+	if lines[f.StartLine] {
+		return f.StartLine
+	}
+	if f.EndLine > f.StartLine && lines[f.StartLine+1] {
+		return f.StartLine + 1
+	}
+	return 0
+}
+
 // Anchor keeps all changed-line candidates for overlap detection before ranking.
 func Anchor(result Result, changed map[string]map[int]bool) (Result, int) {
 	out := Result{Summary: result.Summary, Findings: []Finding{}}
 	for _, f := range result.Findings {
 		lines := changed[f.Path]
-		if !lines[f.StartLine] {
+		f.StartLine = f.anchorStart(lines)
+		if f.StartLine == 0 {
 			continue
 		}
 		if f.EndLine == 0 {
@@ -152,7 +165,7 @@ func (j Job) anchor(raw Result, changed map[string]map[int]bool) (Result, int) {
 	var summary strings.Builder
 	fmt.Fprintf(&summary, "%d finding(s) outside the changed lines need verification. This review cannot be reused.\n", omitted)
 	for _, f := range raw.Findings {
-		if !changed[f.Path][f.StartLine] {
+		if f.anchorStart(changed[f.Path]) == 0 {
 			fmt.Fprintf(&summary, "\n- %s: %s (%s:%d)", f.Severity, f.Title, f.Path, f.StartLine)
 		}
 	}

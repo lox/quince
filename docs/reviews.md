@@ -175,11 +175,16 @@ prompt allows only the narrowest test that settles a specific suspected defect.
 
 ### Escalation
 
-Each reviewer can return up to 40 findings within 512 KiB of JSON. Quince
-filters out findings on unchanged lines before ranking. It saves and publishes
-at most 20 findings, including when it recovers an interrupted review. A single
-review keeps its original order unless more than 20 findings qualify, in which
-case Quince keeps the most severe and preserves the order of ties.
+Each reviewer can return up to 40 findings within 512 KiB of JSON. Before
+ranking, Quince trims one leading line of unchanged context if the next line
+in the reported range changed. It drops findings that still start on an
+unchanged line. If the remaining range includes any unchanged lines, Quince
+annotates only the changed start line.
+
+Quince saves and publishes at most 20 findings, including when it recovers
+an interrupted review. A single review keeps its original order unless more
+than 20 findings qualify, in which case Quince keeps the most severe and
+preserves the order of ties.
 
 When the first review has two or more high or critical findings on changed lines,
 the service runs a second, independent review in `quince-escalate` with the
