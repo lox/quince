@@ -1,0 +1,141 @@
+package reviews
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/secure-systems-lab/go-securesystemslib/dsse"
+)
+
+// PushEvidence contains no report text, credentials or thread IDs.
+type PushEvidence struct {
+	Push     *dsse.Envelope `json:"push"`
+	Original *dsse.Envelope `json:"original,omitempty"`
+}
+
+// ReleaseEvidence walks actual push boundaries, not individual commits. Hold
+// admission while reading so a rerun cannot supersede part of the response.
+func (s *Service) ReleaseEvidence(ctx context.Context, repoID int64, from, to string) ([]PushEvidence, error) {
+	if repoID <= 0 || !shaPattern.MatchString(from) || !shaPattern.MatchString(to) || from == to {
+		return nil, errors.New("expected two distinct full commit IDs")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var a App
+	for _, candidate := range s.config.apps() {
+		if candidate.Enabled && candidate.Trunk && candidate.RepositoryID == repoID {
+			if a.ID != "" {
+				return nil, errors.New("ambiguous repository assignment")
+			}
+			a = candidate
+		}
+	}
+	if s.deleted || a.ID == "" {
+		return nil, errors.New("trunk reviews unavailable")
+	}
+	if _, err := s.cursor(ctx, a); err != nil {
+		return nil, err
+	}
+	var chain []PushEvidence
+	for to != from {
+		if len(chain) >= 256 {
+			return nil, errors.New("range exceeds 256 pushes")
+		}
+		probe := pushJob(a, "", "trunk", from, to, a.TrunkRef)
+		jobs, err := s.decodeAll(s.store.HeadReviews(ctx, a.ID, probe.headKey(), 1))
+		if err != nil {
+			return nil, err
+		}
+		if len(jobs) == 0 {
+			return nil, fmt.Errorf("missing push ending at %s", to)
+		}
+		j := jobs[0]
+		if !shaPattern.MatchString(j.BaseSHA) || j.Binding != a.binding() || j.FailOn != a.FailOn || j.PolicyDigest != j.policyDigest() {
+			return nil, fmt.Errorf("%s: review pending or configuration changed", to)
+		}
+		if _, ok := s.VerifyAttestation(j); !ok {
+			return nil, fmt.Errorf("%s: no valid signed result (%s)", to, j.Status)
+		}
+		e := PushEvidence{Push: j.Attestation}
+		if !j.NoChange {
+			r, err := s.store.LatestEvidence(ctx, j.evidenceKey())
+			if err != nil {
+				return nil, fmt.Errorf("%s: original evidence unavailable", to)
+			}
+			if j.ReusedFrom != "" {
+				original, err := s.decode(r)
+				if err != nil {
+					return nil, err
+				}
+				if _, ok := s.VerifyAttestation(original); !ok || original.ID != j.ReusedFrom || original.AttestationDigest() != j.SourceDigest {
+					return nil, fmt.Errorf("%s: original review invalid or superseded", to)
+				}
+				e.Original = original.Attestation
+			} else if j.ID != r.ID {
+				return nil, fmt.Errorf("%s: review superseded", to)
+			}
+		}
+		chain = append(chain, e)
+		to = j.BaseSHA
+	}
+	slices.Reverse(chain)
+	return chain, nil
+}
+
+// SnapshotPolicyDigest identifies this binary's expected full-snapshot policy.
+func SnapshotPolicyDigest(failOn string) string {
+	return Job{ContentOnly: true, PromptVersion: contentVersion, FailOn: failOn}.policyDigest()
+}
+
+// Verify checks the signed comparison and any linked source independently of
+// the ledger. The caller still checks Git ancestry, trees and release policy.
+func (e PushEvidence) Verify(key ed25519.PublicKey, repoID int64, failOn string) (ReviewClaim, ReviewClaim, error) {
+	var zero ReviewClaim
+	policy := SnapshotPolicyDigest(failOn)
+	read := func(env *dsse.Envelope) (ReviewClaim, string, error) {
+		b, err := OpenStatement(key, env)
+		if err != nil {
+			return zero, "", err
+		}
+		var stmt struct {
+			Predicate ReviewClaim `json:"predicate"`
+		}
+		if err := json.Unmarshal(b, &stmt); err != nil {
+			return zero, "", err
+		}
+		p := stmt.Predicate
+		if !bytes.Equal(b, p.Statement()) || p.RepositoryID != repoID || repoID <= 0 || p.Scope != "snapshot" || p.ID == "" || !shaPattern.MatchString(p.HeadCommit) || !shaPattern.MatchString(p.BaseCommit) {
+			return zero, "", errors.New("wrong repository or invalid snapshot statement")
+		}
+		if severityRank(failOn) < 0 || p.FailOn != failOn || p.PolicyDigest != policy {
+			return zero, "", errors.New("review policy mismatch")
+		}
+		return p, fingerprint(b), nil
+	}
+	p, _, err := read(e.Push)
+	if err != nil {
+		return zero, zero, err
+	}
+	if p.PullRequest != 0 || p.MergeBase != p.BaseCommit || p.BaseCommit == p.HeadCommit {
+		return zero, zero, errors.New("expected a trunk push")
+	}
+	if p.Claim == "coverage" {
+		src, digest, err := read(e.Original)
+		if err != nil {
+			return zero, zero, err
+		}
+		if !src.Reusable || src.ID != p.SourceID || digest != p.SourceDigest || src.ResultDigest != p.ResultDigest || src.Verdict != p.Verdict || src.BaseTree != p.BaseTree || src.HeadTree != p.HeadTree || src.Omitted != 0 || p.LocalSource != (src.Claim == "local-submission") || (src.Claim != "hosted-review" && src.Claim != "local-submission") {
+			return zero, zero, errors.New("coverage does not match the original review")
+		}
+		return p, src, nil
+	}
+	if e.Original != nil || p.SourceID != "" || p.LocalSource || (p.Claim != "hosted-review" && p.Claim != "no-change") {
+		return zero, zero, errors.New("unexpected push claim")
+	}
+	return p, p, nil
+}

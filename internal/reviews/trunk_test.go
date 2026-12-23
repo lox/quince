@@ -2,6 +2,7 @@ package reviews
 
 import (
 	"context"
+	"crypto/ed25519"
 	"fmt"
 	"os"
 	"os/exec"
@@ -294,6 +295,19 @@ func TestTrunkReview(t *testing.T) {
 	if ff.ReusedFrom != pr.ID || ff.Conclusion != "success" || len(amp.modes) != 6 {
 		t.Fatal("fast-forward did not reuse PR")
 	}
+	chain, err := s.ReleaseEvidence(ctx, 44, after, ff.HeadSHA)
+	if err != nil || len(chain) != 1 || chain[0].Original == nil {
+		t.Fatal("missing release evidence", err)
+	}
+	claim, source, err := chain[0].Verify(s.signingKey.Public().(ed25519.PublicKey), 44, "high")
+	if err != nil || claim.ID != ff.ID || source.ID != pr.ID {
+		t.Fatal("wrong release source", err)
+	}
+	for _, id := range []int64{45, 0} {
+		if _, err := s.ReleaseEvidence(ctx, id, after, ff.HeadSHA); err == nil {
+			t.Fatal("cross-repository release")
+		}
+	}
 	// A valid result digest alone must not authorize reuse. Corrupt only the
 	// signature, then submit the same comparison through a different PR.
 	originalSig := pr.Attestation.Signatures[0].Sig
@@ -322,11 +336,17 @@ func TestTrunkReview(t *testing.T) {
 	if err := s.Rerun(ctx, ff.ID, "retry-review", false); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.ReleaseEvidence(ctx, 44, after, ff.HeadSHA); err == nil {
+		t.Fatal("pending rerun left old approval live")
+	}
 	f.mu.Lock()
 	f.rejectCreate = 422
 	f.mu.Unlock()
 	if err := s.Step(ctx); err != nil || history(t, s)[0].Status != store.ReviewFailed {
 		t.Fatal("expected definite check rejection", err)
+	}
+	if _, err := s.ReleaseEvidence(ctx, 44, after, ff.HeadSHA); err == nil {
+		t.Fatal("failed rerun left old approval live")
 	}
 	f.mu.Lock()
 	f.rejectCreate = 0

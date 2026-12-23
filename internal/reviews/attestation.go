@@ -112,12 +112,17 @@ func (j Job) statement() (ReviewClaim, []byte) {
 		p.ReviewerMode = ReviewMode
 	}
 	p.Reusable = j.Evidence != "" && j.ResultDigest != ""
+	return p, p.Statement()
+}
+
+// Statement returns the canonical in-toto payload for this claim.
+func (p ReviewClaim) Statement() []byte {
 	b, _ := json.Marshal(map[string]any{
 		"_type":         "https://in-toto.io/Statement/v1",
-		"subject":       []any{map[string]any{"name": "git+https://github.com/" + j.Repository + ".git", "digest": map[string]string{"gitCommit": j.HeadSHA}}},
+		"subject":       []any{map[string]any{"name": "git+https://github.com/" + p.Repository + ".git", "digest": map[string]string{"gitCommit": p.HeadCommit}}},
 		"predicateType": "https://quince.sh/attestations/review/v1", "predicate": p,
 	})
-	return p, b
+	return b
 }
 
 func (s *Service) attest(j *Job) {
@@ -125,9 +130,15 @@ func (s *Service) attest(j *Job) {
 		return
 	}
 	_, payload := j.statement()
-	sig := ed25519.Sign(s.signingKey, dsse.PAE(statementType, payload))
-	j.Attestation = &dsse.Envelope{PayloadType: statementType, Payload: base64.StdEncoding.EncodeToString(payload),
-		Signatures: []dsse.Signature{{KeyID: fingerprint(s.PublicKeyDER()), Sig: base64.StdEncoding.EncodeToString(sig)}}}
+	j.Attestation = SignStatement(s.signingKey, payload)
+}
+
+// SignStatement wraps an in-toto statement in a single-signer DSSE envelope.
+func SignStatement(key ed25519.PrivateKey, payload []byte) *dsse.Envelope {
+	der, _ := x509.MarshalPKIXPublicKey(key.Public())
+	sig := ed25519.Sign(key, dsse.PAE(statementType, payload))
+	return &dsse.Envelope{PayloadType: statementType, Payload: base64.StdEncoding.EncodeToString(payload),
+		Signatures: []dsse.Signature{{KeyID: fingerprint(der), Sig: base64.StdEncoding.EncodeToString(sig)}}}
 }
 
 // AttestationDigest links coverage to the exact original statement, independent of envelope formatting.
@@ -142,17 +153,24 @@ func (s *Service) VerifyAttestation(j Job) (ReviewClaim, bool) {
 	if e == nil || j.Status != store.ReviewSucceeded || j.OwnerID != s.owner || j.Result == nil || s.signingKey == nil {
 		return ReviewClaim{}, false
 	}
-	if e.PayloadType != statementType || len(e.Signatures) != 1 || e.Signatures[0].KeyID != fingerprint(s.PublicKeyDER()) {
-		return ReviewClaim{}, false
+	payload, err := OpenStatement(s.signingKey.Public().(ed25519.PublicKey), e)
+	p, expected := j.statement()
+	return p, err == nil && bytes.Equal(payload, expected)
+}
+
+// OpenStatement checks the envelope against a pinned key, not its predicate.
+func OpenStatement(key ed25519.PublicKey, e *dsse.Envelope) ([]byte, error) {
+	der, err := x509.MarshalPKIXPublicKey(key)
+	if err != nil || len(key) != ed25519.PublicKeySize || e == nil || e.PayloadType != statementType || len(e.Signatures) != 1 || e.Signatures[0].KeyID != fingerprint(der) {
+		return nil, errors.New("missing attestation or wrong signing key")
 	}
 	payload, err := e.DecodeB64Payload()
 	if err != nil {
-		return ReviewClaim{}, false
+		return nil, err
 	}
 	sig, err := base64.StdEncoding.DecodeString(e.Signatures[0].Sig)
-	if err != nil || !ed25519.Verify(s.signingKey.Public().(ed25519.PublicKey), dsse.PAE(statementType, payload), sig) {
-		return ReviewClaim{}, false
+	if err != nil || !ed25519.Verify(key, dsse.PAE(statementType, payload), sig) {
+		return nil, errors.New("invalid attestation signature")
 	}
-	p, expected := j.statement()
-	return p, bytes.Equal(payload, expected)
+	return payload, nil
 }
