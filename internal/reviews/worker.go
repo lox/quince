@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -72,6 +73,18 @@ func (s *Service) Run(ctx context.Context) error {
 			if time.Since(lastReconcile) >= 5*time.Minute {
 				s.Reconcile(ctx)
 				lastReconcile = time.Now()
+			}
+			if sleep(ctx, time.Minute) != nil {
+				break
+			}
+		}
+		return nil
+	})
+	// A slow deployment check must not delay review recovery or reconciliation.
+	group.Go(func() error {
+		for ctx.Err() == nil {
+			if err := s.refreshProduction(ctx); err != nil && ctx.Err() == nil {
+				slog.Warn("refresh production check", "error", err)
 			}
 			if sleep(ctx, time.Minute) != nil {
 				break

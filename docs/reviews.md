@@ -432,6 +432,46 @@ Quince stores a DSSE envelope with the encrypted review. Its in-toto v1 statemen
 
 Each account has a separate encrypted signing seed. Keep it with the database and storage key during backups and transfers. The key ID is the SHA-256 fingerprint of the public key’s DER SubjectPublicKeyInfo. This is an account signature, not a GitHub or Sigstore publication. History from before signing remains unsigned and cannot satisfy reuse.
 
+## Verify a release
+
+Use **Main** or **Both**. The pilot supports one repository on the primary account. Set `QUINCE_RELEASE_REPOSITORY_ID` to its numeric GitHub ID and `QUINCE_RELEASE_TOKEN_SHA256` to the hex SHA-256 of a random bearer token (at least 32 characters, no trailing newline). Omit both to disable `GET /api/v1/release-evidence?from=SHA&to=SHA`. The token grants read access to signed metadata for that repository, including local submitter IDs. Keep bundles private.
+
+Build `go build -o quince ./cmd/quince` from a trusted version matching the server policy. In a full Git checkout, pin the account public key as above, set `QUINCE_RELEASE_TOKEN` in the job's secrets and, if self-hosted, set `QUINCE_URL` to the HTTPS origin (default `https://quince.sh`). Set `REPO_ID` independently and use the deployed and candidate commits from trusted deployment state:
+
+```sh
+range="$DEPLOYED_SHA..$CANDIDATE_SHA"
+quince verify -repo "$REPO_ID" -key review.pem "$range"
+```
+
+The report covers up to 256 consecutive trunk comparisons in the current tracking period. Both endpoints must be push boundaries. A multi-commit push covers the net change, not intermediate commits. Quince checks Git ancestry, both trees, signatures and the policy in the verifier (`-fail-on high` by default). It accepts complete hosted reviews, matching reuse and unchanged trees. Advisories pass. Blockers, local reports, omissions, gaps and superseded reviews fail. Rerun the affected trunk check for fresh hosted evidence.
+
+On a trusted builder at the target commit, use a separate Ed25519 signing key (PKCS#8 PEM). Archive the resulting in-toto DSSE statement with the exact artifact. It binds the SHA-256 of the file or OCI manifest to the range, policy and embedded signed reviews. The builder vouches for the build: checking HEAD and tracked changes cannot establish which inputs produced the bytes. Use an isolated clean build and verify build provenance separately.
+
+```sh
+quince attest -repo "$REPO_ID" -key review.pem -artifact image.json \
+  -signing-key private.pem "$range" > release.json
+```
+
+At deployment, pin the builder's public key (SubjectPublicKeyInfo PEM) independently. `gate` exits nonzero if verification fails, Quince is unreachable or the live evidence differs. Use `verify` with these same flags for offline inspection only. It cannot detect superseded results.
+
+```sh
+quince gate -repo "$REPO_ID" -key review.pem -artifact image.json \
+  -builder-key builder.pem -bundle release.json "$range"
+```
+
+### Track production
+
+Tracking is optional. With **Main** or **Both** enabled, open **Repositories → Edit → Track deployments**. Pick a dedicated bot from recent GitHub production deployments, or create a write-only CI token for this repository. The latter is shown once. Save it as `QUINCE_DEPLOY_TOKEN` in the trusted rollout job and copy the generated command. The first successful report establishes the baseline. **Stop tracking** revokes the reporter and clears the baseline. Turning off trunk reviews also disconnects dashboard reporters. No release evidence token is needed for this check.
+
+Alternatively, for the primary repository with the evidence feed enabled, choose **one** server-managed reporter. This takes precedence over dashboard settings and cannot be edited in the browser.
+
+- For a deployment script, set `QUINCE_DEPLOY_TOKEN_SHA256` on the server to the SHA-256 hex digest of a separate random token of at least 32 characters. Set `QUINCE_DEPLOY_TOKEN` only in the trusted rollout job. After confirming the rollout succeeded, run `quince deployed -repo "$REPO_ID" -sequence "$ROLLOUT_NUMBER" "$DEPLOYED_SHA"`. Use a full commit SHA and a positive sequence that increases with each rollout, even rollbacks. Repeating the same report is safe. Older or conflicting reports fail.
+- For GitHub Deployments, set `QUINCE_DEPLOYER_ID` to the numeric GitHub user ID of a dedicated deployment bot. Grant the App **Deployments: read** and subscribe to **Deployment status**. Both the deployment and its successful status must come from that bot and name the `production` environment. Quince orders reports by status ID. Do not trust a shared bot that untrusted workflows can act as.
+
+`quince deployed -repo "$REPO_ID"` prints the last reported SHA using `QUINCE_RELEASE_TOKEN`. Reports live in the repository's current trunk tracking period, separately for each reporter. Confirm the running commit when switching reporters or restarting trunk tracking. Publication alone never advances production. With tracking enabled, `attest` and `gate` reject ranges that don't start at the reported SHA. `verify` can still inspect historical ranges.
+
+Quince refreshes **Quince / production** on the current protected branch tip about once a minute. Open the check to compare the tip with production or jump to a missing or blocked review. For a failed attempt, **Retry review** starts a new hosted review. Missing pushes use normal reconciliation. Pending reviews and an already deployed tip show as neutral. Older tips retain their last snapshot. Don't require this check for merging or use it as deployment authorization. Always confirm the running version independently and run `gate` on the exact artifact.
+
 ## Record a local review
 
 The [Amp plugin](trunk/setup.md) uses `local_review_policy` and `record_local_review` in a private, single-user thread. Amp-linked owners use `/mcp` for any repository with trunk reviews enabled. GitHub signups use `/mcp/local/{installation}`, which exposes only those two tools. The installation selects the account. Only the Amp user named on the repository can submit through this endpoint. A blank ID allows no submissions. Quince checks the verified caller and current repository settings on both calls.

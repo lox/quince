@@ -2,6 +2,7 @@ package reviews
 
 import (
 	"context"
+	"crypto/ed25519"
 	"fmt"
 	"os"
 	"os/exec"
@@ -46,6 +47,8 @@ func TestTrunkReview(t *testing.T) {
 	defaultBranch := "main"
 	f.pushResponse = func(path string) any {
 		switch {
+		case path == "/deployments":
+			return []any{map[string]any{"environment": "production", "creator": map[string]any{"id": 77, "login": "deploy[bot]", "type": "Bot"}}}
 		case path == "":
 			return map[string]any{"id": 44, "full_name": "lox/repo", "default_branch": defaultBranch}
 		case strings.HasPrefix(path, "/branches/"):
@@ -281,8 +284,70 @@ func TestTrunkReview(t *testing.T) {
 	}
 	git("switch", "-q", "main")
 	git("merge", "--ff-only", "feature")
+	_, reporterRevision := s.Snapshot()
+	if _, err := s.SetReporter(ctx, "lox/repo", 44, reporterRevision, "77"); err != nil {
+		t.Fatal(err)
+	}
+	production := func(conclusion, text string) map[string]any {
+		t.Helper()
+		if err := s.refreshProduction(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var found map[string]any
+		for _, c := range f.checks {
+			if c["name"] != productionCheck {
+				continue
+			}
+			if found != nil || c["head_sha"] != p.Head.SHA || c["conclusion"] != conclusion || !strings.Contains(fmt.Sprint(c["output"]), text) {
+				t.Fatalf("want %s %s, got %v", conclusion, text, c)
+			}
+			found = c
+		}
+		if found == nil {
+			t.Fatal("no production check")
+		}
+		t.Log(conclusion, found["output"])
+		return found
+	}
+	deploy := func(seq, actor int, env, state, sha string) int {
+		return deliver(t, s, a, p, fmt.Sprint("deployment-", seq), "deployment_status", "created", func(v map[string]any) {
+			v["deployment"] = map[string]any{"environment": "production", "sha": sha, "creator": map[string]int{"id": 77}}
+			v["deployment_status"] = map[string]any{"id": seq, "state": state, "environment": env, "creator": map[string]int{"id": actor}}
+		})
+	}
+	deploy(10, 78, "production", "success", after)
+	deploy(11, 77, "preview", "success", after)
+	deploy(12, 77, "production", "failure", after)
+	production("action_required", "unknown")
+	if deploy(13, 77, "production", "success", after) != 202 {
+		t.Fatal("deployment not accepted")
+	}
+	production("action_required", "Missing review")
+	s.TrackProduction(44, 77)
+	production("action_required", "unknown")
+	if deploy(13, 77, "production", "success", after) != 202 {
+		t.Fatal("managed reporter not accepted")
+	}
 	push("main", after, p.Head.SHA, "ff")
+	production("neutral", "Reviewing")
 	ff := step()
+	production("success", "1 from PRs")
+	writes := f.concludes
+	production("success", "1 from PRs")
+	if f.concludes != writes {
+		t.Fatal("unchanged readiness republished")
+	}
+	deploy(14, 77, "production", "success", p.Head.SHA)
+	deploy(13, 77, "production", "success", after)
+	production("neutral", "Already in production")
+	if _, err := s.ReleaseEvidence(ctx, 44, after, ff.HeadSHA, true); err == nil {
+		t.Fatal("accepted old baseline after rollout")
+	}
+	if _, err := s.ReleaseEvidence(ctx, 44, after, ff.HeadSHA, false); err != nil {
+		t.Fatal("lost historical range", err)
+	}
+	deploy(15, 77, "production", "success", after)
+	production("success", "1 from PRs")
 	decision, ok := s.VerifyAttestation(pr)
 	if !ok || decision.Claim != "hosted-review" || decision.PullRequest != p.Number || decision.BaseTree != ff.BaseTree {
 		t.Fatal("missing signed PR review")
@@ -293,6 +358,19 @@ func TestTrunkReview(t *testing.T) {
 	}
 	if ff.ReusedFrom != pr.ID || ff.Conclusion != "success" || len(amp.modes) != 6 {
 		t.Fatal("fast-forward did not reuse PR")
+	}
+	chain, err := s.ReleaseEvidence(ctx, 44, after, ff.HeadSHA, true)
+	if err != nil || len(chain) != 1 || chain[0].Original == nil {
+		t.Fatal("missing release evidence", err)
+	}
+	claim, source, err := chain[0].Verify(s.signingKey.Public().(ed25519.PublicKey), 44, "high")
+	if err != nil || claim.ID != ff.ID || source.ID != pr.ID {
+		t.Fatal("wrong release source", err)
+	}
+	for _, id := range []int64{45, 0} {
+		if _, err := s.ReleaseEvidence(ctx, id, after, ff.HeadSHA, true); err == nil {
+			t.Fatal("cross-repository release")
+		}
 	}
 	// A valid result digest alone must not authorize reuse. Corrupt only the
 	// signature, then submit the same comparison through a different PR.
@@ -322,11 +400,45 @@ func TestTrunkReview(t *testing.T) {
 	if err := s.Rerun(ctx, ff.ID, "retry-review", false); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.ReleaseEvidence(ctx, 44, after, ff.HeadSHA, true); err == nil {
+		t.Fatal("pending rerun left old approval live")
+	}
 	f.mu.Lock()
 	f.rejectCreate = 422
 	f.mu.Unlock()
 	if err := s.Step(ctx); err != nil || history(t, s)[0].Status != store.ReviewFailed {
 		t.Fatal("expected definite check rejection", err)
+	}
+	if _, err := s.ReleaseEvidence(ctx, 44, after, ff.HeadSHA, true); err == nil {
+		t.Fatal("failed rerun left old approval live")
+	}
+	f.mu.Lock()
+	f.rejectCreate = 0
+	f.mu.Unlock()
+	failedCheck := production("action_required", "Review failed")
+	button := failedCheck["actions"].([]any)[0].(map[string]any)
+	clickRetry := func(id string) int {
+		return deliver(t, s, a, p, id, "check_run", "requested_action", func(v map[string]any) {
+			v["check_run"] = failedCheck
+			v["requested_action"] = button
+		})
+	}
+	deploy(16, 77, "production", "success", after)
+	if clickRetry("stale") != 409 {
+		t.Fatal("stale button accepted")
+	}
+	failedCheck = production("action_required", "Review failed")
+	button = failedCheck["actions"].([]any)[0].(map[string]any)
+	if clickRetry("retry") != 202 || clickRetry("duplicate") != 409 {
+		t.Fatal("expected exactly one retry")
+	}
+	production("neutral", "Reviewing")
+	// Keep the failed attempt as the latest outcome for the following recovery checks.
+	f.mu.Lock()
+	f.rejectCreate = 422
+	f.mu.Unlock()
+	if err := s.Step(ctx); err != nil || history(t, s)[0].Status != store.ReviewFailed {
+		t.Fatal("retry did not run", err)
 	}
 	f.mu.Lock()
 	f.rejectCreate = 0

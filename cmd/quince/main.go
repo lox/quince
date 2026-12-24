@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"ampcode.com/lox/quince/internal/browserauth"
 	"ampcode.com/lox/quince/internal/gateway"
 	"ampcode.com/lox/quince/internal/onboarding"
+	"ampcode.com/lox/quince/internal/release"
 	"ampcode.com/lox/quince/internal/reviews"
 	"ampcode.com/lox/quince/internal/store"
 	"golang.org/x/sync/errgroup"
@@ -46,6 +48,24 @@ func (a *accountRuntime) run(ctx context.Context) error {
 }
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "verify" || os.Args[1] == "attest" || os.Args[1] == "gate" || os.Args[1] == "deployed") {
+		if err := release.Run(os.Args[1:], os.Stdout, os.Stderr); err != nil && !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(os.Stderr, "quince:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, `Usage: quince [server flags] | COMMAND -h
+
+  verify    Check review coverage or verify a release offline
+  attest    Sign a reviewed artifact on a trusted builder
+  gate      Check the artifact and live reviews before deployment
+  deployed  Read or report the production commit
+
+Server flags:`)
+		flag.PrintDefaults()
+	}
 	listen := flag.String("listen", ":8080", "HTTP listen address behind HTTPS proxy")
 	database := flag.String("database", "reviews.db", "primary database")
 	from := flag.String("copy-from", "", "offline: copy reviews from a stopped primary database and its linked accounts")
@@ -179,6 +199,9 @@ func serveAccounts(ctx context.Context, group *errgroup.Group, c accountConfig, 
 		return err
 	}
 	mux.HandleFunc("/mcp", registry.workload)
+	if err := release.Register(mux, service, os.Getenv("QUINCE_RELEASE_REPOSITORY_ID"), os.Getenv("QUINCE_RELEASE_TOKEN_SHA256"), registry.installationOwner); err != nil {
+		return err
+	}
 	verifier.RegisterLocalReviews(mux, registry.installationOwner)
 	verifier.RegisterSource(mux, registry.source)
 	mux.HandleFunc("POST /webhooks/reviews/{owner}/{app}", registry.reviewWebhook)

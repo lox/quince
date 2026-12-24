@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Called in the publisher's private temporary directory, before copying to Zot.
+set -euo pipefail
+umask 077
+manifest=$1
+bundle=$PWD/quince-release.json
+: "${QUINCE_RELEASE_CLI:?provide the trusted verifier binary}"
+if [[ -z ${QUINCE_RELEASE_BASE:-} ]]; then
+  QUINCE_RELEASE_BASE=$("$QUINCE_RELEASE_CLI" deployed -repo "$QUINCE_RELEASE_REPOSITORY_ID")
+fi
+[[ $QUINCE_RELEASE_BASE =~ ^[0-9a-f]{40}$ && $BUILDKITE_COMMIT =~ ^[0-9a-f]{40}$ ]]
+range=$QUINCE_RELEASE_BASE..$BUILDKITE_COMMIT
+args=(-repo "$QUINCE_RELEASE_REPOSITORY_ID" -key "$QUINCE_REVIEW_KEY" -artifact "$manifest")
+(
+  cd "$(dirname "$(realpath "$0")")/.."
+  "$QUINCE_RELEASE_CLI" attest "${args[@]}" -signing-key "$QUINCE_BUILDER_PRIVATE_KEY" "$range" > "$bundle"
+  "$QUINCE_RELEASE_CLI" gate "${args[@]}" -bundle "$bundle" -builder-key "$QUINCE_BUILDER_PUBLIC_KEY" "$range"
+)
+buildkite-agent artifact upload quince-release.json

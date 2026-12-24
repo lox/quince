@@ -77,6 +77,8 @@
 <div class="ws-list">{{template "rules" .App}}</div>
 <p class="help">Pausing or changing effective rules can stop queued and running reviews.</p>
 <div class="ws-line"><button type="reset">Discard</button><button class="primary" name="action" value="defaults">Save defaults</button></div></form>
+{{else if .Deploy}}
+{{template "deployments" .}}
 {{else if .Feedback}}
 {{template "amp-feedback" .}}
 {{else}}
@@ -87,7 +89,7 @@
 {{if .Changes}}{{template "assignment" .}}{{else}}
 <input type="hidden" name="account" value="{{.Account}}">
 <div class="ws-line"><div><h1>Repositories</h1><p class="sub">{{.Enabled}} of <span id="total">{{len .Rows}}</span> enabled · {{len .App.Installations}} GitHub account{{if ne (len .App.Installations) 1}}s{{end}}{{if .Discover}}<span id="discovery" role="status"> · <a href="/repositories?discover=1&amp;owner={{.Owner}}&amp;account={{.Account}}">Load from GitHub</a></span>{{end}}</p></div><a class="button" href="/connections">Manage connections</a></div>
-{{if and (not .Enabled) .App.Installations .Accounts}}<p class="note">Choose <strong>Edit</strong> on one repository and turn reviews on{{with .Account}} with <strong>{{.}}</strong>{{end}}. Select <strong>Main</strong> for direct pushes or <strong>Both</strong> to include pull requests.</p>
+{{if and (not .Enabled) .App.Installations .Accounts}}<p class="note">{{if .Account}}<strong>Set up Quince · 3 of 3</strong><br>{{end}}Choose <strong>Edit</strong> on one repository and turn reviews on{{with .Account}} with <strong>{{.}}</strong>{{end}}. Select <strong>Main</strong> for direct pushes or <strong>Both</strong> to include pull requests.</p>
 {{else if .Account}}<p class="note">Choose repositories to assign to <strong>{{.Account}}</strong>. Nothing changes until you confirm.</p>{{end}}
 {{$public := .Public}}{{with .Pending}}<section id="pending" class="ws-list"><h2>Awaiting approval</h2>
 {{range .}}<div class="ws-line"><div><strong data-repo="{{.Repository}}">{{.Repository}}</strong> {{if index $public .Repository}}{{template "public-badge" .Repository}}{{end}}<small>#{{.Number}} · {{.Title}}</small></div><div class="actions"><button form="pending-actions" name="ignore" value="{{.Repository}}">Ignore</button><button form="pending-actions" name="edit" value="{{.Repository}}">Choose account</button></div></div>{{end}}</section>{{end}}
@@ -102,13 +104,62 @@
 {{end}}</form>{{end}}
 </div>{{end}}
 
+{{define "deployments"}}
+{{with .Deploy}}
+<div class="ws-assignment">
+<a href="/repositories?feedback={{.Repo.Name}}">← {{.Repo.Name}}</a>
+{{if $.Error}}<h1>Track deployments</h1><a href="/repositories?deploy={{.Repo.Name}}">Back to setup</a>
+{{else if .Token}}
+<h1>Report from CI</h1>
+<section class="card"><h2>1. Save a CI secret</h2>
+<p>Only the production deploy job needs this token. It’s shown once.</p>
+<label>QUINCE_DEPLOY_TOKEN<input readonly type="password" autocomplete="off" value="{{.Token}}" id="deploy-token"></label>
+<button type="button" data-copy="deploy-token" hidden>Copy token</button>
+<h2>2. Run after a successful rollout</h2>
+{{template "deploy-command" .}}
+</section><a class="button primary" href="/repositories?deploy={{.Repo.Name}}">Check connection</a>
+{{else if or .Managed .Repo.Reporter.Generation}}
+<h1>{{if .Current.SHA}}Tracking production{{else}}Waiting for a deployment{{end}}</h1>
+<section class="card"><h2>{{if .Managed}}Server-managed reporter{{else if .Repo.Reporter.BotID}}{{.Repo.Reporter.Login}}{{else}}CI script{{end}}</h2>
+{{if .Current.SHA}}<p>Last reported commit: <a href="https://github.com/{{.Repo.Name}}/commit/{{.Current.SHA}}"><code>{{printf "%.12s" .Current.SHA}}</code></a></p>
+{{else if and .Repo.Reporter.BotID (not .Managed)}}<p>This bot must create the deployment and mark it successful in <code>production</code>.</p>
+{{else}}<p>Report the running commit after a successful rollout.</p>{{end}}
+<p>Look for <strong>Quince / production</strong> on the latest <a href="https://github.com/{{.Repo.Name}}/commits/{{.Repo.TrunkRef}}">{{.Repo.TrunkRef}} commit</a>. It reports review coverage only.</p>
+{{if not .Managed}}
+{{if not .Repo.Reporter.BotID}}<details><summary>CI command</summary>{{template "deploy-command" .}}</details>{{end}}
+<details><summary>Stop tracking</summary><p>This disconnects the reporter and clears the baseline. Reconnect to change reporters or get a new token.</p>
+<form method="post"><input type="hidden" name="revision" value="{{$.Revision}}"><button class="danger" name="reporter" value="off">Stop tracking</button></form></details>{{end}}</section>
+<a class="button" href="/repositories?deploy={{.Repo.Name}}">Check again</a>
+{{else if eq .Source "github"}}
+<h1>GitHub Deployments</h1>
+{{if .Bots}}<p>Choose a dedicated bot that creates deployments and reports success in <code>production</code>. Only trusted workflows should control it.</p>
+<form class="ws-list" method="post"><input type="hidden" name="revision" value="{{$.Revision}}">
+{{range $id,$login := .Bots}}<div class="ws-line"><strong>{{$login}}</strong><button class="primary" name="reporter" value="{{$id}}">Track deployments</button></div>{{end}}</form>
+{{else}}<section class="card"><h2>No dedicated deployment bot found</h2><p>Have a dedicated bot deploy to <code>production</code> on GitHub, then check again. For shared runners such as GitHub Actions, use a CI script.</p><a href="/repositories?deploy={{.Repo.Name}}&amp;source=github">Check again</a></section>{{end}}
+<a href="/repositories?deploy={{.Repo.Name}}">← Other options</a>
+{{else}}
+<h1>Track deployments</h1><p class="sub">See which changes on {{.Repo.TrunkRef}} still need review since your last production deployment. This check won’t block deploys.</p>
+<section class="card"><h2>GitHub Deployments</h2><p>Use an existing deployment bot. Quince needs read access to deployments and the <strong>Deployment status</strong> event.</p>
+<a class="button" href="/repositories?deploy={{.Repo.Name}}&amp;source=github">Find deployment bots</a></section>
+<section class="card"><h2>Use a CI script</h2><p>Report each successful rollout with the Quince CLI.</p>
+<form method="post"><input type="hidden" name="revision" value="{{$.Revision}}"><button name="reporter" value="ci">Create deployment token</button></form></section>
+{{end}}
+<script src="{{workspaceJS}}" defer></script></div>{{end}}{{end}}
+
+{{define "deploy-command"}}
+<p><code id="deploy-command">quince deployed -repo {{.Repo.ID}} -sequence "$ROLLOUT_NUMBER" "$DEPLOYED_SHA"</code></p>
+<button type="button" hidden data-copy="deploy-command">Copy command</button>
+<p class="help">Use the full commit SHA now live. Increase the rollout number for each deployment, including rollbacks. Reuse it for retries.</p>
+{{end}}
+
 {{define "amp-feedback"}}
 {{$repo := index .Rows .Feedback}}
 <div class="ws-assignment">
 <a href="/repositories">← Repositories</a>
 <h1>{{$repo.Name}}</h1>
 {{if .App.Enabled}}<p class="success" role="status">Push reviews are on for <strong>{{$repo.TrunkRef}}</strong>.</p>
-<p>After your next push, look for <strong>Quince / trunk</strong> on the last commit in GitHub or open <a href="/">Reviews</a>.</p>
+<p>After your next push, look for <strong>Quince / trunk</strong> on the last commit in GitHub or open <a href="/?repo={{$repo.Name}}#review-history">Reviews</a>.</p>
+<section class="card"><h2>Track deployments</h2><p>See what still needs review since your last production deployment.</p><a class="button" href="/repositories?deploy={{$repo.Name}}">{{if $repo.Reporter.Generation}}View deployment status{{else}}Set up tracking{{end}}</a></section>
 {{else}}<p class="note">Reviews are paused. <a href="/settings">Resume in Settings</a> before your next push.</p>{{end}}
 <section class="card">
 <h2>Get findings in Amp</h2>
@@ -147,7 +198,7 @@
 {{range .Changes}}<input type="hidden" name="repository" value="{{.After.Name}}">{{end}}
 {{if not .Action}}
 <h1>{{if $one}}{{$first.Name}}{{else}}Edit {{len .Changes}} repositories{{end}}</h1>
-{{if or (not $one) (not $first.Enabled)}}<p class="sub">{{.SelectedOn}} on · {{.SelectedOff}} off</p>{{end}}
+{{if or (not $one) (and (not $first.Enabled) (ne .RequestedAction "enable"))}}<p class="sub">{{.SelectedOn}} on · {{.SelectedOff}} off</p>{{end}}
 <div class="ws-list">
 <label>Reviews<select name="action"><option value="assign">{{if $one}}{{if $first.Enabled}}On{{else}}Off{{end}}{{else}}Keep current status{{end}}</option>{{if or (not $one) (not $first.Enabled)}}<option value="enable" {{if eq .RequestedAction "enable"}}selected{{end}}>On</option>{{end}}{{if or (not $one) $first.Enabled}}<option value="disable" {{if eq .RequestedAction "disable"}}selected{{end}}>Off</option>{{end}}</select></label>
 <div id="assignment-options">
@@ -164,7 +215,7 @@
 <option value="both" {{if eq $scope "both"}}selected{{end}}>Both</option>
 </select></label>
 <div class="help" id="scope-help"><p id="trunk-help">Quince reviews pushes to your protected default branch after they land.<span id="both-help"> It reviews full PR diffs without PR text or history and reuses matching results.</span>
-{{with (index .Changes 0).Before}}{{if and .Enabled .Trunk}}<a href="/repositories?feedback={{.Name}}">Set up Amp feedback</a>{{end}}{{end}}</p></div>
+{{with (index .Changes 0).Before}}{{if and .Enabled .Trunk}}<a href="/repositories?feedback={{.Name}}">Set up Amp feedback</a> · <a href="/repositories?deploy={{.Name}}">Track deployments</a>{{end}}{{end}}</p></div>
 {{if (index .Changes 0).Before.LocalUser}}<label id="local-setup"><input type="checkbox" name="disconnect_local" value="yes" {{if and $first.Trunk (not $first.LocalUser)}}checked{{end}}>Disconnect local reviews</label>{{end}}
 <details><summary>Review rules</summary>{{template "rules" $first}}</details>{{end}}
 </div></div>

@@ -1,4 +1,18 @@
 (() => {
+  for (const button of document.querySelectorAll('[data-copy]')) {
+    const target = document.getElementById(button.dataset.copy);
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(target.value ?? target.textContent);
+        button.textContent = 'Copied';
+      } catch {
+        if (target.select) target.select();
+        else window.getSelection().selectAllChildren(target);
+        button.textContent = 'Copy the selected text';
+      }
+    });
+  }
   const copy = document.querySelector('#copy-feedback');
   if (copy) {
     const instructions = document.querySelector('#feedback-text');
@@ -45,6 +59,7 @@
   const bulk = document.querySelector('#bulk');
   const empty = document.querySelector('#no-results');
   const discovery = document.querySelector('#discovery');
+  if (!all) return;
   let loading = !!discovery;
   function refresh() {
     let visible = 0, selected = 0;

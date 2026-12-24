@@ -44,6 +44,10 @@ oidc "urn:lox:$app:sign" > aws.jwt
 digest=$(AWS_REGION=ap-southeast-2 AWS_ROLE_ARN="arn:aws:iam::005820773040:role/${app}ReleaseSigner" \
   AWS_WEB_IDENTITY_TOKEN_FILE="$tmp/aws.jwt" "$kit/sign-image" layout "awskms:///$OVH_KEY_ARN")
 rm aws.jwt
+# Quince-only, report-only hook. Enforcement belongs at promotion.
+if ! bash "$kit/../review-release" "$tmp/layout/blobs/sha256/${digest#sha256:}"; then
+  echo 'Review coverage unconfirmed (report only)' >&2
+fi
 tailscaled --state=mem: --tun=userspace-networking --socket="$tmp/ts.sock" \
   --outbound-http-proxy-listen=127.0.0.1:19081 >daemon.log 2>&1 &
 pid=$!

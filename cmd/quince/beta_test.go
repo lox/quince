@@ -307,6 +307,11 @@ func TestBetaCustomers(t *testing.T) {
 		if strings.Contains(connect.Body.String(), "sgamp_sa_") {
 			t.Fatal("offered full access")
 		}
+		for _, setting := range []string{"Members Can Drive Threads", "Create Access Token", "amp.api:threads:write", "amp.api:threads.meta:read", "amp.api:threads.meta:write", "amp.api:threads.contents:read"} {
+			if !strings.Contains(connect.Body.String(), setting) {
+				t.Fatalf("missing Amp setup setting %q", setting)
+			}
+		}
 		rejected := do(c, "/setup/token", url.Values{"ticket": {ticket(connect)}, "name": {c.name}, "token": {"sgamp_sa_fixture"}}, 400)
 		do(c, "/setup/token", url.Values{"ticket": {ticket(rejected)}, "name": {c.name}, "token": {"amp_pat_" + c.name}}, 200)
 		post(c, "/repositories", url.Values{"action": {"enable"}, "step": {"confirm"}, "billing": {"on"}, "repository": {c.name + "/repo"}, "project:" + c.name + "/repo": {reviews.Projectless}})

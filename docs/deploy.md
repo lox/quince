@@ -14,6 +14,14 @@ Look for `using the prepared environment` in the job log. Branch builds use a co
 
 Before merging, check for active reviews. A restart can interrupt a running review and leave its check waiting for recovery. Do not rerun it while the original thread may still be working.
 
+## Report review coverage before publishing
+
+The one local addition to the vendored publisher is the report-only call to `.buildkite/review-release` after signing. Preserve it when syncing from ops. It uses the actual OCI manifest from the signed layout, checks the [release](reviews.md#verify-a-release), and uploads `quince-release.json` to Buildkite on success. Missing configuration, pending reviews and failed verification print `Review coverage unconfirmed (report only)` and do not block publishing. This does not change the OVH promotion worker.
+
+For a trusted pilot job only, provide `QUINCE_RELEASE_REPOSITORY_ID`, `QUINCE_RELEASE_TOKEN`, and absolute paths for `QUINCE_RELEASE_CLI`, `QUINCE_REVIEW_KEY`, `QUINCE_BUILDER_PRIVATE_KEY` and `QUINCE_BUILDER_PUBLIC_KEY`. The publisher reads the [reported production commit](reviews.md#track-production) with `quince deployed` unless the deployment system supplies the full SHA in `QUINCE_RELEASE_BASE`. Never give the publisher the deployment write token. Use a dedicated pilot key. Never expose signing material to PRs or untrusted checkout scripts. Keep the verifier and trust pins outside the checkout.
+
+Before enforcing, isolate signing from repository-controlled code, then run `quince gate` independently at promotion against the exact manifest and current deployment baseline. Verify the normal KMS signature too. Promote only that digest on exit zero. Retry pending reviews before promotion; regenerate the bundle if evidence or the baseline changes.
+
 ## Switch to Quince
 
 1. Before deploying, install [the Quince plugin](reviews/pinned-models.js) alongside the previous plugin under a different filename in each execution account. Confirm `quince` and `quince-escalate` are available alongside `reviewbot-v1` and `reviewbot-v1-escalate`. Keep both versions through the rollback window.

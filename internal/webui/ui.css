@@ -330,7 +330,7 @@
 .workspace .ws-line :is(h1,h2,label) { margin:0; }
 .ws-assignment { max-width:640px; margin:auto; }
 .ws-assignment h1 { margin-bottom:20px; }
-.ws-assignment .card h2 { margin-top:0; }
+.ws-assignment .card h2:first-child { margin-top:0; }
 #feedback-preview summary { color:var(--link); }
 #feedback-text {
   width:100%; padding:12px; resize:vertical;
@@ -610,6 +610,33 @@
 .amp-steps > li::marker {
   color: var(--green-700);
   font-weight: 700;
+}
+.amp-steps dl {
+  margin: 10px 0 4px;
+  font-size: 14px;
+}
+.amp-steps dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--divider);
+  padding: 6px 0;
+}
+.amp-steps dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--heading);
+}
+.login small {
+  color: var(--muted);
+  display: block;
+  margin-bottom: 8px;
+}
+.amp-steps summary {
+  cursor: pointer;
+  color: var(--link);
+  font-weight: 600;
+  margin: 6px 0;
 }
 .amp-steps ul {
   margin-top: 8px;

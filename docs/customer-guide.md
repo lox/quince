@@ -10,6 +10,12 @@ If the branch is unprotected, follow the GitHub rulesets link. Create an active 
 
 Open the check on GitHub for line annotations and suggested fixes, or find the push in [Reviews](https://quince.sh/dashboard). Quince doesn’t send a separate alert. If the check fails, read the summary to see whether Quince found a blocking issue or couldn’t finish the review.
 
+## How do I check everything since production?
+
+With **Main** or **Both** on, choose **Repositories → Edit → Track deployments**. Pick a dedicated bot that creates GitHub deployments and reports success in `production`, or save the one-time token as `QUINCE_DEPLOY_TOKEN` and run the displayed command after each successful rollout. Use a higher rollout number even when rolling back. If GitHub can’t list deployments, ask the app owner to enable **Deployments: read** and **Deployment status**, or use CI.
+
+After the first report, open **Quince / production** on the latest main commit. It checks review coverage since the reported commit. It doesn’t verify your artifact or block deployment. To replace a token, stop tracking and connect again, then report the running commit.
+
 ## Can I get findings in the Amp thread that pushed?
 
 After enabling **Main** or **Both**, choose **Copy instructions**. You can also return to **Repositories → Edit → Set up Amp feedback**. Append the instructions to `AGENTS.md` at the repository root and commit the file. [Connect GitHub in Amp](https://ampcode.com/settings/integrations) and make sure Amp can access the repository.

@@ -39,12 +39,13 @@ type App struct {
 	PrivateKey, WebhookSecret, AmpKey string
 	Projects                          map[string]string
 	Enabled                           bool
-	Trunk                             bool   `json:",omitempty"`
-	SkipPR                            bool   `json:",omitempty"`
-	LocalUser                         string `json:",omitempty"`
-	TrunkRef                          string `json:",omitempty"`
-	TrunkStart                        string `json:",omitempty"`
-	TrunkEpoch                        string `json:",omitempty"`
+	Trunk                             bool     `json:",omitempty"`
+	SkipPR                            bool     `json:",omitempty"`
+	LocalUser                         string   `json:",omitempty"`
+	TrunkRef                          string   `json:",omitempty"`
+	TrunkStart                        string   `json:",omitempty"`
+	TrunkEpoch                        string   `json:",omitempty"`
+	reporter                          Reporter // Deployment settings do not change the review binding.
 	FailOn, Visibility                string
 	TimeoutMinutes                    int
 }
@@ -374,6 +375,8 @@ type Service struct {
 	acceptNext string
 	// First observation of a missing range, keyed by repository assignment.
 	trunkGaps map[string]string
+	// Optional production check for the primary account, set before Run.
+	productionRepo, deployerID int64
 }
 
 // activeReview's cancel is an explicit stop: owner cancellation, revoked
