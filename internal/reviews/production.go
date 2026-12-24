@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -22,12 +23,42 @@ type Deployment struct {
 // TrackProduction selects one reporter before starting the primary worker.
 // A zero deployer ID selects the authenticated CLI instead of GitHub events.
 func (s *Service) TrackProduction(repository, deployer int64) {
-	s.productionRepo, s.deployerID = repository, deployer
+	s.productionRepo, s.deployerID, s.ovhRelease = repository, deployer, ""
+}
+
+// TrackOVH selects the promoter's read-only ConfigMap projection before Run.
+func (s *Service) TrackOVH(repository int64, file string) {
+	s.productionRepo, s.deployerID, s.ovhRelease = repository, 0, file
+}
+
+func (s *Service) syncOVH(ctx context.Context) error {
+	raw, err := os.ReadFile(s.ovhRelease)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil // The first rollout has not reported readiness yet.
+	}
+	if err != nil {
+		return err
+	}
+	var d Deployment
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return err
+	}
+	d.RepositoryID = s.productionRepo
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, err := s.releaseApp(d.RepositoryID)
+	if err != nil {
+		return err
+	}
+	return s.recordDeployment(ctx, a, d)
 }
 
 func (s *Service) productionKey(a App) string {
 	if a.RepositoryID != s.productionRepo {
 		return fmt.Sprintf("reviews/production/%d/%s/reporter-%s", a.RepositoryID, a.TrunkEpoch, a.reporter.Generation)
+	}
+	if s.ovhRelease != "" {
+		return fmt.Sprintf("reviews/production/%d/%s/ovh", a.RepositoryID, a.TrunkEpoch)
 	}
 	return fmt.Sprintf("reviews/production/%d/%s/%d", a.RepositoryID, a.TrunkEpoch, s.deployerID)
 }
@@ -59,7 +90,7 @@ func (s *Service) production(ctx context.Context, a App) (Deployment, error) {
 func (s *Service) ReportDeployment(ctx context.Context, d Deployment) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.deployerID != 0 || s.productionRepo <= 0 || d.RepositoryID != s.productionRepo {
+	if s.ovhRelease != "" || s.deployerID != 0 || s.productionRepo <= 0 || d.RepositoryID != s.productionRepo {
 		return errors.New("deployment reporter not enabled")
 	}
 	a, err := s.releaseApp(d.RepositoryID)
@@ -105,6 +136,11 @@ func (s *Service) refreshProduction(ctx context.Context) error {
 	for _, a := range config.apps() {
 		if !a.Enabled || !a.Trunk || !s.tracking(a) {
 			continue
+		}
+		if s.ovhRelease != "" && a.RepositoryID == s.productionRepo {
+			if err := s.syncOVH(ctx); err != nil {
+				failures = append(failures, fmt.Errorf("sync OVH release: %w", err))
+			}
 		}
 		for repo := range a.Projects {
 			attempt, cancel := context.WithTimeout(ctx, 20*time.Second)

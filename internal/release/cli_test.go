@@ -260,6 +260,31 @@ func TestDashboardReporter(t *testing.T) {
 		return s
 	}
 	s := open()
+	t.Run("OVH without evidence credentials", func(t *testing.T) {
+		t.Setenv("QUINCE_OVH_REPOSITORY_ID", "42")
+		mux := http.NewServeMux()
+		managed := open()
+		if err := Register(mux, managed, "", "", nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, err := managed.DeploymentStatus(ctx, 42); err != nil || !ok {
+			t.Fatal("missing managed reporter", err)
+		}
+		if _, ok, err := managed.DeploymentStatus(ctx, 43); err != nil || ok {
+			t.Fatal("unrelated repository affected", err)
+		}
+		for _, endpoint := range []string{path, productionPath} {
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest("GET", endpoint, nil))
+			if w.Code != http.StatusNotFound {
+				t.Fatal(endpoint, w.Code)
+			}
+		}
+		t.Setenv("QUINCE_DEPLOYER_ID", "77")
+		if err := Register(mux, managed, "42", strings.Repeat("a", 64), nil); err == nil {
+			t.Fatal("accepted conflicting managed reporters")
+		}
+	})
 	set := func(name string, id int64, choice string) string {
 		_, rev := s.Snapshot()
 		token, err := s.SetReporter(ctx, name, id, rev, choice)

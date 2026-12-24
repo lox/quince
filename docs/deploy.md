@@ -14,6 +14,12 @@ Look for `using the prepared environment` in the job log. Branch builds use a co
 
 Before merging, check for active reviews. A restart can interrupt a running review and leave its check waiting for recovery. Do not rerun it while the original thread may still be working.
 
+## Track Quince on OVH
+
+Protect `lox/quince` main against deletion and force pushes and enable **Both** in the primary account. Install the matching OVH promoter and chart before the next Quince rollout. The pod receives `QUINCE_OVH_REPOSITORY_ID=1502540554` and a read-only projection of `release-status` at `/run/quince-release/deployment.json`. No deployment token or cluster access is needed. Do not configure another server reporter. If enabling the evidence feed, use the same repository ID.
+
+The promoter records `sequence` and `sha` after readiness, including healthy restorations. Quince reads the file on its minute refresh and retains the last accepted revision if the file is missing or stale. Allow for Kubernetes projection delay. Check the reported SHA in **Repositories → Edit → Track deployments** against the ready build and look for **Quince / production** on main. This reports coverage only. It does not gate promotion or prove that the running image was reviewed.
+
 ## Report review coverage before publishing
 
 The one local addition to the vendored publisher is the report-only call to `.buildkite/review-release` after signing. Preserve it when syncing from ops. It uses the actual OCI manifest from the signed layout, checks the [release](reviews.md#verify-a-release), and uploads `quince-release.json` to Buildkite on success. Missing configuration, pending reviews and failed verification print `Review coverage unconfirmed (report only)` and do not block publishing. This does not change the OVH promotion worker.
