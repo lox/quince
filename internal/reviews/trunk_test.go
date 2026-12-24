@@ -348,6 +348,36 @@ func TestTrunkReview(t *testing.T) {
 	}
 	deploy(15, 77, "production", "success", after)
 	production("success", "1 from PRs")
+	// Switch to the OVH projection, then restore the webhook for the retry tests.
+	func() {
+		file := t.TempDir() + "/deployment.json"
+		s.TrackOVH(44, file)
+		defer s.TrackProduction(44, 77)
+		production("action_required", "unknown")
+		project := func(sequence int, sha string) {
+			raw := fmt.Sprintf(`{"sequence":%d,"sha":%q}`, sequence, sha)
+			if err := os.WriteFile(file, []byte(raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		project(1, after)
+		production("success", "1 from PRs")
+		project(2, p.Head.SHA)
+		production("neutral", "Already in production")
+		production("neutral", "Already in production")
+		project(3, after)
+		production("success", "1 from PRs")
+		project(2, p.Head.SHA)
+		if err := s.refreshProduction(ctx); err == nil {
+			t.Fatal("accepted stale projection")
+		}
+		if err := s.ReportDeployment(ctx, Deployment{RepositoryID: 44, Sequence: 4, SHA: p.Head.SHA}); err == nil {
+			t.Fatal("accepted a second reporter")
+		}
+		if d, err := s.Production(ctx); err != nil || d.Sequence != 3 || d.SHA != after {
+			t.Fatal(d, err)
+		}
+	}()
 	decision, ok := s.VerifyAttestation(pr)
 	if !ok || decision.Claim != "hosted-review" || decision.PullRequest != p.Number || decision.BaseTree != ff.BaseTree {
 		t.Fatal("missing signed PR review")

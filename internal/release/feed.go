@@ -29,6 +29,14 @@ const productionPath = "/api/v1/production"
 // Dashboard credentials allow only deployment writes to their own repository.
 func Register(mux *http.ServeMux, s *reviews.Service, repository, tokenHash string, owner func(int64) *reviews.Service) error {
 	deployHash, actor := os.Getenv("QUINCE_DEPLOY_TOKEN_SHA256"), os.Getenv("QUINCE_DEPLOYER_ID")
+	ovh := os.Getenv("QUINCE_OVH_REPOSITORY_ID")
+	if ovh != "" {
+		id, err := strconv.ParseInt(ovh, 10, 64)
+		if err != nil || id <= 0 || deployHash != "" || actor != "" || repository != "" && repository != ovh {
+			return errors.New("OVH tracking requires one positive repository ID matching the evidence feed and no other managed reporter")
+		}
+		s.TrackOVH(id, "/run/quince-release/deployment.json")
+	}
 	if repository == "" && tokenHash == "" && deployHash == "" && actor == "" {
 		if owner != nil {
 			mux.HandleFunc("POST "+productionPath, reportHandler(owner, nil, nil))
@@ -55,6 +63,8 @@ func Register(mux *http.ServeMux, s *reviews.Service, repository, tokenHash stri
 			}
 		}
 		s.TrackProduction(id, deployer)
+	}
+	if deployHash != "" || actor != "" || ovh != "" {
 		mux.HandleFunc("GET "+productionPath, authorized(want, func(w http.ResponseWriter, r *http.Request) {
 			d, err := s.Production(r.Context())
 			if err != nil || d.SHA == "" {
