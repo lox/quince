@@ -47,6 +47,8 @@ func TestTrunkReview(t *testing.T) {
 	defaultBranch := "main"
 	f.pushResponse = func(path string) any {
 		switch {
+		case path == "/deployments":
+			return []any{map[string]any{"environment": "production", "creator": map[string]any{"id": 77, "login": "deploy[bot]", "type": "Bot"}}}
 		case path == "":
 			return map[string]any{"id": 44, "full_name": "lox/repo", "default_branch": defaultBranch}
 		case strings.HasPrefix(path, "/branches/"):
@@ -282,7 +284,10 @@ func TestTrunkReview(t *testing.T) {
 	}
 	git("switch", "-q", "main")
 	git("merge", "--ff-only", "feature")
-	s.TrackProduction(44, 77)
+	_, reporterRevision := s.Snapshot()
+	if _, err := s.SetReporter(ctx, "lox/repo", 44, reporterRevision, "77"); err != nil {
+		t.Fatal(err)
+	}
 	production := func(conclusion, text string) map[string]any {
 		t.Helper()
 		if err := s.refreshProduction(ctx); err != nil {
@@ -318,6 +323,11 @@ func TestTrunkReview(t *testing.T) {
 		t.Fatal("deployment not accepted")
 	}
 	production("action_required", "Missing review")
+	s.TrackProduction(44, 77)
+	production("action_required", "unknown")
+	if deploy(13, 77, "production", "success", after) != 202 {
+		t.Fatal("managed reporter not accepted")
+	}
 	push("main", after, p.Head.SHA, "ff")
 	production("neutral", "Reviewing")
 	ff := step()

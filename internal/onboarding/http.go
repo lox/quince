@@ -148,7 +148,8 @@ func render(w http.ResponseWriter, v view) {
 
 var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
 <html lang="en" class="login"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect · Quince</title>` + webui.Head + `</head>
-<body><div class="login-shell"><header class="login-brand"><img src="/assets/quince-logo-dark.svg" alt="Quince" width="970" height="280"><p>Connect GitHub and Amp for pull request reviews.</p><span class="login-domain">Setup · No new reviews</span></header><main>
+<body><div class="login-shell"><header class="login-brand"><img src="/assets/quince-logo-dark.svg" alt="Quince" width="970" height="280"><p>Review pull requests and pushes to main.</p><span class="login-domain">Setup · No new reviews</span></header><main>
+{{if or (eq .Step "login") (eq .Step "choose")}}<small>Set up Quince · 1 of 3</small>{{end}}
 {{if eq .Step "login"}}<h1>Connect GitHub</h1><p>Sign in with GitHub to set up Quince. Setup won’t start reviews or spend Amp credits.</p><a class="button primary" href="login">Continue with GitHub</a>
 {{else if eq .Step "choose"}}<h1>Connect GitHub</h1>
 {{if .Owners}}<p>{{if .Local}}Confirm these accounts to continue. You’ll choose which repositories to review later.{{else}}Continue to link these accounts to one Amp service account. This won’t change your review settings.{{end}}</p>
@@ -160,22 +161,26 @@ var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
 <form method="post" action="{{.Destination}}/connect"><input type="hidden" name="ticket" value="{{.Ticket}}"><button>Continue to Amp</button></form>
 {{else}}<a class="button primary" href="https://github.com/apps/{{.Slug}}/installations/new">Install Quince on GitHub</a>{{end}}
 <form class="setup-secondary" method="post" action="{{if .Local}}/logout{{else}}logout{{end}}"><button>Sign out{{if not .Local}} of setup{{end}}</button></form>
-{{else if and .Local (eq .Step "connect")}}<h1>Connect Amp</h1>
-<p>Quince runs reviews as your service account and uses its workspace’s credits. Saving a key won’t start reviews.</p>
-<p>Scoped tokens don’t let Quince read charges. Check <a href="https://ampcode.com/workspace/billing" target="_blank" rel="noreferrer">Amp billing ↗</a> for your workspace.</p>
+{{else if and .Local (eq .Step "connect")}}<small>Set up Quince · 2 of 3</small><h1>Connect Amp</h1>
+<p>A workspace admin can create a dedicated service account for Quince.</p>
 <ol class="amp-steps">
-<li>Open <a href="https://ampcode.com/workspace/service-accounts" target="_blank" rel="noreferrer">Amp Service Accounts ↗</a> and create a dedicated account for Quince.</li>
-<li>For private reviews without Amp projects, choose <strong>Create Access Token</strong>. Grant only thread creation, metadata read and write, and contents read. Leave GitHub disconnected.</li>
+<li>Open <a href="https://ampcode.com/workspace/service-accounts" target="_blank" rel="noreferrer">Amp Service Accounts ↗</a> and create an account.
+<dl><div><dt>Name</dt><dd>Quince</dd></div><div><dt>Members Can Drive Threads</dt><dd>Off</dd></div><div><dt>GitHub, integrations and secrets</dt><dd>None</dd></div><div><dt>Model</dt><dd>Default</dd></div></dl>
+<small>Quince supplies the code from GitHub. No Amp project needed.</small></li>
+<li>Choose <strong>⋮ → Create Access Token</strong>. Allow only thread creation, metadata read and write, and contents read.
+<details {{if .Error}}open{{end}}><summary>Show the four permissions</summary>
+<ul><li><code>amp.api:threads:write</code></li><li><code>amp.api:threads.meta:read</code></li><li><code>amp.api:threads.meta:write</code></li><li><code>amp.api:threads.contents:read</code></li></ul>
+<small>These apply to every thread the account can access. Leave all other permissions off.</small></details></li>
+<li>Paste the token below.{{if not .Beta}} <details><summary>Using mapped Amp projects?</summary>Use a full-access service account key instead.</details>{{end}}</li>
 </ol>
-<p>Projectless reviews use the account’s default model in a standard orb. The agent can use the account’s integrations.{{if not .Beta}} For mapped Amp projects, use a full-access key instead.{{end}}</p>
-{{if eq .Status 502}}<p role="alert">GitHub couldn’t confirm ownership. Enter your key again to retry.</p>{{else if .Error}}<p role="alert">We didn’t save your key: {{.Error}}.</p>{{end}}
+{{if eq .Status 502}}<p class="error" role="alert">GitHub couldn’t confirm ownership. Enter your key again to retry.</p>{{else if .Error}}<p class="error" role="alert">We didn’t save your key: {{.Error}}.</p>{{end}}
 <form method="post" action="/setup/token" autocomplete="off">
 <input type="hidden" name="ticket" value="{{.Ticket}}">
-<label for="name">Credential name</label><input id="name" name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,99}" placeholder="quince" spellcheck="false">
+<label for="name">Account name in Quince</label><input id="name" name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,99}" value="quince" spellcheck="false">
 <label for="token">Service account token{{if not .Beta}} or key{{end}}</label><input type="password" name="token" id="token" required autocomplete="new-password" aria-describedby="token-help"><p id="token-help">Starts with <code>amp_pat_</code>{{if not .Beta}} or <code>sgamp_sa_</code>{{end}}. Quince stores it encrypted.</p>
-<button>Save key</button></form>
+<button>Connect Amp</button></form>
 <a class="button setup-secondary" href="/repositories">Use a saved account</a>
-{{else if eq .Step "saved"}}<h1>Key saved</h1><p>Quince saved <strong>{{.Credential}}</strong> without changing any active reviews. Choose repositories and confirm the billing account before spending credits.</p><a class="button primary" href="/repositories?account={{.Credential}}">Choose repositories</a>
+{{else if eq .Step "saved"}}<small>Key saved · {{.Credential}}</small><h1>Amp connected</h1><p>Choose which repositories to review. Existing reviews haven’t changed.</p><a class="button primary" href="/repositories?account={{.Credential}}">Choose repositories</a>
 {{else if eq .Step "connect"}}<h1>Connect Amp</h1>
 {{if eq .Status 502}}<p role="alert">GitHub couldn’t confirm ownership. We didn’t save your token. Enter it again to retry.</p>{{end}}
 <p>Only an Amp workspace admin can create this token. Setup won’t start reviews or spend credits.</p>

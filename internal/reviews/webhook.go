@@ -158,7 +158,8 @@ func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner fu
 	switch r.Header.Get("X-GitHub-Event") {
 	case "deployment_status":
 		d, status := event.Deployment, event.Status
-		if !a.Trunk || s.productionRepo != a.RepositoryID || s.deployerID == 0 || event.Action != "created" || status.State != "success" || d.Environment != "production" || status.Environment != "production" || d.Creator.ID != s.deployerID || status.Creator.ID != s.deployerID {
+		bot := s.botID(a)
+		if !a.Trunk || bot == 0 || event.Action != "created" || status.State != "success" || d.Environment != "production" || status.Environment != "production" || d.Creator.ID != bot || status.Creator.ID != bot {
 			break
 		}
 		err = s.recordDeployment(r.Context(), a, Deployment{RepositoryID: a.RepositoryID, Sequence: status.ID, SHA: d.SHA})
@@ -206,7 +207,7 @@ func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner fu
 		if strings.HasPrefix(event.Check.ExternalID, "production:") {
 			// A generic re-run must never start a paid review. Revalidate the
 			// specific failed push before accepting the explicit retry action.
-			if event.Action == "requested_action" && a.Trunk && a.RepositoryID == s.productionRepo && shaPattern.MatchString(event.Check.HeadSHA) {
+			if event.Action == "requested_action" && a.Trunk && s.tracking(a) && shaPattern.MatchString(event.Check.HeadSHA) {
 				d, readErr := s.production(r.Context(), a)
 				if readErr != nil || d.SHA == "" {
 					http.Error(w, "production unavailable", 409)

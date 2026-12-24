@@ -26,6 +26,9 @@ func (s *Service) TrackProduction(repository, deployer int64) {
 }
 
 func (s *Service) productionKey(a App) string {
+	if a.RepositoryID != s.productionRepo {
+		return fmt.Sprintf("reviews/production/%d/%s/reporter-%s", a.RepositoryID, a.TrunkEpoch, a.reporter.Generation)
+	}
 	return fmt.Sprintf("reviews/production/%d/%s/%d", a.RepositoryID, a.TrunkEpoch, s.deployerID)
 }
 
@@ -95,21 +98,24 @@ func retryID(d Deployment, tip, job string) string {
 // Only the current protected tip gets a source readiness check. The gate still
 // needs to verify the actual bytes and live evidence at promotion time.
 func (s *Service) refreshProduction(ctx context.Context) error {
-	if s.productionRepo == 0 {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
 	s.mu.Lock()
-	a, err := s.releaseApp(s.productionRepo)
+	config := s.config
 	s.mu.Unlock()
-	if err != nil {
-		return err
+	var failures []error
+	for _, a := range config.apps() {
+		if !a.Enabled || !a.Trunk || !s.tracking(a) {
+			continue
+		}
+		for repo := range a.Projects {
+			attempt, cancel := context.WithTimeout(ctx, 20*time.Second)
+			err := s.publishReadiness(attempt, a, repo)
+			cancel()
+			if err != nil {
+				failures = append(failures, err)
+			}
+		}
 	}
-	for repo := range a.Projects {
-		return s.publishReadiness(ctx, a, repo)
-	}
-	return errors.New("missing production repository")
+	return errors.Join(failures...)
 }
 
 func (s *Service) publishReadiness(ctx context.Context, a App, repo string) error {
@@ -142,7 +148,7 @@ func (s *Service) publishReadiness(ctx context.Context, a App, repo string) erro
 			break
 		}
 	}
-	d, err := s.Production(ctx)
+	d, _, err := s.DeploymentStatus(ctx, a.RepositoryID)
 	if err != nil {
 		return err
 	}
@@ -162,7 +168,7 @@ func (s *Service) publishReadiness(ctx context.Context, a App, repo string) erro
 	current, configErr := s.releaseApp(a.RepositoryID)
 	latest, err := s.production(ctx, a)
 	s.mu.Unlock()
-	if err != nil || configErr != nil || current.binding() != a.binding() || latest != d || ctx.Err() != nil {
+	if err != nil || configErr != nil || current.binding() != a.binding() || current.reporter != a.reporter || latest != d || ctx.Err() != nil {
 		return errors.New("production check snapshot expired")
 	}
 	body := map[string]any{"name": productionCheck, "status": "completed", "conclusion": conclusion, "output": output, "external_id": external, "actions": actions}

@@ -168,14 +168,14 @@ func TestFeedAccess(t *testing.T) {
 		}
 	}
 	token := strings.Repeat("a", 32)
-	if err := Register(mux, nil, "", ""); err != nil {
+	if err := Register(mux, nil, "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	check(token, 404)
-	if err := Register(mux, nil, "42", ""); err == nil {
+	if err := Register(mux, nil, "42", "", nil); err == nil {
 		t.Fatal("missing token hash")
 	}
-	if err := Register(mux, nil, "42", fmt.Sprintf("%x", sha256.Sum256([]byte(token)))); err != nil {
+	if err := Register(mux, nil, "42", fmt.Sprintf("%x", sha256.Sum256([]byte(token))), nil); err != nil {
 		t.Fatal(err)
 	}
 	check("", 401)
@@ -204,7 +204,7 @@ func TestDeployed(t *testing.T) {
 			t.Fatal(err)
 		}
 		mux := http.NewServeMux()
-		if err := Register(mux, s, "42", fmt.Sprintf("%x", sha256.Sum256([]byte(read)))); err != nil {
+		if err := Register(mux, s, "42", fmt.Sprintf("%x", sha256.Sum256([]byte(read))), nil); err != nil {
 			t.Fatal(err)
 		}
 		server := httptest.NewTLSServer(mux)
@@ -237,4 +237,74 @@ func TestDeployed(t *testing.T) {
 	call("-repo 43", "")
 	call("-sequence 3 "+second, second)
 	call("", second)
+}
+
+func TestDashboardReporter(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv("QUINCE_DEPLOY_TOKEN_SHA256", "")
+	t.Setenv("QUINCE_DEPLOYER_ID", "")
+	db, err := store.Open(filepath.Join(t.TempDir(), "signup.db"), base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	config := `{"Version":4,"Credentials":{},"Integrations":{"app":{"ID":"app","Enabled":true,"Installations":[{"ID":11,"Owner":"lox","OwnerID":123,"Repositories":[{"ID":42,"Name":"lox/repo","Project":"lox/repo","Enabled":true,"Trunk":true,"TrunkEpoch":"first"},{"ID":43,"Name":"lox/other","Project":"lox/other","Enabled":true,"Trunk":true,"TrunkEpoch":"second"}]}]}}}`
+	if err := db.SaveToken(ctx, store.KeyReviewsConfig, []byte(config)); err != nil {
+		t.Fatal(err)
+	}
+	open := func() *reviews.Service {
+		s, err := reviews.New(ctx, "signup", db, reviews.CLI{}, &reviews.GitHub{}, semaphore.NewWeighted(1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := open()
+	set := func(name string, id int64, choice string) string {
+		_, rev := s.Snapshot()
+		token, err := s.SetReporter(ctx, name, id, rev, choice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	token := set("lox/repo", 42, "ci")
+	other := set("lox/other", 43, "ci")
+	s = open()
+	mux := http.NewServeMux()
+	if err := Register(mux, nil, "", "", func(id int64) *reviews.Service {
+		if id != 11 {
+			return nil
+		}
+		return s
+	}); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(mux)
+	defer server.Close()
+	t.Setenv("QUINCE_URL", server.URL)
+	sha := strings.Repeat("a", 40)
+	report := func(key string, want bool) {
+		t.Helper()
+		t.Setenv("QUINCE_DEPLOY_TOKEN", key)
+		var out bytes.Buffer
+		err := run(server.Client(), []string{"deployed", "-repo", "42", "-sequence", "1", sha}, &out, &out)
+		if (err == nil) != want || want && out.String() != sha+"\n" {
+			t.Fatalf("report success expected %t: %v", want, err)
+		}
+	}
+	report(other, false)
+	report(token+"x", false)
+	report(token, true)
+	if d, managed, err := s.DeploymentStatus(ctx, 42); err != nil || managed || d.SHA != sha {
+		t.Fatal(d, managed, err)
+	}
+	set("lox/repo", 42, "off")
+	report(token, false)
+	newToken := set("lox/repo", 42, "ci")
+	if d, _, err := s.DeploymentStatus(ctx, 42); err != nil || d.SHA != "" {
+		t.Fatal("reused disconnected baseline", d, err)
+	}
+	report(token, false)
+	report(newToken, true)
 }

@@ -199,7 +199,7 @@ func serveAccounts(ctx context.Context, group *errgroup.Group, c accountConfig, 
 		return err
 	}
 	mux.HandleFunc("/mcp", registry.workload)
-	if err := release.Register(mux, service, os.Getenv("QUINCE_RELEASE_REPOSITORY_ID"), os.Getenv("QUINCE_RELEASE_TOKEN_SHA256")); err != nil {
+	if err := release.Register(mux, service, os.Getenv("QUINCE_RELEASE_REPOSITORY_ID"), os.Getenv("QUINCE_RELEASE_TOKEN_SHA256"), registry.installationOwner); err != nil {
 		return err
 	}
 	verifier.RegisterLocalReviews(mux, registry.installationOwner)

@@ -461,7 +461,9 @@ quince gate -repo "$REPO_ID" -key review.pem -artifact image.json \
 
 ### Track production
 
-With the evidence feed enabled, choose **one** trusted reporter. Leave both settings unset to keep tracking and the extra GitHub check off.
+Tracking is optional. With **Main** or **Both** enabled, open **Repositories → Edit → Track deployments**. Pick a dedicated bot from recent GitHub production deployments, or create a write-only CI token for this repository. The latter is shown once. Save it as `QUINCE_DEPLOY_TOKEN` in the trusted rollout job and copy the generated command. The first successful report establishes the baseline. **Stop tracking** revokes the reporter and clears the baseline. Turning off trunk reviews also disconnects dashboard reporters. No release evidence token is needed for this check.
+
+Alternatively, for the primary repository with the evidence feed enabled, choose **one** server-managed reporter. This takes precedence over dashboard settings and cannot be edited in the browser.
 
 - For a deployment script, set `QUINCE_DEPLOY_TOKEN_SHA256` on the server to the SHA-256 hex digest of a separate random token of at least 32 characters. Set `QUINCE_DEPLOY_TOKEN` only in the trusted rollout job. After confirming the rollout succeeded, run `quince deployed -repo "$REPO_ID" -sequence "$ROLLOUT_NUMBER" "$DEPLOYED_SHA"`. Use a full commit SHA and a positive sequence that increases with each rollout, even rollbacks. Repeating the same report is safe. Older or conflicting reports fail.
 - For GitHub Deployments, set `QUINCE_DEPLOYER_ID` to the numeric GitHub user ID of a dedicated deployment bot. Grant the App **Deployments: read** and subscribe to **Deployment status**. Both the deployment and its successful status must come from that bot and name the `production` environment. Quince orders reports by status ID. Do not trust a shared bot that untrusted workflows can act as.

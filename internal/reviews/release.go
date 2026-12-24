@@ -31,7 +31,7 @@ func (s *Service) ReleaseEvidence(ctx context.Context, repoID int64, from, to st
 	if err != nil {
 		return nil, err
 	}
-	if production && s.productionRepo == repoID {
+	if production && s.tracking(a) {
 		d, err := s.production(ctx, a)
 		if err != nil || d.SHA != from {
 			return nil, errors.New("range must start at the reported production commit")

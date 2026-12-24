@@ -477,6 +477,8 @@ func TestTrunkOnboarding(t *testing.T) {
 			io.WriteString(w, `{"id":44,"full_name":"lox/repo","default_branch":"stable"}`)
 		case "/repos/lox/repo/branches/stable":
 			json.NewEncoder(w).Encode(map[string]any{"name": "stable", "protected": protected.Load(), "commit": map[string]string{"sha": strings.Repeat("a", 40)}})
+		case "/repos/lox/repo/deployments":
+			io.WriteString(w, `[{"environment":"production","creator":{"id":77,"type":"Bot","login":"rollout[bot]"}}]`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -498,7 +500,7 @@ func TestTrunkOnboarding(t *testing.T) {
 		t.Fatalf("retry: %d %s", w.Code, w.Body)
 	}
 	page := formRequest(h, cookie, "GET", w.Header().Get("Location"), nil).Body.String()
-	for _, want := range []string{"stable", "`lox/repo`", "Quince / trunk", "AGENTS.md", "Copy instructions", "30 minutes"} {
+	for _, want := range []string{"stable", "`lox/repo`", "Quince / trunk", "AGENTS.md", "Copy instructions", "30 minutes", "Track deployments"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("missing %q after enabling Main", want)
 		}
@@ -507,6 +509,24 @@ func TestTrunkOnboarding(t *testing.T) {
 		if strings.Contains(formRequest(h, cookie, "GET", "/repositories?feedback="+name, nil).Body.String(), "Copy instructions") {
 			t.Fatalf("offered feedback for %s", name)
 		}
+	}
+	path := "/repositories?deploy=lox/repo"
+	_, rev = g.Reviews.Snapshot()
+	configure := func(reporter string) *httptest.ResponseRecorder {
+		return formRequest(h, cookie, "POST", path, url.Values{"revision": {rev}, "reporter": {reporter}})
+	}
+	if !strings.Contains(formRequest(h, cookie, "GET", path+"&source=github", nil).Body.String(), "rollout[bot]") || configure("78").Code != 400 {
+		t.Fatal("expected only detected deployment bots")
+	}
+	if w := configure("ci"); w.Code != 200 || !strings.Contains(w.Body.String(), "quince deployed -repo 44") || !strings.Contains(w.Body.String(), "qdeploy_11.") {
+		t.Fatal("missing repository-specific setup instructions")
+	}
+	if configure("77").Code != 400 {
+		t.Fatal("accepted a stale tracking change")
+	}
+	status := formRequest(h, cookie, "GET", path, nil).Body.String()
+	if strings.Contains(status, "qdeploy_") || !strings.Contains(status, "Waiting for a deployment") {
+		t.Fatal("expected waiting state without token disclosure")
 	}
 }
 

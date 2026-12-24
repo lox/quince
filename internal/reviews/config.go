@@ -54,12 +54,13 @@ type Repository struct {
 	ExecutionCredential string `json:",omitempty"`
 	UseDefault          bool   `json:",omitempty"`
 	Enabled             bool
-	Trunk               bool   `json:",omitempty"`
-	SkipPR              bool   `json:",omitempty"`
-	LocalUser           string `json:",omitempty"`
-	TrunkRef            string `json:",omitempty"`
-	TrunkStart          string `json:",omitempty"`
-	TrunkEpoch          string `json:",omitempty"`
+	Trunk               bool     `json:",omitempty"`
+	SkipPR              bool     `json:",omitempty"`
+	LocalUser           string   `json:",omitempty"`
+	TrunkRef            string   `json:",omitempty"`
+	TrunkStart          string   `json:",omitempty"`
+	TrunkEpoch          string   `json:",omitempty"`
+	Reporter            Reporter `json:",omitzero"`
 	Settings
 }
 
@@ -100,7 +101,7 @@ func (c Configuration) resolve(id string, installation int64, repo string) (App,
 				RepositoryID: r.ID, ExecutionCredential: r.Account(i), PrivateKey: in.PrivateKey, WebhookSecret: in.WebhookSecret,
 				AmpKey: c.Credentials[r.Account(i)], Projects: map[string]string{r.Name: r.Project},
 				Enabled: in.Enabled && r.Enabled && i.OwnerID > 0 && r.ID > 0,
-				Trunk:   r.Trunk, SkipPR: r.SkipPR, LocalUser: r.LocalUser, TrunkRef: r.TrunkRef, TrunkStart: r.TrunkStart, TrunkEpoch: r.TrunkEpoch,
+				Trunk:   r.Trunk, SkipPR: r.SkipPR, LocalUser: r.LocalUser, TrunkRef: r.TrunkRef, TrunkStart: r.TrunkStart, TrunkEpoch: r.TrunkEpoch, reporter: r.Reporter,
 				FailOn: settings.FailOn, Visibility: settings.Visibility, TimeoutMinutes: settings.TimeoutMinutes}, true
 		}
 	}
@@ -169,6 +170,9 @@ func (s *Service) Snapshot() (Configuration, string) {
 		in.Installations = slices.Clone(in.Installations)
 		for n, i := range in.Installations {
 			in.Installations[n].Repositories = slices.Clone(i.Repositories)
+			for k := range i.Repositories {
+				in.Installations[n].Repositories[k].Reporter.TokenHash = ""
+			}
 		}
 		c.Integrations[id] = in
 	}
@@ -559,6 +563,7 @@ func (in *Integration) verifyInstallations(ctx context.Context, github *GitHub, 
 				return nil, errors.New("choose pull requests, main or both")
 			}
 			r.TrunkRef, r.TrunkStart, r.TrunkEpoch = "", "", ""
+			r.Reporter = Reporter{}
 			r.ID = 0
 			r.ExecutionCredential = r.Account(*i)
 			if r.UseDefault && r.ExecutionCredential != next.DefaultCredential {
@@ -575,6 +580,7 @@ func (in *Integration) verifyInstallations(ctx context.Context, github *GitHub, 
 					if repository.Trunk && repository.Enabled && r.Trunk && r.Enabled {
 						r.TrunkRef, r.TrunkStart = repository.TrunkRef, repository.TrunkStart
 						r.TrunkEpoch = repository.TrunkEpoch
+						r.Reporter = repository.Reporter
 					}
 					unchanged = repository.Project == r.Project && repository.Account(saved) == r.ExecutionCredential && previous.Credentials[r.ExecutionCredential] == key
 					if guard != nil && !unchanged {

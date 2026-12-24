@@ -60,6 +60,7 @@ type workspace struct {
 	HasPR                                        bool
 	Protection                                   *reviews.UnprotectedBranchError
 	Feedback                                     string
+	Deploy                                       *deploymentSetup
 	Blocked, Saved, Discover                     bool
 }
 
@@ -139,7 +140,13 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if r.Method == http.MethodPost {
+	if v.Tab == "repositories" && q.Has("deploy") {
+		g.deploymentSetup(w, r, &v)
+		if r.Method == http.MethodPost && v.Error == "" && v.Deploy.Token == "" {
+			http.Redirect(w, r, "/repositories?deploy="+url.QueryEscape(v.Deploy.Repo.Name), http.StatusSeeOther)
+			return
+		}
+	} else if r.Method == http.MethodPost {
 		if parseForm(w, r, 1<<20) != nil || id == "" || r.PostForm.Get("revision") != rev {
 			v.Error = "Configuration changed or the form expired. Reload before trying again."
 		} else if err := g.changeWorkspace(r, &v); err != nil {
@@ -316,6 +323,7 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 		v.RequestedAction = f.Get("action")
 	}
 	initial := f.Get("step") == ""
+	firstSetup := initial && v.Enabled == 0 && len(names) == 1 && v.Account != "" && v.Projectless[v.Account] && v.Rows[names[0]].Name == ""
 	suggest := initial && v.Account == "" && !slices.ContainsFunc(names, func(name string) bool { return v.Rows[name].Name != "" })
 	v.ChooseProjectless = suggest && v.ChooseProjectless
 	if suggest {
@@ -374,6 +382,10 @@ func (g *Gateway) assignRepositories(r *http.Request, v *workspace) error {
 		before := v.Rows[name]
 		after := before
 		after.Name = name
+		if firstSetup {
+			v.RequestedAction = "enable"
+			after.Trunk = true
+		}
 		if preview || confirm {
 			after.Enabled = v.Action == "enable" || v.Action == "assign" && before.Enabled
 			if v.Action != "disable" {

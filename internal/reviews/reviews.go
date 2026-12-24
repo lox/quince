@@ -39,12 +39,13 @@ type App struct {
 	PrivateKey, WebhookSecret, AmpKey string
 	Projects                          map[string]string
 	Enabled                           bool
-	Trunk                             bool   `json:",omitempty"`
-	SkipPR                            bool   `json:",omitempty"`
-	LocalUser                         string `json:",omitempty"`
-	TrunkRef                          string `json:",omitempty"`
-	TrunkStart                        string `json:",omitempty"`
-	TrunkEpoch                        string `json:",omitempty"`
+	Trunk                             bool     `json:",omitempty"`
+	SkipPR                            bool     `json:",omitempty"`
+	LocalUser                         string   `json:",omitempty"`
+	TrunkRef                          string   `json:",omitempty"`
+	TrunkStart                        string   `json:",omitempty"`
+	TrunkEpoch                        string   `json:",omitempty"`
+	reporter                          Reporter // Deployment settings do not change the review binding.
 	FailOn, Visibility                string
 	TimeoutMinutes                    int
 }
