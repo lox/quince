@@ -98,7 +98,7 @@ var site = template.Must(template.New("site").Funcs(template.FuncMap{
 	"recallRange": func(a, b, total int) recallRange {
 		return recallRange{min(a, b), max(a, b), total}
 	},
-	"costJS": func() string { return urls["/assets/cost.js"] },
+	"asset": func(path string) string { return urls[path] },
 }).Parse(siteHTML + benchHTML))
 
 func init() {

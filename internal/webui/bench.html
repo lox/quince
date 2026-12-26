@@ -1,5 +1,7 @@
 {{define "reportURL"}}https://github.com/lox/quince-bench/tree/29c19a5963989a0fcb19891904b2c856f5331d29/results{{end}}
 
+{{define "anchor"}}<a class="anchor" href="#{{.}}" aria-label="Copy link to this section" title="Copy link"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg><span role="status"></span></a>{{end}}
+
 {{define "tally"}}
 <div class="tally" aria-hidden="true">
 {{range $i := .High}}<img {{if ge $i $.HighWithFixPerJudge}}class="miss"{{end}} src="/assets/quince-mark.svg" alt="" width="32" height="32">{{end}}
@@ -21,7 +23,7 @@
 
 <section class="comparison" id="reviewers">
 <div class="threshold">
-<h2>Recall across {{.Bugs}} known bugs</h2>
+<h2>Recall across {{.Bugs}} known bugs{{template "anchor" "reviewers"}}</h2>
 <div role="radiogroup" aria-label="Count a bug as">
 <label><input type="radio" name="threshold" value="actionable" checked>Actionable</label>
 <label><input type="radio" name="threshold" value="detected">Detected</label>
@@ -79,10 +81,10 @@
 
 {{template "trial" .Trial}}
 
-<section class="breakdown blocking">
+<section class="breakdown blocking" id="blocking">
 {{with .Blocking}}
 <div><div class="kicker">Blocking precision</div>
-<h2>When was a block justified?</h2>
+<h2>When was a block justified?{{template "anchor" "blocking"}}</h2>
 <p>With default settings, Quince would have failed {{.Checks}} checks. A separate AI audit found a reason to block <b>{{.Justified}} of them</b>. Warnings would have been enough for {{.AdviceOnly}} PRs. The evidence was inconclusive for the other {{.Unclear}}.</p></div>
 <table aria-label="Blocking precision audit">
 <thead><tr><th scope="col">What we checked</th><th scope="col">Count</th><th scope="col">Share</th></tr></thead>
@@ -99,8 +101,8 @@
 </details>
 {{end}}</section>
 
-<section class="method">
-<div class="kicker">Methodology</div><h2>What changed in this replay?</h2>
+<section class="method" id="replay">
+<div class="kicker">Methodology</div><h2>What changed in this replay?{{template "anchor" "replay"}}</h2>
 <p>Quince dropped some comments because the reviewer included one line of context before the changed code. We replayed the saved reviews with <a href="https://github.com/lox/quince/commit/{{.Quince}}">Quince {{printf "%.7s" .Quince}}</a>, which trims that line. The default pair recovered three comments and one actionable fix for a medium-severity bug. No high-severity scores or pass/fail decisions changed.</p>
 <p>We kept the original grades, times and costs. The only new work for the two judges was to grade five recovered comments across four PRs.</p>
 <p>We selected {{.PRs}} public PRs from <a href="https://review-bench.ai/methodology/">ReviewBench</a> and checked each known bug against the source or a targeted test. Quince completed {{.Completed}} reviews. All {{.MissedOnFailure}} bugs on the failed review counted as misses.</p>
@@ -112,7 +114,7 @@
 {{define "trial"}}
 <section class="comparison" id="models">
 <div class="kicker">25-PR model trial · 26 December 2026</div>
-<h2>How do other models compare on their own?</h2>
+<h2>How do other models compare on their own?{{template "anchor" "models"}}</h2>
 <p>We gave {{len .Models}} models the same {{.PRs}} pull requests, each as the only reviewer. <b>None clearly beat GPT-6.2 Sol.</b> GPT-6.3 Astra and Gemini 4 Neon found about as many bugs at roughly three and four times the cost.</p>
 <p><b>Don’t compare these scores with the table above.</b> This is a smaller sample with {{.Bugs}} known bugs, chosen to include more high-severity ones.</p>
 <table class="recall" aria-label="Models reviewing 25 pull requests alone">
@@ -154,7 +156,7 @@
 <output id="monthly-cost" for="monthly-reviews" data-mean="{{$mean}}"></output>
 <small id="count-hint" hidden>Enter up to 7 digits without commas.</small>
 </div>
-<script src="{{costJS}}" defer></script>
+<script src="{{asset "/assets/cost.js"}}" defer></script>
 <p>Estimates ranged from $0.21 to $1.05. Nine in ten came in at about $0.67 or less.</p></div>
 <div><table aria-label="Estimated model cost per review by pull request size in US dollars">
 <thead><tr><th scope="col">Lines changed</th><th scope="col">PRs</th><th scope="col">Median</th><th scope="col">Average</th></tr></thead>

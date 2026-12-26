@@ -1451,6 +1451,13 @@
 .site .blocking th { padding-right: 12px; }
 .site .blocking td:last-child { padding-left: 12px; font-weight: 700; }
 .site #cost { scroll-margin-top: 52px; }
+
+/* Copyable section links */
+.site .anchor { position: relative; display: inline-block; margin-left: .3em; font: 600 13px/1 var(--font-sans); letter-spacing: 0; vertical-align: .15em; color: var(--green-700); opacity: 0; transition: opacity .15s; }
+.site .anchor svg { width: 22px; height: 22px; }
+.site h2:hover .anchor, .site .anchor:focus-visible, .site .anchor:has([role=status]:not(:empty)) { opacity: 1; }
+.site .anchor [role=status]:not(:empty) { position: absolute; right: 0; top: calc(100% + 4px); padding: 6px 9px; border-radius: 6px; background: var(--green-900); color: var(--cream); }
+@media (hover: none) { .site .anchor { opacity: .6; } }
 .site #cost tfoot { font-weight: 700; background: var(--green-100); }
 .site #cost th, .site #cost td { padding-inline: clamp(4px, 1vw, 12px); }
 .site #calculator:not([hidden]) {

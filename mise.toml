@@ -8,6 +8,7 @@ run = """
 test -z "$(gofmt -l cmd internal)"
 node --check internal/gateway/assets/workspace.js
 node --check internal/webui/assets/cost.js
+node --check internal/webui/assets/anchor.js
 node --test docs/reviews/pinned-models.test.mjs docs/trunk/quince.test.mjs
 go test -race -vet=all ./...
 go build ./cmd/...
