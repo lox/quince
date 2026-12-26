@@ -139,6 +139,11 @@ identifies the original reviewer code and `quince` the replay. We kept the
 original costs and times. The [21 December baseline](https://github.com/lox/quince-bench/tree/2e9275dc68a9ea6a72ddbfc522c9e327f7c09419/results/2026-12-21/)
 keeps its original scores.
 
+`internal/webui/model-trial.json` holds the
+[25-PR model trial](https://github.com/lox/quince-bench/blob/29c19a5963989a0fcb19891904b2c856f5331d29/results/README.md).
+Each pair lists Fable before Neon. `weak` counts claims graded 0 or 1. The
+trial uses a smaller sample, so keep it separate from the 137-PR table.
+
 When refreshing the snapshot, pin `reportURL` to the same results revision.
 Check the dates, second-review gains and seven-minute fallback against that
 replay. Keep the default pair first: it supplies the homepage price, calculator

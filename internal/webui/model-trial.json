@@ -1,0 +1,113 @@
+{
+  "date": "2026-12-26",
+  "benchmark": "29c19a5963989a0fcb19891904b2c856f5331d29",
+  "judges": [
+    "Claude Fable 5.2",
+    "Gemini 4 Neon"
+  ],
+  "prs": 25,
+  "bugs": 84,
+  "high": 10,
+  "models": [
+    {
+      "model": "Gemini 4 Neon",
+      "effort": "high",
+      "comments": 197,
+      "claims": 276,
+      "meanUSD": 1.78,
+      "hits": [60, 62],
+      "high": [9, 9],
+      "weak": [49, 58]
+    },
+    {
+      "model": "GPT-6.3 Astra",
+      "effort": "medium",
+      "comments": 153,
+      "claims": 176,
+      "meanUSD": 1.11,
+      "hits": [60, 60],
+      "high": [8, 8],
+      "weak": [12, 3]
+    },
+    {
+      "model": "GPT-6.2 Sol",
+      "effort": "medium",
+      "comments": 157,
+      "claims": 177,
+      "meanUSD": 0.4,
+      "hits": [59, 59],
+      "high": [9, 9],
+      "weak": [8, 2]
+    },
+    {
+      "model": "Claude Opus 5.6",
+      "effort": "medium",
+      "comments": 170,
+      "claims": 195,
+      "meanUSD": 1.03,
+      "hits": [49, 51],
+      "high": [9, 9],
+      "weak": [9, 17]
+    },
+    {
+      "model": "Gemini 4 Hydrogen",
+      "effort": "high",
+      "comments": 126,
+      "claims": 167,
+      "meanUSD": 0.84,
+      "hits": [47, 47],
+      "high": [8, 8],
+      "weak": [18, 32]
+    },
+    {
+      "model": "Claude Sonnet 5.6",
+      "effort": "high",
+      "comments": 125,
+      "claims": 143,
+      "meanUSD": 0.52,
+      "hits": [46, 46],
+      "high": [9, 9],
+      "weak": [6, 7]
+    },
+    {
+      "model": "DeepSeek V4.1 Flash",
+      "effort": "high",
+      "comments": 140,
+      "claims": 180,
+      "meanUSD": 0.11,
+      "hits": [46, 46],
+      "high": [8, 8],
+      "weak": [41, 38]
+    },
+    {
+      "model": "Claude Opus 5.5",
+      "effort": "medium",
+      "comments": 80,
+      "claims": 101,
+      "meanUSD": 0.76,
+      "hits": [33, 33],
+      "high": [9, 9],
+      "weak": [11, 19]
+    },
+    {
+      "model": "GLM 5.3 Flash",
+      "effort": "high",
+      "comments": 82,
+      "claims": 96,
+      "meanUSD": 0.08,
+      "hits": [19, 21],
+      "high": [4, 4],
+      "weak": [19, 30]
+    },
+    {
+      "model": "Grok 4.7",
+      "effort": "high",
+      "comments": 50,
+      "claims": 59,
+      "meanUSD": 1.68,
+      "hits": [7, 9],
+      "high": [2, 3],
+      "weak": [28, 27]
+    }
+  ]
+}

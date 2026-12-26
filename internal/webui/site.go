@@ -23,6 +23,9 @@ var snapshot []byte
 //go:embed quince-bench.json
 var baseline []byte
 
+//go:embed model-trial.json
+var modelTrial []byte
+
 type judgeScore struct {
 	Judge      string
 	Hits, High int
@@ -53,6 +56,17 @@ type quinceBench struct {
 		Assessor                                                                     string
 		Claims, Diagnoses, Warranted, Comments, Checks, Justified                    int
 		AdviceOnly, Unclear, JustifiedWithReferenceSeverity, UnauditedAdvisoryClaims int
+	}
+	Trial trial `json:"-"`
+}
+
+type trial struct {
+	PRs, Bugs, High int
+	Models          []struct {
+		Model, Effort    string
+		Comments, Claims int
+		MeanUSD          float64
+		Hits, High, Weak [2]int
 	}
 }
 
@@ -92,6 +106,9 @@ func init() {
 		panic(err)
 	}
 	if err := json.Unmarshal(baseline, &results.Bench); err != nil {
+		panic(err)
+	}
+	if err := json.Unmarshal(modelTrial, &results.Bench.Trial); err != nil {
 		panic(err)
 	}
 }

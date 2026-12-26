@@ -1,4 +1,4 @@
-{{define "reportURL"}}https://github.com/lox/quince-bench/tree/2e9275dc68a9ea6a72ddbfc522c9e327f7c09419/results{{end}}
+{{define "reportURL"}}https://github.com/lox/quince-bench/tree/29c19a5963989a0fcb19891904b2c856f5331d29/results{{end}}
 
 {{define "tally"}}
 <div class="tally" aria-hidden="true">
@@ -77,6 +77,8 @@
 <p>We summed the original reviewer times, including setup and retries, for each completed PR. We didn’t enforce production deadlines. Falling back to Sol alone on the 11 PRs where DeepSeek took over seven minutes leaves 308 actionable fixes for Fable and 304 for Neon. Both still count {{.HighWithFixPerJudge}} high-severity fixes.</p>
 </details></section>
 
+{{template "trial" .Trial}}
+
 <section class="breakdown blocking">
 {{with .Blocking}}
 <div><div class="kicker">Blocking precision</div>
@@ -105,6 +107,39 @@
 <p>The models may have seen these public changes during training. We used two AI judges without human adjudication. We haven’t audited the default pair’s {{.Blocking.UnauditedAdvisoryClaims}} advisory claims or tested clean PRs, so we can’t estimate overall precision or how often Quince blocks a clean change.</p>
 <div class="setup-links"><a href="{{template "reportURL"}}" class="more">Experiment log ↗</a><a href="{{template "reportURL"}}/2026-12-21/">21 December baseline ↗</a></div>
 </section>
+{{end}}
+
+{{define "trial"}}
+<section class="comparison" id="models">
+<div class="kicker">25-PR model trial · 26 December 2026</div>
+<h2>How do other models compare on their own?</h2>
+<p>We gave {{len .Models}} models the same {{.PRs}} pull requests, each as the only reviewer. <b>None clearly beat GPT-6.2 Sol.</b> GPT-6.3 Astra and Gemini 4 Neon found about as many bugs at roughly three and four times the cost.</p>
+<p><b>Don’t compare these scores with the table above.</b> This is a smaller sample with {{.Bugs}} known bugs, chosen to include more high-severity ones.</p>
+<table class="recall" aria-label="Models reviewing 25 pull requests alone">
+<thead><tr><th scope="col">Model</th><th scope="col">Actionable recall</th>
+<th scope="col">High severity</th><th scope="col">Comments</th><th scope="col">Weak claims</th><th scope="col">Est. cost/PR</th></tr></thead>
+<tbody>
+{{range .Models}}
+<tr{{if eq .Model "GPT-6.2 Sol"}} class="default"{{end}}>
+<th scope="row"><b>{{.Model}}</b>{{if eq .Model "GPT-6.2 Sol"}} <span class="badge">Our primary</span>{{end}}
+<span class="second">{{.Effort}} effort</span></th>
+<td data-label="Actionable recall">{{template "recall" (recallRange (index .Hits 0) (index .Hits 1) $.Bugs)}}</td>
+<td data-label="High severity">{{template "recall" (recallRange (index .High 0) (index .High 1) $.High)}}</td>
+<td data-label="Comments">{{.Comments}}</td>
+{{with recallRange (index .Weak 0) (index .Weak 1) .Claims}}
+<td data-label="Weak claims">{{printf "%.0f" (percent .Low .Total)}}–{{printf "%.0f" (percent .High .Total)}}%<small>{{.Low}}–{{.High}}/{{.Total}}</small></td>
+{{end}}
+<td data-label="Est. cost/PR">${{printf "%.2f" .MeanUSD}}</td>
+</tr>
+{{end}}
+</tbody></table>
+<div class="table-key"><span>Ranges show the scores from Fable and Neon. Matching totals appear once.</span><span>Weak claims were wrong, irrelevant or didn’t demonstrate a failure</span></div>
+<details><summary>How we ran the trial</summary>
+<p>We picked {{.PRs}} PRs from Quince Bench in a fixed random order, one per repository owner, including eight with high-severity bugs. We ran seven models once each and reused our saved Sol, Sonnet and DeepSeek reviews. Every model used its default effort, so reasoning budgets differ.</p>
+<p>The sample is too small to separate models that are a few bugs apart. For Astra and Neon, the 95% confidence interval for the difference from Sol includes zero. For the other seven, it stays below zero.</p>
+<p>Fable and Neon judged anonymised claims. Neon also judged its own reviews, crediting itself with 62 fixes where Fable credited 60. Partway through, we gave Neon a tool to check its quotes and format, and reran four ballots it had failed. The tool never assessed its verdicts.</p>
+<p>We estimated costs from recorded tokens at December 2026 API prices, except for DeepSeek, where we used Amp charges. They exclude judging. <a href="{{template "reportURL"}}">Read the full experiment log ↗</a></p>
+</details></section>
 {{end}}
 
 {{define "cost"}}

@@ -7,7 +7,7 @@ import (
 )
 
 func TestPublicBenchmarkPages(t *testing.T) {
-	const report = `https://github.com/lox/quince-bench/tree/2e9275dc68a9ea6a72ddbfc522c9e327f7c09419/results`
+	const report = `https://github.com/lox/quince-bench/tree/29c19a5963989a0fcb19891904b2c856f5331d29/results`
 	const leaderboard = `href="https://review-bench.ai/"`
 	for _, tc := range []struct {
 		path string
@@ -23,6 +23,7 @@ func TestPublicBenchmarkPages(t *testing.T) {
 			"167/189", "113/189", "916 advisory claims",
 			`id="cost"`, "US$0.42 per review", "$0.37", "$0.67", "$1.05", `data-mean="0.4193847647058824"`, `src="/assets/cost.js?v=`,
 			`id="reviewbench-snapshot"`, "21 December 2026", "one local run", "three runs", "OhMyBug", "Qodo",
+			`id="models"`, "None clearly beat GPT-6.2 Sol", "71.4–73.8%", "60–62/84", "18–21%", "49–58/276", "$1.78", "20.0–30.0%", "$1.68",
 			"<td>75.0%</td><td>99.0%</td><td>60.4%</td>",
 		}},
 		{"/benchmarks?metric=cost", []string{`id="reviewbench" open`, "Cost per review", "$0.11"}},
