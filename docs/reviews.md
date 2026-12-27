@@ -31,6 +31,8 @@ In **Reviews**, open **reviews awaiting approval**. Inspect the linked compariso
 
 Changing the review settings or account cancels requests waiting under the old policy. Use **Re-run frozen review** to request approval under the new settings.
 
+Ordinary PR reviews include GitHub’s author association and branch source (`same_repository`, `fork` or `unknown`). Reviewers must apply the same evidence standard regardless of contributor. Content-only reviews omit these facts so a matching push can reuse the review.
+
 ## Ownership and execution authority
 
 The configured GitHub user administers the primary account. Each [GitHub user](onboarding.md#self-service-signup) manages a separate dashboard, connections and review queue. An installation or organisation role alone grants no dashboard access. Existing linked accounts retain their workers and MCP routing without gaining browser access.
@@ -410,6 +412,12 @@ Public threads are refused.
   the check run ID and the job's settings. Both tools report `accepted` (who,
   why and when) once GitHub confirms the owner's acceptance of a blocking
   review's findings, and `accepting` while that confirmation is pending.
+
+Both tools include `contributor` after the live PR check. Its `external` flag means the PR requires approval under the rule above, even if approval has already been granted. After the frozen comparison, `shadow_risk` records a routing experiment. It never starts a reviewer, enters the prompt or sets the check conclusion.
+
+- `level` is `elevated` when a path matches a known area (`access`, `build`, `ci`, `dependencies`, `migrations`, `ownership` or `release`). `areas` lists the matches across both sides of renames, including files without patches. `normal` means no match, not proof of safety.
+- `would_escalate` is true for external PRs with elevated risk. `primary_triggered` records whether the first review independently met the existing two-finding threshold. An absent value means unknown, including reused reviews.
+- To count additional candidates, filter successful reviews for `would_escalate: true` and `primary_triggered: false`. This counts review attempts, not distinct PRs or billed launches. A large comparison may already have started a speculative review.
 
 Times are RFC 3339 UTC. Costs report how many attempts recorded usage, so a
 partial or missing total is visible; a thread's `credits_usd` is null until its

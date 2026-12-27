@@ -424,6 +424,7 @@ func TestReviewToolsAdmitWorkspaceThreadsAndStatuses(t *testing.T) {
 	}
 	// Jobs saved before the single-review presentation included a generated footer.
 	j := reviews.Job{ID: "combined", OwnerID: g.cfg.AmpUserID, App: "quince", RepositoryID: 12, Number: 7, HeadSHA: "abc", Phase: "completed", Conclusion: "failure",
+		Contributor: &reviews.Contributor{Association: "MEMBER", Source: "fork", External: true}, ShadowRisk: &reviews.ShadowRisk{Level: "elevated", Areas: []string{"ci"}, WouldEscalate: true, PrimaryTriggered: new(true)},
 		Escalation: &reviews.Escalation{Added: 1}, Threads: []reviews.Thread{{ID: "T-a", Usage: &reviews.Usage{CostUSD: 0.25}}, {ID: "T-b", Usage: &reviews.Usage{CostUSD: 0.125}}},
 		Result: &reviews.Result{Summary: "Review complete.\n\n_A second reviewer, run because this review found two or more high or critical issues, added 1 finding(s)._", Findings: []reviews.Finding{{Severity: "high"}, {Severity: "high"}, {Severity: "medium"}}}}
 	payload, err := json.Marshal(j)
@@ -436,6 +437,9 @@ func TestReviewToolsAdmitWorkspaceThreadsAndStatuses(t *testing.T) {
 	failed, text := call("private", "get_review", map[string]any{"id": j.ID})
 	var detail reviewDetail
 	if failed || strings.Contains(text, "escalation") || json.Unmarshal([]byte(text), &detail) != nil || detail.Summary != "Review complete." || len(detail.FindingList) != 3 || detail.Cost.CreditsUSD != 0.375 {
+		t.Fatal(text)
+	}
+	if detail.Contributor == nil || detail.Contributor.Source != "fork" || detail.ShadowRisk == nil || !detail.ShadowRisk.WouldEscalate || detail.ShadowRisk.PrimaryTriggered == nil || !*detail.ShadowRisk.PrimaryTriggered {
 		t.Fatal(text)
 	}
 }

@@ -314,6 +314,10 @@ func instructions(j Job) string {
 	if j.ContentOnly || j.Project == Projectless {
 		testing = "Use static inspection only. Never run repository code or tests."
 	}
+	if !j.ContentOnly && j.Contributor != nil {
+		association, _ := json.Marshal(j.Contributor.Association)
+		testing += fmt.Sprintf(" GitHub author association: %s; PR source: %s. Apply the same scrutiny and evidence standard regardless of contributor. Neither fact establishes intent, a defect or its severity.", association, j.Contributor.Source)
+	}
 	if j.ContentOnly {
 		testing += " Review the entire change using only the two tracked snapshots. Ignore history, commit messages, branch names and PR metadata. Check interactions with unchanged callers and anchor each defect to the changed line that caused it."
 	}
