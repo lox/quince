@@ -297,10 +297,10 @@ First fetch the exact base and head commits and check out head %s. Verify HEAD e
 // LocalPrompt reviews a checkout already at head in the working directory,
 // with no repository host access, using production's review instructions.
 // Used by the ReviewBench adapter.
-func LocalPrompt(pr, base, head string, c Context, failOn string) string {
+func LocalPrompt(j Job) string {
 	return fmt.Sprintf(`Review GitHub pull request %s at exactly %s...%s.
 The working directory is the repository already checked out at head %s, with base %s present locally. Use git diff %s...%s for the change. There is no network access to the repository host or its API.
-`, pr, base, head, head, base, base, head) + instructions(Job{Context: c, FailOn: failOn})
+`, j.String(), j.BaseSHA, j.HeadSHA, j.HeadSHA, j.BaseSHA, j.BaseSHA, j.HeadSHA) + instructions(j)
 }
 
 // instructions is everything after the coordinates, shared by production

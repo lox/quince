@@ -30,6 +30,12 @@ records plugin mode `quince` (locally run plugin modes report their base
 mode, `medium`, in the stream, so the stream's label is not checked). Each finding's message is
 `[severity] title: message Suggested fix: suggestion`.
 
+The standard `pr.json` omits contributor facts, so the shared instructions show
+`unknown` for both GitHub author association and PR source. To measure the
+effect of real contributor context, copy the frozen Quince review's `contributor`
+object into `pr.json`, for example `"contributor":{"association":"MEMBER","source":"fork"}`.
+The adapter treats unrecognised values as `unknown` and never looks up live PRs.
+
 Each reviewer can return up to 40 candidates within 512 KiB of JSON. Both modes
 write at most 20 findings to the benchmark output, keeping the most severe.
 The `mode` configuration label picks the reviewer. `quince` (the default)

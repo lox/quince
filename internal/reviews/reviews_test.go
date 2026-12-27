@@ -3268,7 +3268,8 @@ func TestOwnerAcceptsBlockingFindingsOnlyForCurrentHead(t *testing.T) {
 // ReviewBench scores must measure the instructions production reviews use.
 func TestLocalPromptSharesProductionInstructions(t *testing.T) {
 	j := Job{Repository: "lox/repo", Number: 7, BaseSHA: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40), Context: Context{Title: "Title", Body: "Body", BaseRef: "main", HeadRef: "feature"}, FailOn: "high"}
-	production, local := prompt(j), LocalPrompt(j.String(), j.BaseSHA, j.HeadSHA, j.Context, j.FailOn)
+	j.Contributor = &Contributor{Association: "MEMBER", Source: "fork", External: true}
+	production, local := prompt(j), LocalPrompt(j)
 	shared := production[strings.Index(production, "\nFrozen PR context"):]
 	if !strings.HasSuffix(local, shared) || strings.Contains(local, "First fetch") {
 		t.Fatal("ReviewBench prompt diverged from production's review instructions")

@@ -19,6 +19,8 @@ func TestReviewContinuation(t *testing.T) {
 		ok    bool
 	}{
 		{"valid", 1, true},
+		{"member fork", 1, true},
+		{"unknown contributor values", 1, true},
 		{"repair", 2, true},
 		{"invalid twice", 2, false},
 		{"wrong continuation", 2, false},
@@ -46,6 +48,7 @@ case "$*" in
 esac
 echo "$*" >> "$CALLS"
 prompt=$(cat)
+printf '%s' "$prompt" > "$CALLS.prompt"
 answer='{"summary":"ok","findings":[]}'
 case "$*" in
   "threads continue $id "*)
@@ -71,10 +74,29 @@ echo '{"type":"result","is_error":true,"error":"User cancelled"}'
 			t.Setenv("RB_HEAD", "head")
 			t.Setenv("RB_OUT", filepath.Join(dir, "out"))
 			t.Setenv("RB_DIFF", filepath.Join(dir, "diff"))
+			t.Setenv("RB_PR_JSON", filepath.Join(dir, "pr.json"))
+			pr := `{"title":"Update docs"}`
+			want := `GitHub author association: "unknown"; PR source: unknown.`
+			switch tc.name {
+			case "member fork":
+				pr = `{"title":"Update docs","contributor":{"association":"MEMBER","source":"fork","external":true}}`
+				want = `GitHub author association: "MEMBER"; PR source: fork.`
+			case "unknown contributor values":
+				pr = `{"contributor":{"association":"UNLISTED","source":"other"}}`
+			}
+			if err := os.WriteFile(os.Getenv("RB_PR_JSON"), []byte(pr), 0600); err != nil {
+				t.Fatal(err)
+			}
 			if err := os.WriteFile(os.Getenv("RB_DIFF"), nil, 0600); err != nil {
 				t.Fatal(err)
 			}
 			err := run()
+			if tc.ok && tc.calls == 1 {
+				prompt, readErr := os.ReadFile(os.Getenv("CALLS") + ".prompt")
+				if readErr != nil || !strings.Contains(string(prompt), want) {
+					t.Fatalf("missing %s (read error: %v)", want, readErr)
+				}
+			}
 			if _, err := os.Stat(os.Getenv("CALLS") + ".archived"); err != nil {
 				t.Fatal("thread was not archived using the benchmark proxy")
 			}
