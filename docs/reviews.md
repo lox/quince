@@ -188,9 +188,10 @@ preserves the order of ties.
 
 When the first review has two or more high or critical findings on changed lines,
 the service runs a second, independent review in `quince-escalate` with the
-same prompt, within the same job timeout. It discards second-review findings
-that overlap any anchored first-review finding in the same file, even one
-outside the first review's top 20. It publishes the 20 most
+same prompt, within the same job timeout. It discards a second-review finding
+if it overlaps a first-review finding in the same file that is at least as
+severe. A more severe finding is kept alongside the first, so the first
+reviewer's lower rating cannot hide a blocking issue. It publishes the 20 most
 severe remaining findings across both reviews, favoring the first reviewer on
 ties. If the cap displaces a first-review finding, an omission notice replaces
 the first summary. Quince publishes one combined result without attributing

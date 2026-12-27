@@ -144,8 +144,9 @@ esac
 case "$SCENARIO" in full*)
   line=2
   if [ "$id" = "$second" ]; then
-    # Ranking before deduplication would drop the only new critical.
-    OVERLAPS=$(echo "$OVERLAPS" | sed s/high/critical/g)
+    # Repeat the first review's critical on line 2. Ranking before
+    # deduplication would drop the only new critical.
+    OVERLAPS=$(echo "$OVERLAPS" | sed 's/high/critical/g; s/"startLine":1/"startLine":2/g')
     line=3
   fi
   answer="{\"summary\":\"full\",\"findings\":[${OVERLAPS}${h}4},$(echo "$h" | sed s/high/critical/)${line}}]}";;
@@ -235,10 +236,10 @@ printf '{"type":"result","session_id":"%s","result":"%s"}\n' "$id" "$(printf %s 
 			for i, f := range capture.Findings {
 				mode, line := reviews.ReviewMode, 1
 				if i >= 22 {
-					mode = reviews.EscalationMode
+					mode, line = reviews.EscalationMode, 2
 				}
 				if i%22 == 21 {
-					line = 2 + i/22
+					line++
 				}
 				if f.Producer != mode || f.StartLine != line || f.EndLine != line {
 					t.Fatalf("candidate %d: %+v", i, f)

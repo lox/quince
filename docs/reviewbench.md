@@ -37,9 +37,9 @@ is the first reviewer alone. `quince-pair` is what production runs: when the
 first review finds two or more high or critical issues on changed lines, the
 `quince-escalate` mode reviews the PR again. The adapter uses the same
 [merge rules as production](reviews.md#escalation): it removes second-review
-findings that overlap the first review, then keeps the 20 most severe findings
-across both reviews, favoring the first on ties. The container's time limit
-stands in for the production job timeout. If the second
+findings that overlap an equally or more severe first finding, then keeps the
+20 most severe findings across both reviews, favoring the first on ties. The
+container's time limit stands in for the production job timeout. If the second
 reviewer fails or stalls, the first review is kept. Unlike production, the second
 reviewer never starts early on large diffs, so paired runs can take longer.
 Set `RB_AMP_LOG_FILE` to keep
@@ -83,7 +83,8 @@ anchored `quince` findings followed by any `quince-escalate`
 findings, each in reviewer order. A skipped or failed reviewer contributes none.
 
 Count a second finding as an overlap if its inclusive line range intersects
-any first finding in the same file, even one missing from the published set.
+any first finding in the same file that is at least as severe, even one missing
+from the published set.
 Then compare the remaining findings with the published file by location and
 message, counting duplicates and ignoring `producer`. Unmatched candidates
 lost to the publication cap.
