@@ -245,8 +245,9 @@ func changedLines(changed map[string]map[int]bool) int {
 	return n
 }
 
-// Merge keeps the most severe anchored findings, preferring the first
-// reviewer on ties and overlaps. It counts only published second findings.
+// Merge keeps the most severe anchored findings, preferring the first reviewer
+// on ties. It drops a second finding that overlaps a first finding at least as
+// severe. It counts only published second findings.
 func Merge(first, second Result) (Result, int) {
 	type candidate struct {
 		Finding
@@ -259,7 +260,8 @@ func Merge(first, second Result) (Result, int) {
 	end := func(f Finding) int { return max(f.EndLine, f.StartLine) }
 	for _, f := range second.Findings {
 		if slices.ContainsFunc(first.Findings, func(o Finding) bool {
-			return o.Path == f.Path && o.StartLine <= end(f) && f.StartLine <= end(o)
+			return o.Path == f.Path && o.StartLine <= end(f) && f.StartLine <= end(o) &&
+				severityRank(o.Severity) >= severityRank(f.Severity)
 		}) {
 			continue
 		}

@@ -969,15 +969,48 @@ func TestMergeFullReview(t *testing.T) {
 	for _, f := range result.Findings {
 		titles = append(titles, f.Title)
 	}
-	want := []string{"New", "18", "19"}
-	for i := range 17 {
+	want := []string{"Overlap below cutoff", "Overlap", "New", "18", "19"}
+	for i := range 15 {
 		want = append(want, strconv.Itoa(i))
 	}
-	if result.Summary != "_3 finding(s) omitted to keep the 20 most severe findings._" {
+	if result.Summary != "_5 finding(s) omitted to keep the 20 most severe findings._" {
 		t.Fatalf("expected only the omission notice, got %q", result.Summary)
 	}
-	if !slices.Equal(titles, want) || added != 1 || conclusion != "failure" {
+	if !slices.Equal(titles, want) || added != 3 || conclusion != "failure" {
 		t.Fatalf("findings %v, added %d, conclusion %s, summary %q", titles, added, conclusion, result.Summary)
+	}
+}
+
+func TestMergeKeepsMoreSevereOverlap(t *testing.T) {
+	t.Parallel()
+	first := Result{Findings: []Finding{
+		{Path: "main.go", StartLine: 3, EndLine: 5, Severity: "medium", Title: "medium"},
+		{Path: "main.go", StartLine: 5, EndLine: 8, Severity: "high", Title: "high"},
+	}}
+	for _, tc := range []struct {
+		name       string
+		start, end int
+		severity   string
+		want       []string
+	}{
+		{"less severe", 3, 4, "low", []string{"high", "medium"}},
+		{"equally severe", 3, 4, "medium", []string{"high", "medium"}},
+		{"more severe", 3, 4, "high", []string{"high", "second", "medium"}},
+		{"more severe than only one overlap", 4, 6, "high", []string{"high", "medium"}},
+		{"more severe than every overlap", 4, 6, "critical", []string{"second", "high", "medium"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			second := Result{Findings: []Finding{{Path: "main.go", StartLine: tc.start, EndLine: tc.end, Severity: tc.severity, Title: "second"}}}
+			result, added := Merge(first, second)
+			var titles []string
+			for _, f := range result.Findings {
+				titles = append(titles, f.Title)
+			}
+			if !slices.Equal(titles, tc.want) || added != len(tc.want)-2 {
+				t.Fatalf("findings %v, added %d, want %v", titles, added, tc.want)
+			}
+		})
 	}
 }
 
