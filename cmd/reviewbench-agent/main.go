@@ -59,7 +59,10 @@ func run() (err error) {
 		return fmt.Errorf("unknown mode %q", variant)
 	}
 
-	var pr struct{ Title, Body string }
+	var pr struct {
+		Title, Body string
+		Contributor *reviews.Contributor
+	}
 	if b, err := os.ReadFile(cmp(env("RB_PR_JSON"), "/work/pr/pr.json")); err == nil {
 		_ = json.Unmarshal(b, &pr)
 	}
@@ -68,6 +71,18 @@ func run() (err error) {
 		return err
 	}
 	text := reviews.LocalPrompt(fmt.Sprintf("%s#%d", env("RB_NWO"), number), env("RB_BASE"), env("RB_HEAD"), reviews.Context{Title: pr.Title, Body: pr.Body}, failOn)
+	// Only enriched, offline replays opt into the contributor experiment.
+	if c := pr.Contributor; c != nil {
+		switch c.Association {
+		case "COLLABORATOR", "CONTRIBUTOR", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", "MEMBER", "NONE", "OWNER":
+		default:
+			c.Association = "unknown"
+		}
+		if c.Source != "fork" && c.Source != "same_repository" {
+			c.Source = "unknown"
+		}
+		text = fmt.Sprintf("GitHub author association: %q; PR source: %s. Apply the same scrutiny and evidence standard regardless of contributor. Neither fact establishes intent, a defect or its severity.\n", c.Association, c.Source) + text
+	}
 
 	// The ReviewBench run reports which labels never appear in our output.
 	fmt.Fprintf(os.Stderr, "agent: mode=%s fail-on=%s\n", variant, failOn)

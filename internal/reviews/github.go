@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptrace"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -346,7 +347,10 @@ func (g *githubSession) createCheck(ctx context.Context, j Job) (int64, error) {
 func (g *githubSession) changed(ctx context.Context, j *Job) (map[string]map[int]bool, error) {
 	var comparison struct {
 		MergeBase struct{ SHA string } `json:"merge_base_commit"`
-		Files     []struct{ Filename, Patch string }
+		Files     []struct {
+			Filename, Patch string
+			Previous        string `json:"previous_filename"`
+		}
 	}
 	// Unlike pulls/files this is frozen to the stored base/head pair, even if
 	// the PR base moves between the state check and annotation publication.
@@ -367,10 +371,53 @@ func (g *githubSession) changed(ctx context.Context, j *Job) (map[string]map[int
 		j.MergeBase = comparison.MergeBase.SHA
 	}
 	lines := map[string]map[int]bool{}
+	var areas []string
 	for _, file := range comparison.Files {
 		lines[file.Filename] = ChangedLines(file.Patch)
+		if j.Contributor != nil && j.ShadowRisk == nil {
+			for _, name := range []string{file.Filename, file.Previous} {
+				areas = append(areas, riskAreas(name)...)
+			}
+		}
+	}
+	if j.Contributor != nil && j.ShadowRisk == nil {
+		slices.Sort(areas)
+		level := "normal"
+		if len(areas) > 0 {
+			level = "elevated"
+		}
+		j.ShadowRisk = &ShadowRisk{Level: level, Areas: slices.Compact(areas), WouldEscalate: j.Contributor.External && len(areas) > 0}
 	}
 	return lines, nil
+}
+
+// Use path components rather than substring matches (e.g. author.go is not auth).
+func riskAreas(name string) []string {
+	name = strings.ToLower(name)
+	var areas []string
+	switch path.Base(name) {
+	case "go.mod", "go.sum", "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "cargo.toml", "cargo.lock", "requirements.txt", "pyproject.toml", "poetry.lock", "uv.lock", "gemfile", "gemfile.lock":
+		areas = append(areas, "dependencies")
+	case "dockerfile", "makefile", "jenkinsfile", ".gitlab-ci.yml", "action.yml", "action.yaml":
+		areas = append(areas, "build")
+	case "codeowners":
+		areas = append(areas, "ownership")
+	}
+	if strings.HasPrefix(name, ".github/workflows/") || strings.HasPrefix(name, ".github/actions/") || strings.HasPrefix(name, ".buildkite/") || strings.HasPrefix(name, ".circleci/") {
+		areas = append(areas, "ci")
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		stem, _, _ := strings.Cut(part, ".")
+		switch stem {
+		case "auth", "authentication", "authorization", "authz", "oauth", "permissions", "secrets", "credentials":
+			areas = append(areas, "access")
+		case "deploy", "deployment", "release", "publish":
+			areas = append(areas, "release")
+		case "migrations", "migration":
+			areas = append(areas, "migrations")
+		}
+	}
+	return areas
 }
 
 func (g *githubSession) finish(ctx context.Context, j Job, conclusion, message string) error {

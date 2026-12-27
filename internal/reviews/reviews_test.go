@@ -125,8 +125,9 @@ type fakeGitHub struct {
 	sharedApp                   bool
 	rejectCreate, rejectPublish int
 	// bigFile adds a file with this many added lines to the comparison.
-	bigFile  int
-	wantBase string
+	bigFile    int
+	extraFiles []map[string]string
+	wantBase   string
 	// onToken runs on each installation token request; true fails it with a 503.
 	onToken func() bool
 	// onConclude runs, unlocked, before each check update with a conclusion.
@@ -225,6 +226,9 @@ func newGitHub(t *testing.T) (*fakeGitHub, *GitHub) {
 				t.Error("comparison not pinned")
 			}
 			files := []any{map[string]string{"filename": "main.go", "patch": "@@ -2,3 +2,4 @@\n context\n-old\n+new\n+other\n context"}}
+			for _, file := range f.extraFiles {
+				files = append(files, file)
+			}
 			if f.bigFile > 0 {
 				files = append(files, map[string]string{"filename": "big.go", "patch": fmt.Sprintf("@@ -0,0 +1,%d @@\n", f.bigFile) + strings.Repeat("+line\n", f.bigFile)})
 			}
@@ -658,6 +662,70 @@ func TestGitHubAppJWT(t *testing.T) {
 	}
 }
 
+func TestShadowRisk(t *testing.T) {
+	for _, tc := range []struct {
+		name                       string
+		head                       int64
+		association, source, level string
+		files                      []map[string]string
+		areas                      []string
+		external, would            bool
+	}{
+		{"member fork", 55, "MEMBER", "fork", "elevated", []map[string]string{{"filename": "archive.yml", "previous_filename": ".github/workflows/test.yml"}, {"filename": "lib/go.mod"}, {"filename": "lib/go.sum"}}, []string{"ci", "dependencies"}, true, true},
+		{"same repo member", 44, "MEMBER", "same_repository", "elevated", []map[string]string{{"filename": ".github/workflows/release.yml"}}, []string{"ci", "release"}, false, false},
+		{"external normal", 44, "CONTRIBUTOR", "same_repository", "normal", []map[string]string{{"filename": "author.go"}}, nil, true, false},
+		{"missing source", 0, "OWNER", "unknown", "elevated", []map[string]string{{"filename": "internal/auth/session.go"}}, []string{"access"}, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			f, gh := newGitHub(t)
+			f.extraFiles = tc.files
+			amp := &fakeAmp{execute: func(_ context.Context, _ string, j Job, onThread func(string) error) (string, error) {
+				baseline := j
+				baseline.Contributor, baseline.ShadowRisk = nil, nil
+				if prompt(j) != prompt(baseline) || sourcePrompt(j, "https://example.org") != sourcePrompt(baseline, "https://example.org") {
+					t.Error("shadow metadata changed the production prompt")
+				}
+				return `{"summary":"Clean","findings":[]}`, onThread(testThread)
+			}}
+			s, _, _, _ := fixtureService(t, "owner", amp, gh, semaphore.NewWeighted(2))
+			a := fixtureApp(t, "lox")
+			if err := s.Save(ctx, a); err != nil {
+				t.Fatal(err)
+			}
+			p := fixturePull("lox/repo", 44)
+			deliver(t, s, a, p, "original", "pull_request", "opened", nil)
+			p.Head.Repo.ID, p.Association, p.User.Login = tc.head, tc.association, "visitor-login"
+			f.pulls["lox/repo"] = p
+			if err := s.Step(ctx); err != nil {
+				t.Fatal(err)
+			}
+			j := history(t, s)[0]
+			if tc.external {
+				if j.Status != "unapproved" || j.ShadowRisk != nil || f.created != 0 {
+					t.Fatal("reviewed before approval")
+				}
+				if err := s.Approve(ctx, j.ID, j.HeadSHA); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.Step(ctx); err != nil {
+					t.Fatal(err)
+				}
+				j = history(t, s)[0]
+			}
+			r := j.ShadowRisk
+			risk, _ := json.Marshal(r)
+			t.Logf("contributor=%+v risk=%s modes=%v conclusion=%s", j.Contributor, risk, amp.modes, j.Conclusion)
+			if j.Contributor == nil || j.Contributor.Association != tc.association || j.Contributor.Source != tc.source || j.Contributor.External != tc.external || r == nil || r.Level != tc.level || !slices.Equal(r.Areas, tc.areas) || r.WouldEscalate != tc.would || r.PrimaryTriggered == nil || *r.PrimaryTriggered {
+				t.Fatal("wrong risk record")
+			}
+			if !slices.Equal(amp.modes, []string{ReviewMode}) || j.Status != "succeeded" || f.checks[j.CheckID]["conclusion"] != "success" {
+				t.Fatal("shadow risk affected dispatch or publication")
+			}
+		})
+	}
+}
+
 func TestExternalApproval(t *testing.T) {
 	ctx := t.Context()
 	f, gh := newGitHub(t)
@@ -1086,6 +1154,10 @@ func TestEscalationAddsSecondReviewerFindings(t *testing.T) {
 			if (j.Previous != nil) != (tc.previous != "") {
 				t.Fatalf("previous review %+v", j.Previous)
 			}
+			wantTrigger := tc.wantEscalated != nil && !tc.wantEscalated.Unneeded
+			if j.ShadowRisk == nil || j.ShadowRisk.PrimaryTriggered == nil || *j.ShadowRisk.PrimaryTriggered != wantTrigger {
+				t.Fatalf("expected primary trigger %v, got %+v", wantTrigger, j.ShadowRisk)
+			}
 			titles := []string{}
 			for _, f := range j.Result.Findings {
 				titles = append(titles, f.Title)
@@ -1226,6 +1298,9 @@ func TestRestartDuringEscalationPublishesFirstReview(t *testing.T) {
 	amp.stopped = true
 	amp.mu.Unlock()
 	j := maintain("succeeded")
+	if j.ShadowRisk == nil || j.ShadowRisk.PrimaryTriggered == nil || !*j.ShadowRisk.PrimaryTriggered {
+		t.Fatal("recovery lost the primary escalation decision")
+	}
 	f.mu.Lock()
 	output := f.checks[j.CheckID]["output"].(map[string]any)
 	f.mu.Unlock()
@@ -3229,6 +3304,7 @@ func TestOwnerAcceptsBlockingFindingsOnlyForCurrentHead(t *testing.T) {
 // ReviewBench scores must measure the instructions production reviews use.
 func TestLocalPromptSharesProductionInstructions(t *testing.T) {
 	j := Job{Repository: "lox/repo", Number: 7, BaseSHA: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40), Context: Context{Title: "Title", Body: "Body", BaseRef: "main", HeadRef: "feature"}, FailOn: "high"}
+	j.Contributor = &Contributor{Association: "MEMBER", Source: "fork", External: true}
 	production, local := prompt(j), LocalPrompt(j.String(), j.BaseSHA, j.HeadSHA, j.Context, j.FailOn)
 	shared := production[strings.Index(production, "\nFrozen PR context"):]
 	if !strings.HasSuffix(local, shared) || strings.Contains(local, "First fetch") {

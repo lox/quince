@@ -36,6 +36,7 @@ var superseded = outcome{status: store.ReviewCancelled, message: "PR is closed, 
 // the outcome could not be saved; the last checkpoint is left for recovery.
 func (s *Service) review(ctx context.Context, a App, j *Job, stop *atomic.Bool) error {
 	j.Escalation = nil
+	j.Contributor, j.ShadowRisk = nil, nil
 	o, changed := s.prepare(ctx, a, j)
 	if o.status == "" {
 		r := &reviewRun{s: s, ctx: ctx, a: a, j: j, gh: o.gh}
@@ -83,7 +84,15 @@ func (s *Service) prepare(ctx context.Context, a App, j *Job) (outcome, map[stri
 				return failed(gh, incomplete), nil
 			}
 		}
-		if !p.trusted() && j.ApprovedAt == 0 {
+		source := "unknown"
+		if p.Head.Repo.ID == p.Base.Repo.ID {
+			source = "same_repository"
+		} else if p.Head.Repo.ID != 0 {
+			source = "fork"
+		}
+		external := !p.trusted()
+		j.Contributor = &Contributor{Association: p.Association, Source: source, External: external}
+		if external && j.ApprovedAt == 0 {
 			// A recovered check cannot stay in progress while waiting for an owner.
 			if j.CheckID != 0 {
 				return outcome{status: store.ReviewCancelled, message: "Contributor requires approval. Request a fresh review.", gh: gh}, nil
@@ -200,17 +209,26 @@ func (r *reviewRun) run(changed map[string]map[int]bool) outcome {
 	first, omitted := snapshot.anchor(result, changed)
 	result = first.Single()
 	conclusion := result.conclusion(j.FailOn)
-	escalated := Escalate(first) && (second != nil || timeToEscalate())
+	triggered := Escalate(first)
+	escalated := triggered && (second != nil || timeToEscalate())
+	r.mu.Lock()
+	if j.ShadowRisk != nil {
+		// An early reviewer may still hold the original snapshot.
+		risk := *j.ShadowRisk
+		risk.PrimaryTriggered = &triggered
+		j.ShadowRisk = &risk
+	}
 	if escalated {
 		// Save the first review so restart recovery can publish it alone.
 		// Keep the full candidate set in memory only, for overlap detection.
-		r.mu.Lock()
 		j.Result, j.Conclusion, j.Omitted = &result, conclusion, omitted
 		if j.Escalation == nil {
 			j.Escalation = &Escalation{}
 		}
-		err := r.s.checkpoint(ctx, j, "escalating")
-		r.mu.Unlock()
+		err = r.s.checkpoint(ctx, j, "escalating")
+	}
+	r.mu.Unlock()
+	if escalated {
 		if err != nil {
 			return failed(gh, incomplete)
 		}
@@ -265,7 +283,7 @@ func (r *reviewRun) run(changed map[string]map[int]bool) outcome {
 		}
 	}
 	j.Result = &result
-	if j.ContentOnly && j.Omitted == 0 && len(result.Findings) < maxPublished && (!Escalate(first) || escalated && j.Escalation.Error == "") {
+	if j.ContentOnly && j.Omitted == 0 && len(result.Findings) < maxPublished && (!triggered || escalated && j.Escalation.Error == "") {
 		j.ResultDigest = hash(j.Result)
 	}
 	return r.s.complete(ctx, gh, j)

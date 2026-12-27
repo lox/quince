@@ -279,6 +279,9 @@ func TestTrunkReview(t *testing.T) {
 	}
 	deliver(t, s, a, p, "review", "pull_request", "opened", nil)
 	pr := step()
+	if pr.Contributor == nil || pr.ShadowRisk == nil || strings.Contains(instructions(pr), "GitHub author association") || pr.PolicyDigest != SnapshotPolicyDigest(pr.FailOn) {
+		t.Fatal("PR shadow metadata missing or changed snapshot policy")
+	}
 	if pr.ReusedFrom != "" || len(amp.modes) != 6 {
 		t.Fatal("local receipt satisfied a PR check")
 	}

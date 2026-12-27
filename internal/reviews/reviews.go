@@ -66,6 +66,21 @@ func hash(v any) string {
 // Context is the PR description and refs frozen at intake, treated as untrusted.
 type Context struct{ Title, Body, BaseRef, HeadRef string }
 
+// Contributor records GitHub's live PR metadata, not an assessment of intent.
+type Contributor struct {
+	Association string `json:"association"`
+	Source      string `json:"source"`
+	External    bool   `json:"external"`
+}
+
+// ShadowRisk describes a proposed extra review, never a dispatch instruction.
+type ShadowRisk struct {
+	Level            string   `json:"level"`
+	Areas            []string `json:"areas,omitempty"`
+	WouldEscalate    bool     `json:"would_escalate"`
+	PrimaryTriggered *bool    `json:"primary_triggered,omitempty"`
+}
+
 // Thread records each execution attempt, including cleanup and separate costs.
 type Thread struct {
 	ID         string
@@ -109,9 +124,11 @@ type Job struct {
 	LocalThread                           string         `json:",omitempty"`
 	NoChange                              bool           `json:",omitempty"`
 	BaseSHA, HeadSHA, Project             string
-	MergeBase                             string `json:",omitempty"`
-	Author                                string `json:",omitempty"`
-	ApprovedAt                            int64  `json:",omitempty"`
+	MergeBase                             string       `json:",omitempty"`
+	Author                                string       `json:",omitempty"`
+	ApprovedAt                            int64        `json:",omitempty"`
+	Contributor                           *Contributor `json:",omitempty"`
+	ShadowRisk                            *ShadowRisk  `json:",omitempty"`
 	Context                               Context
 	Event, Delivery, Status, Phase, Error string
 	CheckID                               int64
@@ -531,6 +548,7 @@ func (s *Service) enqueue(ctx context.Context, a App, j Job) error {
 		}
 	}
 	j.Author, j.ApprovedAt = "", 0
+	j.Contributor, j.ShadowRisk = nil, nil
 	j.ID, j.App, j.OwnerID, j.Binding = rand.Text(), a.ID, s.owner, a.binding()
 	j.InstallationID, j.Project = a.InstallationID, a.Projects[strings.ToLower(j.Repository)]
 	j.Status, j.Created, j.Revision = store.ReviewQueued, time.Now().UnixNano(), 1

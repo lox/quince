@@ -49,6 +49,9 @@ type reviewSummary struct {
 	Started     string         `json:"started,omitempty"`
 	Completed   string         `json:"completed,omitempty"`
 	Cost        reviewCost     `json:"cost"`
+
+	Contributor *reviews.Contributor `json:"contributor,omitempty"`
+	ShadowRisk  *reviews.ShadowRisk  `json:"shadow_risk,omitempty"`
 }
 
 // Attempts with usage below attempts means the totals are partial.
@@ -215,6 +218,7 @@ func summarizeReview(j reviews.Job) reviewSummary {
 	v := reviewSummary{ID: j.ID, Repository: j.Repository, Number: j.Number, HeadSHA: j.HeadSHA, Status: j.Status, Phase: j.Phase, Error: j.Error, Conclusion: j.Conclusion,
 		Kind: j.Kind, BaseRef: j.Context.BaseRef, HeadRef: j.Context.HeadRef, BaseSHA: j.BaseSHA,
 		ContentOnly: j.ContentOnly, ReusedFrom: j.ReusedFrom, LocalThread: j.LocalThread, NoChange: j.NoChange,
+		Contributor: j.Contributor, ShadowRisk: j.ShadowRisk,
 		Created: reviewInstant(time.Unix(0, j.Created)),
 		Cost:    reviewCost{CreditsUSD: c.Credits, ProviderEstimateUSD: c.ProviderEstimate, Attempts: len(j.Threads), AttemptsWithUsage: c.Known, AttemptsWithEstimate: c.Estimates}}
 	// Created and Started are nanoseconds; Completed and Accepted.At are seconds.
