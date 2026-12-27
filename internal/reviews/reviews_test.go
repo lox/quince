@@ -681,10 +681,10 @@ func TestShadowRisk(t *testing.T) {
 			f, gh := newGitHub(t)
 			f.extraFiles = tc.files
 			amp := &fakeAmp{execute: func(_ context.Context, _ string, j Job, onThread func(string) error) (string, error) {
-				for _, text := range []string{prompt(j), sourcePrompt(j, "https://example.org")} {
-					if !strings.Contains(text, tc.association) || !strings.Contains(text, tc.source) || strings.Contains(text, "visitor-login") || strings.Contains(text, "would_escalate") {
-						t.Error("wrong contributor context")
-					}
+				baseline := j
+				baseline.Contributor, baseline.ShadowRisk = nil, nil
+				if prompt(j) != prompt(baseline) || sourcePrompt(j, "https://example.org") != sourcePrompt(baseline, "https://example.org") {
+					t.Error("shadow metadata changed the production prompt")
 				}
 				return `{"summary":"Clean","findings":[]}`, onThread(testThread)
 			}}
@@ -716,7 +716,7 @@ func TestShadowRisk(t *testing.T) {
 			r := j.ShadowRisk
 			risk, _ := json.Marshal(r)
 			t.Logf("contributor=%+v risk=%s modes=%v conclusion=%s", j.Contributor, risk, amp.modes, j.Conclusion)
-			if j.Contributor == nil || j.Contributor.External != tc.external || r == nil || r.Level != tc.level || !slices.Equal(r.Areas, tc.areas) || r.WouldEscalate != tc.would || r.PrimaryTriggered == nil || *r.PrimaryTriggered {
+			if j.Contributor == nil || j.Contributor.Association != tc.association || j.Contributor.Source != tc.source || j.Contributor.External != tc.external || r == nil || r.Level != tc.level || !slices.Equal(r.Areas, tc.areas) || r.WouldEscalate != tc.would || r.PrimaryTriggered == nil || *r.PrimaryTriggered {
 				t.Fatal("wrong risk record")
 			}
 			if !slices.Equal(amp.modes, []string{ReviewMode}) || j.Status != "succeeded" || f.checks[j.CheckID]["conclusion"] != "success" {
@@ -1265,6 +1265,9 @@ func TestRestartDuringEscalationPublishesFirstReview(t *testing.T) {
 	amp.stopped = true
 	amp.mu.Unlock()
 	j := maintain("succeeded")
+	if j.ShadowRisk == nil || j.ShadowRisk.PrimaryTriggered == nil || !*j.ShadowRisk.PrimaryTriggered {
+		t.Fatal("recovery lost the primary escalation decision")
+	}
 	f.mu.Lock()
 	output := f.checks[j.CheckID]["output"].(map[string]any)
 	f.mu.Unlock()
@@ -3269,7 +3272,7 @@ func TestOwnerAcceptsBlockingFindingsOnlyForCurrentHead(t *testing.T) {
 func TestLocalPromptSharesProductionInstructions(t *testing.T) {
 	j := Job{Repository: "lox/repo", Number: 7, BaseSHA: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40), Context: Context{Title: "Title", Body: "Body", BaseRef: "main", HeadRef: "feature"}, FailOn: "high"}
 	j.Contributor = &Contributor{Association: "MEMBER", Source: "fork", External: true}
-	production, local := prompt(j), LocalPrompt(j)
+	production, local := prompt(j), LocalPrompt(j.String(), j.BaseSHA, j.HeadSHA, j.Context, j.FailOn)
 	shared := production[strings.Index(production, "\nFrozen PR context"):]
 	if !strings.HasSuffix(local, shared) || strings.Contains(local, "First fetch") {
 		t.Fatal("ReviewBench prompt diverged from production's review instructions")

@@ -297,10 +297,10 @@ First fetch the exact base and head commits and check out head %s. Verify HEAD e
 // LocalPrompt reviews a checkout already at head in the working directory,
 // with no repository host access, using production's review instructions.
 // Used by the ReviewBench adapter.
-func LocalPrompt(j Job) string {
+func LocalPrompt(pr, base, head string, c Context, failOn string) string {
 	return fmt.Sprintf(`Review GitHub pull request %s at exactly %s...%s.
 The working directory is the repository already checked out at head %s, with base %s present locally. Use git diff %s...%s for the change. There is no network access to the repository host or its API.
-`, j.String(), j.BaseSHA, j.HeadSHA, j.HeadSHA, j.BaseSHA, j.BaseSHA, j.HeadSHA) + instructions(j)
+`, pr, base, head, head, base, base, head) + instructions(Job{Context: c, FailOn: failOn})
 }
 
 // instructions is everything after the coordinates, shared by production
@@ -313,10 +313,6 @@ func instructions(j Job) string {
 	testing := "Only when running code would settle one specific suspected defect, and only when safe, run the narrowest test, such as one named test in one package."
 	if j.ContentOnly || j.Project == Projectless {
 		testing = "Use static inspection only. Never run repository code or tests."
-	}
-	if !j.ContentOnly && j.Contributor != nil {
-		association, _ := json.Marshal(j.Contributor.Association)
-		testing += fmt.Sprintf(" GitHub author association: %s; PR source: %s. Apply the same scrutiny and evidence standard regardless of contributor. Neither fact establishes intent, a defect or its severity.", association, j.Contributor.Source)
 	}
 	if j.ContentOnly {
 		testing += " Review the entire change using only the two tracked snapshots. Ignore history, commit messages, branch names and PR metadata. Check interactions with unchanged callers and anchor each defect to the changed line that caused it."

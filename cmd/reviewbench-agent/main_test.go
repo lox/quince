@@ -93,8 +93,15 @@ echo '{"type":"result","is_error":true,"error":"User cancelled"}'
 			err := run()
 			if tc.ok && tc.calls == 1 {
 				prompt, readErr := os.ReadFile(os.Getenv("CALLS") + ".prompt")
-				if readErr != nil || !strings.Contains(string(prompt), want) {
-					t.Fatalf("missing %s (read error: %v)", want, readErr)
+				if readErr != nil {
+					t.Fatal(readErr)
+				}
+				if tc.name == "valid" {
+					if strings.Contains(string(prompt), "GitHub author association") {
+						t.Fatal("standard benchmark exposed contributor context")
+					}
+				} else if !strings.Contains(string(prompt), want) {
+					t.Fatalf("missing %s", want)
 				}
 			}
 			if _, err := os.Stat(os.Getenv("CALLS") + ".archived"); err != nil {

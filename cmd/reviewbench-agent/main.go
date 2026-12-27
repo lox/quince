@@ -61,29 +61,28 @@ func run() (err error) {
 
 	var pr struct {
 		Title, Body string
-		Contributor reviews.Contributor
+		Contributor *reviews.Contributor
 	}
 	if b, err := os.ReadFile(cmp(env("RB_PR_JSON"), "/work/pr/pr.json")); err == nil {
 		_ = json.Unmarshal(b, &pr)
-	}
-	// Standard ReviewBench cases omit contributor facts. Enriched replays
-	// can supply the contributor object from a frozen Quince review.
-	switch pr.Contributor.Association {
-	case "COLLABORATOR", "CONTRIBUTOR", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", "MEMBER", "NONE", "OWNER":
-	default:
-		pr.Contributor.Association = "unknown"
-	}
-	if pr.Contributor.Source != "fork" && pr.Contributor.Source != "same_repository" {
-		pr.Contributor.Source = "unknown"
 	}
 	diff, err := os.ReadFile(cmp(env("RB_DIFF"), "/work/pr/diff.patch"))
 	if err != nil {
 		return err
 	}
-	text := reviews.LocalPrompt(reviews.Job{
-		Repository: env("RB_NWO"), Number: number, BaseSHA: env("RB_BASE"), HeadSHA: env("RB_HEAD"),
-		Context: reviews.Context{Title: pr.Title, Body: pr.Body}, Contributor: &pr.Contributor, FailOn: failOn,
-	})
+	text := reviews.LocalPrompt(fmt.Sprintf("%s#%d", env("RB_NWO"), number), env("RB_BASE"), env("RB_HEAD"), reviews.Context{Title: pr.Title, Body: pr.Body}, failOn)
+	// Only enriched, offline replays opt into the contributor experiment.
+	if c := pr.Contributor; c != nil {
+		switch c.Association {
+		case "COLLABORATOR", "CONTRIBUTOR", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", "MEMBER", "NONE", "OWNER":
+		default:
+			c.Association = "unknown"
+		}
+		if c.Source != "fork" && c.Source != "same_repository" {
+			c.Source = "unknown"
+		}
+		text = fmt.Sprintf("GitHub author association: %q; PR source: %s. Apply the same scrutiny and evidence standard regardless of contributor. Neither fact establishes intent, a defect or its severity.\n", c.Association, c.Source) + text
+	}
 
 	// The ReviewBench run reports which labels never appear in our output.
 	fmt.Fprintf(os.Stderr, "agent: mode=%s fail-on=%s\n", variant, failOn)

@@ -31,7 +31,7 @@ In **Reviews**, open **reviews awaiting approval**. Inspect the linked compariso
 
 Changing the review settings or account cancels requests waiting under the old policy. Use **Re-run frozen review** to request approval under the new settings.
 
-Ordinary PR reviews include GitHub’s author association and branch source (`same_repository`, `fork` or `unknown`). Reviewers must apply the same evidence standard regardless of contributor. Content-only reviews omit these facts so a matching push can reuse the review.
+Quince records GitHub’s author association and branch source (`same_repository`, `fork` or `unknown`) for analysis. Neither this metadata nor the risk classification enters the reviewer prompt.
 
 ## Ownership and execution authority
 

@@ -211,16 +211,24 @@ func (r *reviewRun) run(changed map[string]map[int]bool) outcome {
 	conclusion := result.conclusion(j.FailOn)
 	triggered := Escalate(first)
 	escalated := triggered && (second != nil || timeToEscalate())
+	r.mu.Lock()
+	if j.ShadowRisk != nil {
+		// An early reviewer may still hold the original snapshot.
+		risk := *j.ShadowRisk
+		risk.PrimaryTriggered = &triggered
+		j.ShadowRisk = &risk
+	}
 	if escalated {
 		// Save the first review so restart recovery can publish it alone.
 		// Keep the full candidate set in memory only, for overlap detection.
-		r.mu.Lock()
 		j.Result, j.Conclusion, j.Omitted = &result, conclusion, omitted
 		if j.Escalation == nil {
 			j.Escalation = &Escalation{}
 		}
-		err := r.s.checkpoint(ctx, j, "escalating")
-		r.mu.Unlock()
+		err = r.s.checkpoint(ctx, j, "escalating")
+	}
+	r.mu.Unlock()
+	if escalated {
 		if err != nil {
 			return failed(gh, incomplete)
 		}
@@ -250,9 +258,6 @@ func (r *reviewRun) run(changed map[string]map[int]bool) outcome {
 		return o
 	}
 	j.Conclusion, j.Omitted = conclusion, omitted
-	if j.ShadowRisk != nil {
-		j.ShadowRisk.PrimaryTriggered = &triggered
-	}
 	if j.Escalation != nil && !escalated {
 		j.Escalation.Unneeded = true
 	}
