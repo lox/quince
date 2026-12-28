@@ -1,4 +1,4 @@
-# Quince
+# ![Quince](docs/quince.png)
 
 [Quince](https://quince.sh) reviews GitHub pull requests and direct pushes with Amp. You can also [review a local commit before pushing](docs/trunk/setup.md) and reuse the findings when the same change lands on trunk. Read [how it works](https://quince.sh/how-it-works), compare [benchmark results](https://quince.sh/benchmarks) or open the [private dashboard](https://quince.sh/dashboard). Signed-in users still see their reviews at `/`.
 
