@@ -17,4 +17,6 @@ Use a fresh GitHub App and a dedicated [Amp service account](reviews.md#projectl
 4. Run `fly deploy --ha=false`. Check `/healthz` for HTTP 200. Copy the **GitHub App webhook** URL from `fly logs` into GitHub, set the matching secret and enable **Pull request**, **Check run**, **Check suite** and **Push**. Check the ping succeeds. Quince now stores the signing pair encrypted, so run `fly secrets unset QUINCE_GITHUB_PRIVATE_KEY QUINCE_GITHUB_WEBHOOK_SECRET`.
 5. Install the App on a test repository. Visit `/setup/`, sign in as the administrator, connect Amp, enable the repository and resume reviews in **Settings**. Open a ready PR and look for the **Quince** check. Existing open PRs can also start paid reviews.
 
+For optional [production tracking](reviews.md#track-production) through GitHub Deployments, grant **Deployments: read** and subscribe to **Deployment status**. The CI token option needs neither.
+
 Keep one always-on Machine. Back up the stopped `/data` volume before upgrades. Never start a second worker on a copy. See [account setup](onboarding.md) for key rotation and shared installations.
