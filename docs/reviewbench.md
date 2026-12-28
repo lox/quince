@@ -1,6 +1,6 @@
 # Quince on ReviewBench
 
-To publish a candidate, run a manual Buildkite build of the current `main` in `lox/quince` with `PUBLISH_REVIEWBENCH=1`. The check step must pass. Configure `QUINCE_GHCR_PUSH` for the Quince pipeline’s manual main builds with permission to publish `ghcr.io/lox/quince-reviewbench`. Branch builds test the image without publishing. A manual build does not deploy quince.sh.
+To publish a candidate, run a manual Buildkite build of the current `main` in the public repository’s CI pipeline with `PUBLISH_REVIEWBENCH=1`. The check step must pass. Configure `QUINCE_GHCR_PUSH` for that pipeline’s manual main builds with permission to publish `ghcr.io/lox/quince-reviewbench`. Branch builds test the image without publishing. A manual build does not deploy quince.sh.
 
 Use the digest in the build annotation. Verify anonymous pull and test the candidate before submitting it. For Quince 1.0, coordinate the registration with the ReviewBench maintainers. Publishing an image does not change the leaderboard.
 

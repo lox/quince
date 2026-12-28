@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"os"
 	"slices"
 )
 
@@ -92,9 +93,14 @@ type benchmarks struct {
 	Bench                  quinceBench
 }
 
+func GitHubAppSlug() string {
+	return cmp.Or(os.Getenv("QUINCE_GITHUB_APP_SLUG"), "quince-reviewbot")
+}
+
 var results benchmarks
 var site = template.Must(template.New("site").Funcs(template.FuncMap{
-	"percent": func(n, total int) float64 { return 100 * float64(n) / float64(total) },
+	"githubAppSlug": GitHubAppSlug,
+	"percent":       func(n, total int) float64 { return 100 * float64(n) / float64(total) },
 	"recallRange": func(a, b, total int) recallRange {
 		return recallRange{min(a, b), max(a, b), total}
 	},
