@@ -4,7 +4,9 @@ The `lox/quince` Buildkite pipeline checks code and builds branch images without
 
 The `ovh-publish` step pins the public `OVH_KEY_ARN` and `OVH_TS_CLIENT_ID` from `mise run bootstrap:app quince` in `lox/ops`. Sync `.buildkite/ovh` from the reviewed `mise run app:plan quince` output, preserving the review hook below.
 
-The OVH promotion worker can deploy the signed image as soon as it reaches `candidate/quince`. The job then signs a ConfigMap containing that exact digest and publishes it to `releases/quince:1.0.<build>` for Flux preparation. Flux does not deploy Quince yet. If publication fails, check the running revision and both registry tags first. Buildkite disables publish job retries because rebuilding under the same number could change the digest. Fix the cause and publish with a new push to `main` and a higher build number. A manual UI build does not publish.
+Publishing the candidate alone does not deploy it. The job signs a release containing a ConfigMap with the exact image digest and publishes it to `releases/quince:1.0.<build>`. Flux verifies the release and Helm updates the singleton Deployment. Keep `lox-promote@quince` masked.
+
+If publication fails, check the running revision and both registry tags first. Buildkite disables publish job retries because rebuilding under the same number could change the digest. Fix the cause and publish with a new push to `main` and a higher build number. Manual UI builds and API rebuilds skip `ovh-publish`.
 
 In a private owner-only Quince Amp orb, check `kubectl lox release` and then `kubectl lox events` for the running build and readiness. Only use `kubectl lox release quince` with an operator kubeconfig. Verify `/healthz`, `/health` and the GitHub link on `/login`.
 
@@ -14,7 +16,7 @@ Before merging, check for active reviews. A restart can interrupt a running revi
 
 ## Report review coverage before publishing
 
-The one local addition to the vendored publisher is the report-only call to `.buildkite/review-release` after signing. Preserve it when syncing from ops. It uses the actual OCI manifest from the signed layout, checks the [release](reviews.md#verify-a-release), and uploads `quince-release.json` to Buildkite on success. Missing configuration, pending reviews and failed verification print `Review coverage unconfirmed (report only)` and do not block publishing. This does not change the OVH promotion worker.
+The one local addition to the vendored publisher is the report-only call to `.buildkite/review-release` after signing. Preserve it when syncing from ops. It uses the actual OCI manifest from the signed layout, checks the [release](reviews.md#verify-a-release), and uploads `quince-release.json` to Buildkite on success. Missing configuration, pending reviews and failed verification print `Review coverage unconfirmed (report only)` and do not block publishing.
 
 For a trusted pilot job only, provide `QUINCE_RELEASE_REPOSITORY_ID`, `QUINCE_RELEASE_TOKEN`, and absolute paths for `QUINCE_RELEASE_CLI`, `QUINCE_REVIEW_KEY`, `QUINCE_BUILDER_PRIVATE_KEY` and `QUINCE_BUILDER_PUBLIC_KEY`. The publisher reads the [reported production commit](reviews.md#track-production) with `quince deployed` unless the deployment system supplies the full SHA in `QUINCE_RELEASE_BASE`. Never give the publisher the deployment write token. Use a dedicated pilot key. Never expose signing material to PRs or untrusted checkout scripts. Keep the verifier and trust pins outside the checkout.
 
