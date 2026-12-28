@@ -4,7 +4,7 @@ The `lox/quince` Buildkite pipeline checks code and builds branch images without
 
 The `ovh-publish` step pins the public `OVH_KEY_ARN` and `OVH_TS_CLIENT_ID` from `mise run bootstrap:app quince` in `lox/ops`. Sync `.buildkite/ovh` from the reviewed `mise run app:plan quince` output, preserving the review hook below.
 
-The OVH promotion worker can deploy the signed image as soon as it reaches `candidate/quince`. The job then signs a ConfigMap containing that exact digest and publishes it to `releases/quince:1.0.<build>` for Flux preparation. Flux does not deploy Quince yet. If this second publish fails, check the running revision before retrying: a failed job can still have deployed the image.
+The OVH promotion worker can deploy the signed image as soon as it reaches `candidate/quince`. The job then signs a ConfigMap containing that exact digest and publishes it to `releases/quince:1.0.<build>` for Flux preparation. Flux does not deploy Quince yet. If publication fails, check the running revision and both registry tags first. Buildkite disables publish job retries because rebuilding under the same number could change the digest. Fix the cause and publish with a new push to `main` and a higher build number. A manual UI build does not publish.
 
 In a private owner-only Quince Amp orb, check `kubectl lox release` and then `kubectl lox events` for the running build and readiness. Only use `kubectl lox release quince` with an operator kubeconfig. Verify `/healthz`, `/health` and the GitHub link on `/login`.
 

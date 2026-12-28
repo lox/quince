@@ -6,7 +6,7 @@ steps:
     key: check
     # Use Hosted while the OVH worker is drained for memory pressure.
     plugins:
-      - mise#v1.1.6:
+      - mise#be72583c47df28d67ad4df7374f6154ac8364fe9: # v1.1.6
           version: "2026.12.3"
           install_args: go node
     env:
@@ -37,6 +37,11 @@ steps:
       OVH_KEY_ARN: arn:aws:kms:ap-southeast-2:005820773040:key/9796b826-4be3-4547-bcf6-60a43d1f8fe2
       OVH_TS_CLIENT_ID: ToeWfswVDk61CNTRL-kBdKxoU1wx11CNTRL
     command: bash .buildkite/ovh/publish
+    retry:
+      automatic: false
+      manual:
+        allowed: false
+        reason: "The candidate may already be live. Publish a new main build instead."
     concurrency: 1
     concurrency_group: quince-ovh
     timeout_in_minutes: 25
