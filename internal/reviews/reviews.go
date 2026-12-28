@@ -93,11 +93,13 @@ type Thread struct {
 	Stream        *StreamUsage
 }
 
-// StreamUsage is what the CLI stream itself reported, available as soon as an
+// StreamUsage is what the CLI stream or HTTP messages reported as soon as an
 // attempt ends. It has no cost and may omit work the stream does not carry,
 // so it never replaces Amp's billed usage.
 type StreamUsage struct {
 	InputTokens, OutputTokens, Turns int64
+	Model, ReasoningEffort           string
+	ModelMismatch                    bool
 }
 
 // Usage separates billed Amp credits from an optional provider-price estimate.

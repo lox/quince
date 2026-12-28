@@ -53,7 +53,8 @@ func (j Job) policyDigest() string {
 	if j.Project == Projectless {
 		j.Previous = nil // Same inputs as sourcePrompt.
 	}
-	return "sha256:" + hash([]any{j.PromptVersion, ReviewMode, EscalationMode, localModel, instructions(j)})
+	// Snapshot verification uses one policy across hosted and local reviews.
+	return "sha256:" + hash([]any{j.PromptVersion, ReviewMode, EscalationMode, localModel, projectlessModels, instructions(j)})
 }
 
 // ReviewClaim is the private Quince v1 predicate. It discloses neither the
@@ -108,7 +109,7 @@ func (j Job) statement() (ReviewClaim, []byte) {
 		p.LocalSource = j.LocalThread != ""
 	case j.Kind == "local":
 		p.Claim = "local-submission"
-	default:
+	case j.Project != Projectless:
 		p.ReviewerMode = ReviewMode
 	}
 	p.Reusable = j.Evidence != "" && j.ResultDigest != ""

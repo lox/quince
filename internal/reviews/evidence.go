@@ -9,10 +9,10 @@ import (
 )
 
 // Bump for changes to validation, escalation or the deployed reviewer modes.
-const contentVersion = "snapshot-v2"
+const contentVersion = "snapshot-v3"
 
 func (j Job) evidenceKey() string {
-	return hash([]any{j.OwnerID, j.Binding, "sha1", j.BaseTree, j.HeadTree, contentVersion, ReviewMode, EscalationMode, localModel, instructions(j)})
+	return hash([]any{j.OwnerID, j.Binding, "sha1", j.BaseTree, j.HeadTree, j.policyDigest()})
 }
 
 func (g *githubSession) tree(ctx context.Context, sha string) (string, error) {

@@ -72,8 +72,11 @@ type reviewAccept struct {
 }
 
 type reviewThread struct {
-	ID       string `json:"id"`
-	Archived bool   `json:"archived"`
+	ID              string `json:"id"`
+	Archived        bool   `json:"archived"`
+	Model           string `json:"model,omitempty"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	ModelMismatch   bool   `json:"model_mismatch,omitempty"`
 	// CreditsUSD is null until usage is recorded; a recorded zero stays 0.
 	CreditsUSD *float64 `json:"credits_usd"`
 	UsageError string   `json:"usage_error,omitempty"`
@@ -179,6 +182,10 @@ func (g *Gateway) registerReviewTools(s *mcp.Server) {
 		}
 		for _, t := range j.Threads {
 			v := reviewThread{ID: t.ID, Archived: t.Archived, UsageError: t.UsageError}
+			if t.Stream != nil {
+				v.Model, v.ReasoningEffort = t.Stream.Model, t.Stream.ReasoningEffort
+				v.ModelMismatch = t.Stream.ModelMismatch
+			}
 			if t.Usage != nil {
 				v.CreditsUSD = &t.Usage.CostUSD
 			}

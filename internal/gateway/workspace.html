@@ -280,7 +280,7 @@
 
 {{define "matches"}}
 {{if index .Projectless .Payer}}
-<p>Private, projectless reviews use the account’s default model. Quince supplies the source from GitHub. No Amp project is required.</p>
+<p>Private reviews use GPT-6.2 Sol at medium effort and, when needed, DeepSeek V4.1 Flash at high effort. Quince supplies the source from GitHub. No Amp project is required.</p>
 <details class="ws-list" {{if le .Matched 5}}open{{end}}><summary>Projectless reviews ({{.Matched}})</summary>
 {{range .Changes}}<div class="ws-line"><strong>{{.After.Name}}</strong><span>{{or .Before.ExecutionCredential "Unassigned"}} → {{$.Payer}}</span></div><input type="hidden" name="project:{{.After.Name}}" value="Projectless">{{end}}</details>
 {{else}}

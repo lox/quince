@@ -38,6 +38,59 @@ func TestScopedCredential(t *testing.T) {
 	}
 }
 
+func TestProjectlessReviewModels(t *testing.T) {
+	for _, tc := range []struct{ mode, model, effort, firstModel, firstEffort string }{
+		{ReviewMode, "openai/gpt-6.2-sol", "medium", "gpt-6.2-sol", "medium"},
+		{EscalationMode, "deepseek/deepseek-v4.1-flash", "high", "deepseek-v4.1-flash", "high"},
+		{EscalationMode, "deepseek/deepseek-v4.1-flash", "high", "gpt-6.2-sol", "high"},
+		{ReviewMode, "openai/gpt-6.2-sol", "medium", "gpt-6.2-sol", "low"},
+		{ReviewMode, "openai/gpt-6.2-sol", "medium", "gpt-6.2-sol", ""},
+	} {
+		t.Run(tc.mode+"/"+tc.firstModel+"/"+tc.firstEffort, func(t *testing.T) {
+			_, st, _, _ := fixtureService(t, "user", &fakeAmp{}, &GitHub{}, semaphore.NewWeighted(1))
+			if err := st.SaveToken(t.Context(), sourceKey("attempt", testThread), []byte("user_sa_fixture")); err != nil {
+				t.Fatal(err)
+			}
+			a := httpAmp{store: st, attempt: "attempt", sourceURL: "https://quince.example/review-source", transport: reviewTransport(func(r *http.Request) (*http.Response, error) {
+				status := 200
+				var body string
+				switch r.URL.Path {
+				case "/api/v2/threads":
+					var req map[string]string
+					if json.NewDecoder(r.Body).Decode(&req) != nil || req["model"] != tc.model || req["reasoningEffort"] != tc.effort {
+						t.Fatalf("requested %q at %q", req["model"], req["reasoningEffort"])
+					}
+					status, body = 201, `{"thread":{"id":"`+testThread+`"}}`
+				case "/api/v2/actor":
+					body = `{"actor":{"id":"user_sa_fixture","type":"user","scopes":["amp.api:threads:write","amp.api:threads.meta:write","amp.api:threads.meta:read","amp.api:threads.contents:read"]}}`
+				case "/api/v2/threads/" + testThread + "/metadata":
+					body = `{"id":"` + testThread + `","creatorUserID":"user_sa_fixture","agentState":{"state":"idle"}}`
+				case "/api/v2/threads/" + testThread + "/messages":
+					if r.URL.Query().Get("cursor") == "" {
+						body = fmt.Sprintf(`{"nextCursor":"last","messages":[{"role":"user","content":[{"type":"text"}]},{"role":"assistant","usage":{"model":%q,"reasoningEffort":%q}}]}`, tc.firstModel, tc.firstEffort)
+					} else {
+						body = fmt.Sprintf(`{"messages":[{"role":"assistant","usage":{"model":%q,"reasoningEffort":%q},"content":[{"type":"text","text":"{}"}]}]}`, tc.model, tc.effort)
+					}
+				default:
+					t.Fatal(r.URL)
+				}
+				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}
+			j := Job{Project: Projectless, Visibility: "private", MergeBase: strings.Repeat("a", 40)}
+			var observed StreamUsage
+			text, err := a.Execute(t.Context(), "amp_pat_fixture", tc.mode, j, func(string) error { return nil }, func(_ string, u StreamUsage) { observed = u })
+			want := strings.HasSuffix(tc.model, "/"+tc.firstModel) && tc.firstEffort == tc.effort
+			if want {
+				if err != nil || text != "{}" || observed.ModelMismatch || observed.Model != tc.model || observed.ReasoningEffort != tc.effort {
+					t.Fatalf("answer %q, error %v, usage %+v", text, err, observed)
+				}
+			} else if !errors.Is(err, errReviewModel) || text != "" || !observed.ModelMismatch || observed.Model != tc.firstModel || observed.ReasoningEffort != tc.firstEffort {
+				t.Fatalf("fallback: answer %q, error %v, usage %+v", text, err, observed)
+			}
+		})
+	}
+}
+
 func TestReviewPack(t *testing.T) {
 	repo, orb := t.TempDir(), t.TempDir()
 	git := func(dir string, input []byte, args ...string) string {
@@ -166,7 +219,7 @@ func testScopedRestart(t *testing.T, repo, base, head, outcome string, sourceSta
 			launches++
 			status = 201
 			var body map[string]string
-			if json.NewDecoder(r.Body).Decode(&body) != nil || body["visibility"] != "private" || body["orbProvider"] != "builtin" || len(body) != 4 || !strings.Contains(body["message"], endpoint+"/"+history(t, s)[0].ID) || !strings.Contains(body["message"], base) || strings.Contains(body["message"], a.AmpKey) {
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body["visibility"] != "private" || body["orbProvider"] != "builtin" || len(body) != 6 || body["model"] != "openai/gpt-6.2-sol" || body["reasoningEffort"] != "medium" || !strings.Contains(body["message"], endpoint+"/"+history(t, s)[0].ID) || !strings.Contains(body["message"], base) || strings.Contains(body["message"], a.AmpKey) {
 				t.Fatal("unexpected launch")
 			}
 			if !strings.Contains(body["message"], "User-Agent: Quince-Reviewer/1.0 (+https://quince.sh)") || !strings.Contains(body["message"], `"sourceError"`) {
@@ -195,7 +248,7 @@ func testScopedRestart(t *testing.T, repo, base, head, outcome string, sourceSta
 			result = map[string]any{"messages": []any{
 				map[string]any{"role": "user", "content": []any{map[string]string{"type": "text", "text": "Review"}}},
 				map[string]any{"role": "user", "content": []any{map[string]string{"type": "tool_result"}}},
-				map[string]any{"role": "assistant", "content": []any{map[string]string{"type": "text", "text": text}}},
+				map[string]any{"role": "assistant", "usage": map[string]string{"model": "gpt-6.2-sol", "reasoningEffort": "medium"}, "content": []any{map[string]string{"type": "text", "text": text}}},
 			}}
 		case "PATCH experimental/threads/" + testThread:
 			archives++
@@ -274,7 +327,7 @@ func testScopedRestart(t *testing.T, repo, base, head, outcome string, sourceSta
 	idle = true
 	reject := func(job Job) {
 		t.Helper()
-		if answer, err := s.executor(a.AmpKey, job).Answer(ctx, a.AmpKey, threadID); !errors.Is(err, errReviewSource) || answer != "" {
+		if answer, err := s.executor(a.AmpKey, job).Answer(ctx, a.AmpKey, &Thread{ID: threadID}); !errors.Is(err, errReviewSource) || answer != "" {
 			t.Fatal("accepted answer without matching delivery", err)
 		}
 	}
@@ -324,6 +377,9 @@ func testScopedRestart(t *testing.T, repo, base, head, outcome string, sourceSta
 			t.Fatalf("invalid review: %s %s checks=%d", got.Status, got.Error, f.finished)
 		}
 		return
+	}
+	if u := got.Threads[0].Stream; u == nil || u.Model != "gpt-6.2-sol" || u.ReasoningEffort != "medium" {
+		t.Fatalf("recovered usage: %+v", u)
 	}
 	if got.Status != "succeeded" || got.CheckID != j.CheckID || got.Conclusion != "failure" || len(got.Result.Findings) != 1 || launches != 1 || f.finished != 1 {
 		t.Fatalf("%s %s %s launches=%d checks=%d", got.Status, got.Error, got.Conclusion, launches, f.finished)

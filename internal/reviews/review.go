@@ -366,14 +366,15 @@ func (r *reviewRun) onThread(second bool) func(string) error {
 	}
 }
 
-// onUsage adds what the CLI stream reported; finish saves it with the outcome.
+// onUsage adds what Amp reported; finish saves it with the outcome.
 func (r *reviewRun) onUsage(id string, u StreamUsage) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := range r.j.Threads {
 		if t := &r.j.Threads[i]; t.ID == id {
-			if t.Stream == nil {
-				t.Stream = &StreamUsage{}
+			if t.Stream == nil || u.Model != "" || u.ModelMismatch {
+				t.Stream = &u
+				return
 			}
 			t.Stream.InputTokens += u.InputTokens
 			t.Stream.OutputTokens += u.OutputTokens

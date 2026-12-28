@@ -36,8 +36,8 @@ type runner interface {
 	// Stopped reports whether Amp shows the thread's executor idle. Errors
 	// and any other state mean the thread may still be spending credits.
 	Stopped(context.Context, string, string) (bool, error)
-	// Answer returns a stopped thread's final answer, or "" if it has none.
-	Answer(ctx context.Context, key, id string) (string, error)
+	// Answer recovers a stopped primary thread's final answer and available usage.
+	Answer(ctx context.Context, key string, thread *Thread) (string, error)
 	// Launched lists threads with any of titles updated since. covered reports
 	// whether the listing reaches back to since, so no match proves none exists.
 	Launched(ctx context.Context, key string, titles []string, since time.Time) (threads []listedThread, covered bool, err error)
@@ -495,8 +495,8 @@ func (c CLI) Stopped(ctx context.Context, key, id string) (bool, error) {
 	return parseStopped(export)
 }
 
-func (c CLI) Answer(ctx context.Context, key, id string) (string, error) {
-	export, err := c.export(ctx, key, id)
+func (c CLI) Answer(ctx context.Context, key string, thread *Thread) (string, error) {
+	export, err := c.export(ctx, key, thread.ID)
 	if err != nil {
 		return "", err
 	}
