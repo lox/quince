@@ -109,7 +109,9 @@ func (j Job) statement() (ReviewClaim, []byte) {
 		p.LocalSource = j.LocalThread != ""
 	case j.Kind == "local":
 		p.Claim = "local-submission"
-	case j.Project != Projectless:
+	case j.PrimaryPin == nil:
+		// Pre-pin projectless statements also signed this field. Rebuild
+		// their original bytes when verifying a historical attestation.
 		p.ReviewerMode = ReviewMode
 	}
 	p.Reusable = j.Evidence != "" && j.ResultDigest != ""

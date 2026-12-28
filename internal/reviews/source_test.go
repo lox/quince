@@ -138,6 +138,8 @@ func TestReviewPack(t *testing.T) {
 		t.Fatal(got)
 	}
 	t.Run("restarts before and after download", func(t *testing.T) { testScopedRestart(t, repo, base, head, "review", 0) })
+	t.Run("pre-pin restart", func(t *testing.T) { testScopedRestart(t, repo, base, head, "legacy", 0) })
+	t.Run("missing effort after restart", func(t *testing.T) { testScopedRestart(t, repo, base, head, "missing", 0) })
 	t.Run("invalid review after download", func(t *testing.T) { testScopedRestart(t, repo, base, head, "invalid", 0) })
 	t.Run("terminal error after restart", func(t *testing.T) { testScopedRestart(t, repo, base, head, "error", 0) })
 	for _, status := range []int{403, 413} {
@@ -206,6 +208,7 @@ func testScopedRestart(t *testing.T, repo, base, head, outcome string, sourceSta
 	var failedAt time.Time
 	const actor = "user_sa_fixture"
 	const endpoint = "https://quince.example/review-source"
+	usage := map[string]string{"model": "gpt-6.2-sol", "reasoningEffort": "medium"}
 	amp := httpAmp{sourceURL: endpoint, transport: reviewTransport(func(r *http.Request) (*http.Response, error) {
 		if r.Header.Get("Authorization") != "Bearer "+a.AmpKey || r.URL.Host != "ampcode.com" {
 			t.Fatal("unexpected Amp authority")
@@ -248,7 +251,7 @@ func testScopedRestart(t *testing.T, repo, base, head, outcome string, sourceSta
 			result = map[string]any{"messages": []any{
 				map[string]any{"role": "user", "content": []any{map[string]string{"type": "text", "text": "Review"}}},
 				map[string]any{"role": "user", "content": []any{map[string]string{"type": "tool_result"}}},
-				map[string]any{"role": "assistant", "usage": map[string]string{"model": "gpt-6.2-sol", "reasoningEffort": "medium"}, "content": []any{map[string]string{"type": "text", "text": text}}},
+				map[string]any{"role": "assistant", "usage": usage, "content": []any{map[string]string{"type": "text", "text": text}}},
 			}}
 		case "PATCH experimental/threads/" + testThread:
 			archives++
@@ -270,6 +273,13 @@ func testScopedRestart(t *testing.T, repo, base, head, outcome string, sourceSta
 	j := history(t, s)[0]
 	if j.Status != "unknown" || j.CheckID == 0 || len(j.Threads) != 1 || archives != 0 {
 		t.Fatalf("interrupted: %s %s", j.Status, j.Error)
+	}
+	if outcome == "legacy" {
+		j.PrimaryPin = nil
+		j.PolicyDigest = "sha256:" + hash([]any{j.PromptVersion, ReviewMode, EscalationMode, localModel, instructions(j)})
+		if err := s.update(ctx, &j); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for range 2 {
 		s, err = New(ctx, "user", st, &fakeAmp{}, gh, semaphore.NewWeighted(3))
@@ -355,6 +365,10 @@ func testScopedRestart(t *testing.T, repo, base, head, outcome string, sourceSta
 	next = j
 	next.ID += "other"
 	reject(next)
+	// Replay the same incomplete usage under both launch policies.
+	if outcome == "legacy" || outcome == "missing" {
+		delete(usage, "reasoningEffort")
+	}
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -378,8 +392,20 @@ func testScopedRestart(t *testing.T, repo, base, head, outcome string, sourceSta
 		}
 		return
 	}
-	if u := got.Threads[0].Stream; u == nil || u.Model != "gpt-6.2-sol" || u.ReasoningEffort != "medium" {
+	if outcome == "missing" {
+		if got.Status != "failed" || got.Error != errReviewModel.Error() || got.Result != nil {
+			t.Fatalf("unverified recovery: %s %s", got.Status, got.Error)
+		}
+		return
+	}
+	if outcome == "legacy" {
+		if claim, ok := s.VerifyAttestation(got); !ok || claim.ReviewerMode != ReviewMode || claim.PolicyDigest != j.PolicyDigest {
+			t.Fatal("lost original review policy after upgrade")
+		}
+	} else if u := got.Threads[0].Stream; u == nil || u.Model != "gpt-6.2-sol" || u.ReasoningEffort != "medium" {
 		t.Fatalf("recovered usage: %+v", u)
+	} else if claim, ok := s.VerifyAttestation(got); !ok || claim.ReviewerMode != "" {
+		t.Fatal("pinned review claimed a plugin mode")
 	}
 	if got.Status != "succeeded" || got.CheckID != j.CheckID || got.Conclusion != "failure" || len(got.Result.Findings) != 1 || launches != 1 || f.finished != 1 {
 		t.Fatalf("%s %s %s launches=%d checks=%d", got.Status, got.Error, got.Conclusion, launches, f.finished)

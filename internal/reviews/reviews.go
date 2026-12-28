@@ -122,6 +122,7 @@ type Job struct {
 	BaseTree, HeadTree                    string         `json:",omitempty"`
 	Evidence, ResultDigest, ReusedFrom    string         `json:",omitempty"`
 	PolicyDigest, SourceDigest, Submitter string         `json:",omitempty"`
+	PrimaryPin                            *reviewerPin   `json:",omitempty"` // Absent on pre-pin projectless launches.
 	Attestation                           *dsse.Envelope `json:",omitempty"`
 	LocalThread                           string         `json:",omitempty"`
 	NoChange                              bool           `json:",omitempty"`
@@ -699,6 +700,7 @@ func (s *Service) rerun(ctx context.Context, id, delivery string, ack bool, chec
 	j.ReusedFrom, j.ResultDigest, j.NoChange, j.Omitted = "", "", false, 0
 	j.Evidence, j.LocalThread = "", ""
 	j.Attestation, j.SourceDigest, j.PolicyDigest, j.Submitter = nil, "", "", ""
+	j.PrimaryPin = nil
 	return s.enqueue(ctx, a, j)
 }
 

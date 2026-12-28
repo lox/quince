@@ -138,6 +138,8 @@ func (s *Service) prepare(ctx context.Context, a App, j *Job) (outcome, map[stri
 		if _, err := s.scoped.actor(ctx, a.AmpKey); err != nil {
 			return failed(gh, "Could not verify the scoped Amp service account. Check its token and four thread permissions."), nil
 		}
+		// Recovery must check the pin we dispatched, even across upgrades.
+		j.PrimaryPin = new(projectlessModels[ReviewMode])
 	} else if err := s.amp.Project(ctx, a.AmpKey, j.Project); err != nil {
 		// Retry the read once before dispatch. A launch into a missing project
 		// looks like a lost thread and would pause the whole account.

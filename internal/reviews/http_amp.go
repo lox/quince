@@ -22,16 +22,18 @@ func (s *Service) executor(key string, j Job) runner {
 	if scopedToken(key) {
 		a := s.scoped
 		a.store, a.attempt = s.store, j.sourceAttempt()
+		a.primaryPin = j.PrimaryPin
 		return a
 	}
 	return s.amp
 }
 
 type httpAmp struct {
-	transport http.RoundTripper
-	sourceURL string
-	store     *store.Store
-	attempt   string
+	transport  http.RoundTripper
+	sourceURL  string
+	store      *store.Store
+	attempt    string
+	primaryPin *reviewerPin
 }
 
 func scopedToken(key string) bool { return strings.HasPrefix(key, "amp_pat_") }
@@ -103,9 +105,11 @@ func (a httpAmp) actor(ctx context.Context, key string) (string, error) {
 	return actor.ID, nil
 }
 
+type reviewerPin struct{ Model, ReasoningEffort string }
+
 // Keep these in sync with docs/reviews/pinned-models.js. HTTP threads do not
 // load the mapped-project plugin that defines the CLI modes.
-var projectlessModels = map[string]struct{ Model, ReasoningEffort string }{
+var projectlessModels = map[string]reviewerPin{
 	ReviewMode:     {localModel, "medium"},
 	EscalationMode: {"deepseek/deepseek-v4.1-flash", "high"},
 }
@@ -159,7 +163,7 @@ func (a httpAmp) Execute(ctx context.Context, key, mode string, j Job, onThread 
 				return "", errors.New("Amp stopped on an error without completing the review")
 			}
 			var usage StreamUsage
-			text, err := a.answer(ctx, key, m, mode, &usage)
+			text, err := a.answer(ctx, key, m, &pin, &usage)
 			if usage.Model != "" || usage.ModelMismatch {
 				onUsage(id, usage)
 			}
@@ -217,16 +221,14 @@ func (a httpAmp) Answer(ctx context.Context, key string, thread *Thread) (string
 	}
 	// Restart recovery only publishes the primary review.
 	var usage StreamUsage
-	text, err := a.answer(ctx, key, m, ReviewMode, &usage)
+	text, err := a.answer(ctx, key, m, a.primaryPin, &usage)
 	if usage.Model != "" || usage.ModelMismatch {
 		thread.Stream = &usage
 	}
 	return text, err
 }
 
-func (a httpAmp) answer(ctx context.Context, key string, m threadMetadata, mode string, usage *StreamUsage) (string, error) {
-	pin := projectlessModels[mode]
-	_, bare, _ := strings.Cut(pin.Model, "/")
+func (a httpAmp) answer(ctx context.Context, key string, m threadMetadata, pin *reviewerPin, usage *StreamUsage) (string, error) {
 	actor, err := a.actor(ctx, key)
 	if err != nil {
 		return "", errAmbiguous
@@ -252,8 +254,9 @@ func (a httpAmp) answer(ctx context.Context, key string, m threadMetadata, mode 
 			return "", errAmbiguous
 		}
 		for _, msg := range page.Messages {
-			if msg.Role == "assistant" {
+			if msg.Role == "assistant" && pin != nil {
 				// Amp reports the provider's name, sometimes without its prefix.
+				_, bare, _ := strings.Cut(pin.Model, "/")
 				usage.Model, usage.ReasoningEffort = msg.Usage.Model, msg.Usage.ReasoningEffort
 				if (usage.Model != pin.Model && usage.Model != bare) || usage.ReasoningEffort != pin.ReasoningEffort {
 					usage.ModelMismatch = true
