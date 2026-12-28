@@ -8,11 +8,7 @@ The OVH promotion worker can deploy the signed image as soon as it reaches `cand
 
 In a private owner-only Quince Amp orb, check `kubectl lox release` and then `kubectl lox events` for the running build and readiness. Only use `kubectl lox release quince` with an operator kubeconfig. Verify `/healthz`, `/health` and the GitHub link on `/login`.
 
-Only `check` runs on the `ovh` queue. Smolkite gives each job a fresh VM with Go and Node selected by `.buildkite/smolkite.yml`. Keep fork builds disabled: this worker runs trusted code only. Pipeline upload, Docker builds and publishing stay on the hosted `default` queue.
-
-Enable [Smolkite project checkout and preparation](https://github.com/lox/smolkite/blob/main/docs/projects.md) for this pipeline. Smolkite warms the Go compiler and npm download caches from `main`, then discards the checkout. Each job checks out its own commit, installs `node_modules` and runs the full check with `-count=1`.
-
-Look for `using the prepared environment` in the job log. Branch builds use a copy of the prepared VM when the recipe and its inputs match `main`. Workers with PR snapshot support can do the same for verified PRs from this repository. If inputs differ or preparation fails, the job starts from the generic VM. Only branch builds can fall back to Buildkite cache archives. PRs and tags never read or write them.
+All steps run on Buildkite Hosted (`default`) while the OVH worker lacks memory headroom. The `check` job installs Go and Node from `mise.toml` and runs the full `.buildkite/check` without a shared cache. Keep fork builds disabled. Before moving checks back to `ovh`, verify Smolkite has resumed dispatch and can run the [prepared environment](https://github.com/lox/smolkite/blob/main/docs/projects.md) in `.buildkite/smolkite.yml`.
 
 Before merging, check for active reviews. A restart can interrupt a running review and leave its check waiting for recovery. Do not rerun it while the original thread may still be working.
 

@@ -4,14 +4,14 @@ agents:
 steps:
   - label: ":go: Check Quince"
     key: check
-    agents:
-      queue: ovh
+    # Use Hosted while the OVH worker is drained for memory pressure.
+    plugins:
+      - mise#v1.1.6:
+          version: "2026.12.3"
+          install_args: go node
     env:
-      BUILDKITE_BOOTSTRAP_PHASES: checkout,command
-      GOCACHE: /tmp/objects
       GOTOOLCHAIN: local
       GOMAXPROCS: "4"
-      # Reuse compiled packages across checkout paths, but always run tests.
       GOFLAGS: "-trimpath -count=1"
     command: .buildkite/check
     timeout_in_minutes: 15
