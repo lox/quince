@@ -1,5 +1,5 @@
-# One process and hostname with a single GitHub dashboard owner.
-app = "lox-quince"
+# Use your unique Fly app name here and in PUBLIC_URL.
+app = "your-quince"
 primary_region = "iad"
 kill_signal = "SIGTERM"
 kill_timeout = "60s"
@@ -8,7 +8,7 @@ kill_timeout = "60s"
   dockerfile = "Dockerfile"
 
 [env]
-  PUBLIC_URL = "https://quince.sh"
+  PUBLIC_URL = "https://your-quince.fly.dev"
 
 [processes]
   app = "-database /data/reviews.db"
@@ -33,7 +33,7 @@ kill_timeout = "60s"
   destination = "/data"
 
 [[vm]]
-  cpu_kind = "performance"
+  cpu_kind = "shared"
   cpus = 1
   memory = "2gb"
 

@@ -37,8 +37,8 @@ Quince records GitHub’s author association and branch source (`same_repository
 
 The configured GitHub user administers the primary account. Each [GitHub user](onboarding.md#self-service-signup) manages a separate dashboard, connections and review queue. An installation or organisation role alone grants no dashboard access. Existing linked accounts retain their workers and MCP routing without gaining browser access.
 
-Use **one public GitHub App**, with separate explicitly approved installations for
-`lox` and `sporevm`. Private Apps still work, but can only be installed on their
+Use **one GitHub App**, with separate installations for each account.
+Private Apps can only be installed on their
 owning account. The deployment owns the App ID, private key, webhook secret
 and webhook URL. Each repository selects a named Amp account and, for full-access keys, a project.
 Enabling a row is the repository approval: there is no

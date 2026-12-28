@@ -45,6 +45,7 @@ func bindAccountIdentity(ctx context.Context, s *store.Store, cfg gateway.Config
 
 // Legacy ledger IDs remain unchanged. New customers use the immutable GitHub ID.
 type accountRegistry struct {
+	appID   int64
 	mu      sync.RWMutex
 	open    func(context.Context, string) (*accountRuntime, error)
 	start   func(*accountRuntime)

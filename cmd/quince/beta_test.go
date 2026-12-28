@@ -40,6 +40,9 @@ func TestBetaCustomers(t *testing.T) {
 	}
 	const origin = "https://quince.sh"
 	const secret = "fixture-webhook-secret"
+	const githubAppID = 7654321
+	t.Setenv("QUINCE_GITHUB_APP_ID", "7654321")
+	t.Setenv("QUINCE_GITHUB_APP_SLUG", "orchard-review")
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	must(err)
 	t.Setenv("QUINCE_GITHUB_PRIVATE_KEY", string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})))
@@ -303,6 +306,9 @@ func TestBetaCustomers(t *testing.T) {
 			}
 		}
 		choose := do(c, "/setup/", nil, 200)
+		if !strings.Contains(choose.Body.String(), "https://github.com/apps/orchard-review/installations/new") {
+			t.Fatal("setup links to the wrong GitHub App")
+		}
 		connect := do(c, "/setup/connect", url.Values{"ticket": {ticket(choose)}}, 200)
 		if strings.Contains(connect.Body.String(), "sgamp_sa_") {
 			t.Fatal("offered full access")

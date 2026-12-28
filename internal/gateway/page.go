@@ -29,9 +29,10 @@ var assets embed.FS
 var workspaceJS = webui.VersionedURL(assets, "/assets/workspace.js")
 
 var page = template.Must(template.New("page").Funcs(reviewTemplateFuncs).Funcs(template.FuncMap{
-	"iso":         func(epoch int64) string { return time.Unix(epoch, 0).UTC().Format(time.RFC3339) },
-	"elapsed":     func(start time.Time) time.Duration { return time.Since(start).Round(time.Microsecond) },
-	"workspaceJS": func() string { return workspaceJS },
+	"iso":           func(epoch int64) string { return time.Unix(epoch, 0).UTC().Format(time.RFC3339) },
+	"elapsed":       func(start time.Time) time.Duration { return time.Since(start).Round(time.Microsecond) },
+	"workspaceJS":   func() string { return workspaceJS },
+	"githubAppSlug": webui.GitHubAppSlug,
 }).Parse(`<!doctype html>
 <html lang="en" class="dashboard"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reviews · Quince</title>` + webui.Head + `</head>
 <body><a class="skip" href="#main">Skip to content</a><header class="topbar"><a class="brand" href="/"><img src="` + webui.Logo + `" alt="Quince" width="970" height="280"></a>{{if not .ReviewDemo}}{{template "tabs" .}}{{end}}{{template "user-menu" .}}</header>

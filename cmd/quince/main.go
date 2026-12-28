@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -23,6 +24,7 @@ import (
 	"ampcode.com/lox/quince/internal/release"
 	"ampcode.com/lox/quince/internal/reviews"
 	"ampcode.com/lox/quince/internal/store"
+	"ampcode.com/lox/quince/internal/webui"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/semaphore"
 )
@@ -125,6 +127,14 @@ func serve(ctx context.Context, c accountConfig, listen string) error {
 }
 
 func loadAccounts(ctx context.Context, c accountConfig, host string, verifier *gateway.AmpVerifier) (*accountRegistry, error) {
+	appID := int64(githubAppID)
+	if id, slug := os.Getenv("QUINCE_GITHUB_APP_ID"), os.Getenv("QUINCE_GITHUB_APP_SLUG"); id != "" || slug != "" {
+		var err error
+		appID, err = strconv.ParseInt(id, 10, 64)
+		if err != nil || appID <= 0 || !regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`).MatchString(slug) {
+			return nil, errors.New("set both QUINCE_GITHUB_APP_ID (positive number) and QUINCE_GITHUB_APP_SLUG (from the App URL)")
+		}
+	}
 	if strings.HasPrefix(c.Config.AmpUserID, "github:") {
 		return nil, errors.New("AMP_OWNER_ID must not use the GitHub customer namespace")
 	}
@@ -157,7 +167,7 @@ func loadAccounts(ctx context.Context, c accountConfig, host string, verifier *g
 		}
 		service.SetSourceURL("https://" + host + "/review-source")
 		if primary == nil {
-			err = service.ProvisionApp(ctx, githubAppID, os.Getenv("QUINCE_GITHUB_PRIVATE_KEY"), os.Getenv("QUINCE_GITHUB_WEBHOOK_SECRET"))
+			err = service.ProvisionApp(ctx, appID, os.Getenv("QUINCE_GITHUB_PRIVATE_KEY"), os.Getenv("QUINCE_GITHUB_WEBHOOK_SECRET"))
 		} else if beta := strings.HasPrefix(id, "github:"); beta || len(service.Configuration().Integrations) > 0 {
 			err = service.ShareApp(ctx, primary.gateway.Reviews, beta)
 			if beta {
@@ -184,6 +194,7 @@ func loadAccounts(ctx context.Context, c accountConfig, host string, verifier *g
 		primary.store.Close()
 		return nil, err
 	}
+	registry.appID = appID
 	return registry, nil
 }
 
@@ -245,7 +256,7 @@ func registerBrowser(mux *http.ServeMux, cfg gateway.Config, registry *accountRe
 	clientID := os.Getenv("QUINCE_GITHUB_CLIENT_ID")
 	secret := os.Getenv("QUINCE_GITHUB_CLIENT_SECRET")
 	b := onboarding.Broker{
-		Origin: cfg.BaseURL, AppID: githubAppID, Slug: "quince-reviewbot",
+		Origin: cfg.BaseURL, AppID: registry.appID, Slug: webui.GitHubAppSlug(),
 		Client:            client,
 		InstallationOwner: registry.installationOwner,
 		Customer: func(ctx context.Context, user int64) (string, *reviews.Service, error) {
