@@ -5,6 +5,9 @@ flyctl = "0.4.104"
 
 [tasks.check]
 run = """
+git --version
+curl --version
+python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else "Python 3.8+ required")'
 test -z "$(gofmt -l cmd internal)"
 node --check internal/gateway/assets/workspace.js
 node --check internal/webui/assets/cost.js

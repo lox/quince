@@ -88,7 +88,7 @@ func sourcePrompt(j Job, audience string) string {
 	return fmt.Sprintf(`Review %s. Run this exact shell block first. It verifies the Quince client before it retrieves the frozen comparison. Allow up to 12 minutes for retries.
 `+"```sh\n"+`client=$(mktemp) &&
 trap 'rm -f "$client"' EXIT &&
-curl -qfs --retry 3 --max-time 30 -H 'User-Agent: Quince-Reviewer/1.0 (+https://quince.sh)' '%s-v1.py' -o "$client" &&
+curl -qfs --retry 3 --retry-max-time 60 --max-time 20 -H 'User-Agent: Quince-Reviewer/1.0 (+https://quince.sh)' '%s-v1.py' -o "$client" &&
 python3 -I -c 'import hashlib,sys; sys.exit(hashlib.sha256(sys.stdin.buffer.read()).hexdigest() != "%x")' < "$client" &&
 python3 -I "$client" %s/%s %s %s || echo '{"sourceError":-1,"stage":"bootstrap"}'
 `+"```\n"+`If it prints JSON, stop and return just that JSON unchanged. Never contact GitHub, add remotes, initialise submodules or fetch credentials yourself. On success, use the printed directory and git diff %s %s (merge base and exact head) for the review below.

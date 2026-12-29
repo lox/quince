@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -20,11 +21,13 @@ def fail(stage, status=-1):
 
 
 def download(url):
+    global stage
     endpoint = urlsplit(url)
     for attempt in range(4):
         if attempt:
             time.sleep(10)
         # Each attempt needs a fresh thread identity. Keep it out of argv and logs.
+        stage = "token"
         try:
             token = subprocess.check_output(
                 ["amp", "orb", "id-token", "--audience", url.rsplit("/", 1)[0], "--ttl-seconds", "60"],
@@ -36,6 +39,7 @@ def download(url):
             fail("token")
 
         # HTTPConnection never follows redirects or forwards the bearer token.
+        stage = "download"
         conn = http.client.HTTPSConnection(endpoint.netloc, timeout=130)
         try:
             conn.request("GET", endpoint.path, headers={
@@ -68,6 +72,9 @@ def download(url):
 
 
 stage = "download"
+# Leave two minutes of the launch budget for curl, digest verification and reporting.
+signal.signal(signal.SIGALRM, lambda *_: fail(stage))
+signal.alarm(600)
 try:
     url, base, head = sys.argv[1:]
     pack = download(url)
@@ -89,6 +96,7 @@ try:
     if git("rev-parse", "HEAD").strip() != head.encode():
         fail(stage)
     git("cat-file", "-e", base + "^{commit}")
+    signal.alarm(0)
     print(repo)
 except (OSError, ValueError, subprocess.SubprocessError):
     fail(stage)
