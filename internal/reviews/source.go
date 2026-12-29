@@ -3,6 +3,7 @@ package reviews
 import (
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -38,15 +39,17 @@ var errReviewSource = errors.New("reviewer could not retrieve or verify the sour
 func (a httpAmp) verifySource(ctx context.Context, text, actor, thread string) error {
 	var r struct {
 		SourceError int
+		Stage       string
 	}
 	if json.Unmarshal([]byte(reviewJSON(text)), &r) != nil {
 		return fmt.Errorf("%w: invalid reviewer response", errReviewSource)
 	}
+	if r.Stage == "bootstrap" && r.SourceError >= 100 && r.SourceError <= 599 && r.SourceError != 200 {
+		return fmt.Errorf("%w: bootstrap HTTP %d", errReviewSource, r.SourceError)
+	}
 	switch r.SourceError {
 	case 413:
 		return fmt.Errorf("%w: Git pack exceeds %d MiB (HTTP 413)", errReviewSource, packLimit>>20)
-	case 401, 403, 404, 429, 500, 502, 503, 504:
-		return fmt.Errorf("%w: HTTP %d", errReviewSource, r.SourceError)
 	case 0:
 		user, err := a.store.LoadToken(ctx, sourceKey(a.attempt, thread))
 		if err != nil {
@@ -56,18 +59,56 @@ func (a httpAmp) verifySource(ctx context.Context, text, actor, thread string) e
 			return fmt.Errorf("%w: no complete source delivery for this thread", errReviewSource)
 		}
 		return nil
+	case -1:
+		switch r.Stage {
+		case "bootstrap", "token", "download", "checksum", "init", "index-pack", "checkout", "verify":
+			return fmt.Errorf("%w: %s", errReviewSource, r.Stage)
+		}
 	default:
-		return errReviewSource
+		if r.SourceError >= 300 && r.SourceError <= 599 {
+			return fmt.Errorf("%w: HTTP %d", errReviewSource, r.SourceError)
+		}
 	}
+	return errReviewSource
+}
+
+// Released URLs are immutable. Add a new version alongside this one when
+// changing the client: queued threads still carry the old digest.
+//
+//go:embed source_v1.py
+var sourceClientV1 []byte
+
+// ServeSourceClientV1 serves only the public bootstrap, never a pack or credential.
+func ServeSourceClientV1(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(sourceClientV1)
 }
 
 func sourcePrompt(j Job, audience string) string {
 	// Only the frozen comparison endpoints are available, not earlier reviews.
 	j.Previous = nil
-	return fmt.Sprintf(`Review %s. First retrieve the frozen Git pack from %s/%s. Use a single Python process to capture amp orb id-token --audience %s --ttl-seconds 60 and GET that URL without redirects. Set both headers on every request: Authorization: Bearer <token> and User-Agent: Quince-Reviewer/1.0 (+https://quince.sh). Never log, save or pass the token in arguments. Quince may still be recording your thread. On HTTP 403, 5xx or connection failure retry up to three times, waiting 10 seconds and minting a fresh token each time. Never contact GitHub or use other credentials.
-Verify the pack SHA256 against X-Quince-SHA256. In a fresh git init with hooks disabled write %s and %s (one SHA per line) to .git/shallow, import with git index-pack --stdin, check out the second SHA detached and verify HEAD. Use git diff %s %s (GitHub's merge base and the exact PR head). Do not add remotes or initialise submodules.
-If retrieval or verification fails, stop and return only {"sourceError":403}, replacing 403 with the actual HTTP error status or -1 for a non-HTTP failure. Do not retry HTTP 413. Only after verification succeeds, follow the review instructions and output format below.
-`, j.String(), audience, j.ID, audience, j.MergeBase, j.HeadSHA, j.MergeBase, j.HeadSHA) + instructions(j)
+	return fmt.Sprintf(`Review %s. Run this exact shell block first. It verifies the Quince client before it retrieves the frozen comparison. Allow up to 15 minutes for setup, subject to the review deadline.
+`+"```sh\n"+`bootstrap_failed() { echo '{"sourceError":-1,"stage":"bootstrap"}'; exit 0; }
+now=$(date +%%s) || bootstrap_failed
+deadline=%d
+if [ "$deadline" -gt "$((now + 900))" ]; then deadline=$((now + 900)); fi
+per_try=$(((deadline - now - 90) / 4))
+[ "$per_try" -gt 0 ] || bootstrap_failed
+if [ "$per_try" -gt 20 ]; then per_try=20; fi
+client=$(mktemp) || bootstrap_failed
+trap 'rm -f "$client"' EXIT
+ok=1
+status=$(curl -qfs --retry 3 --retry-max-time "$((per_try * 3))" --max-time "$per_try" -H 'User-Agent: Quince-Reviewer/1.0 (+https://quince.sh)' '%s-v1.py' -o "$client" -w '%%{http_code}') || ok=0
+case "$status" in
+  200) [ "$ok" = 1 ] || bootstrap_failed ;;
+  [1-5][0-9][0-9]) printf '{"sourceError":%%s,"stage":"bootstrap"}\n' "$status"; exit 0 ;;
+  *) bootstrap_failed ;;
+esac
+python3 -I -c 'import hashlib,sys; sys.exit(hashlib.sha256(sys.stdin.buffer.read()).hexdigest() != "%x")' < "$client" || bootstrap_failed
+python3 -I "$client" %s/%s %s %s "$deadline" || bootstrap_failed
+`+"```\n"+`If it prints JSON, stop and return just that JSON unchanged. Never contact GitHub, add remotes, initialise submodules or fetch credentials yourself. On success, use the printed directory and git diff %s %s (merge base and exact head) for the review below.
+`, j.String(), j.attemptDeadline().Unix(), audience, sha256.Sum256(sourceClientV1), audience, j.ID, j.MergeBase, j.HeadSHA, j.MergeBase, j.HeadSHA) + instructions(j)
 }
 
 // Reconstruct the grant from the durable launch checkpoint, never a title,

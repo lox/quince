@@ -12,6 +12,8 @@ Quince runs as one container with a persistent SQLite volume. Bring your own Git
 
 ## Development
 
+Install Git, curl and Python 3.8+ on your PATH. The source retrieval test runs the same shell command as a reviewer orb against a local HTTPS server.
+
 Run `mise trust`, `mise install`, then `mise run check`. Build with `mise exec -- go build -o bin/quince ./cmd/quince`. Never start a test worker on a copy of live data.
 
 See [account setup](docs/onboarding.md), [review settings and MCP](docs/reviews.md) and [ReviewBench](docs/reviewbench.md).
