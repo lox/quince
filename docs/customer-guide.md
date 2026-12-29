@@ -14,7 +14,9 @@ Open the check on GitHub for line annotations and suggested fixes, or find the p
 
 With **Main** or **Both** on, choose **Repositories → Edit → Track deployments**. Pick a dedicated bot that creates GitHub deployments and reports success in `production`, or save the one-time token as `QUINCE_DEPLOY_TOKEN` and run the displayed command after each successful rollout. Use a higher rollout number even when rolling back. If GitHub can’t list deployments, ask the app owner to enable **Deployments: read** and **Deployment status**, or use CI.
 
-After the first report, open **Quince / production** on the latest main commit. It checks review coverage since the reported commit. It doesn’t verify your artifact or block deployment. To replace a token, stop tracking and connect again, then report the running commit.
+Open **Deploys** to see the last reported production commit for each tracked repository. Choose a repository to compare it with the default branch, filter pushes needing attention, or compare recent deployments. Quince counts a multi-commit push once. A PR link identifies a review Quince reused for the landed changes.
+
+The **Quince / production** check on the latest main commit links to the same report. It doesn’t verify your artifact or block deployment. To replace a token, stop tracking and connect again, then report the running commit.
 
 ## Can I get findings in the Amp thread that pushed?
 

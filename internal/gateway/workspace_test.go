@@ -511,6 +511,17 @@ func TestTrunkOnboarding(t *testing.T) {
 		}
 	}
 	path := "/repositories?deploy=lox/repo"
+	deploys := func(query string) string {
+		t.Helper()
+		w := formRequest(h, cookie, "GET", "/deploys"+query, nil)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `href="/deploys" aria-current="page"`) || strings.Contains(w.Body.String(), "qdeploy_") {
+			t.Fatalf("invalid Deploys page: %d", w.Code)
+		}
+		return w.Body.String()
+	}
+	if !strings.Contains(deploys(""), "Track deployments") {
+		t.Fatal("missing deployment onboarding")
+	}
 	_, rev = g.Reviews.Snapshot()
 	configure := func(reporter string) *httptest.ResponseRecorder {
 		return formRequest(h, cookie, "POST", path, url.Values{"revision": {rev}, "reporter": {reporter}})
@@ -527,6 +538,9 @@ func TestTrunkOnboarding(t *testing.T) {
 	status := formRequest(h, cookie, "GET", path, nil).Body.String()
 	if strings.Contains(status, "qdeploy_") || !strings.Contains(status, "Waiting for a deployment") {
 		t.Fatal("expected waiting state without token disclosure")
+	}
+	if !strings.Contains(deploys(""), "Waiting for a deployment") || !strings.Contains(deploys("?repo=lox/repo"), "CI script") {
+		t.Fatal("missing tracked repository")
 	}
 }
 

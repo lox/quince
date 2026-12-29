@@ -84,6 +84,7 @@ func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner fu
 	}
 	var event struct {
 		Ref, Before, After       string
+		HeadCommit               struct{ ID, Message string } `json:"head_commit"`
 		Forced, Created, Deleted bool
 		Action                   string                     `json:"action"`
 		Changes                  map[string]json.RawMessage `json:"changes"`
@@ -95,6 +96,7 @@ func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner fu
 		} `json:"repository"`
 		Pull       pull `json:"pull_request"`
 		Deployment struct {
+			ID               int64
 			Environment, SHA string
 			Creator          struct{ ID int64 }
 		} `json:"deployment"`
@@ -162,7 +164,7 @@ func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner fu
 		if !a.Trunk || bot == 0 || event.Action != "created" || status.State != "success" || d.Environment != "production" || status.Environment != "production" || d.Creator.ID != bot || status.Creator.ID != bot {
 			break
 		}
-		err = s.recordDeployment(r.Context(), a, Deployment{RepositoryID: a.RepositoryID, Sequence: status.ID, SHA: d.SHA})
+		err = s.recordDeployment(r.Context(), a, Deployment{RepositoryID: a.RepositoryID, Sequence: status.ID, SHA: d.SHA}, d.ID)
 	case "push":
 		if !a.Trunk || event.Ref != "refs/heads/"+a.TrunkRef {
 			break
@@ -177,6 +179,9 @@ func (s *Service) SharedWebhook(w http.ResponseWriter, r *http.Request, owner fu
 			return
 		}
 		j.Event, j.Delivery = "push", delivery
+		if title, _, _ := strings.Cut(event.HeadCommit.Message, "\n"); event.HeadCommit.ID == event.After && len(title) <= 1024 && strings.TrimSpace(title) != "" {
+			j.Context.Title = strings.TrimSpace(title)
+		}
 		err = s.enqueue(r.Context(), a, j)
 	case "pull_request":
 		if a.SkipPR {

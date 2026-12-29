@@ -425,6 +425,13 @@ func (g *Gateway) renderReviews(w http.ResponseWriter, r *http.Request, message 
 		filter.Status = status
 	}
 	jobs, err := g.Reviews.History(r.Context(), filter)
+	// A deployment can span more than the latest 100 reviews.
+	focus := query.Get("review")
+	if focus != "" && filter.Repository != "" && filter.Number == 0 && filter.Status == "" && !slices.ContainsFunc(jobs, func(j reviews.Job) bool { return j.ID == focus }) {
+		if j, readErr := g.Reviews.Review(r.Context(), focus); readErr == nil && j.Repository == filter.Repository {
+			jobs = append(jobs, j)
+		}
+	}
 	// Unfiltered history always shows the review pausing the queue, even when
 	// it is older than the latest page.
 	if err == nil && filter == (reviews.HistoryFilter{}) {
@@ -467,7 +474,7 @@ func (g *Gateway) renderReviews(w http.ResponseWriter, r *http.Request, message 
 		w.WriteHeader(http.StatusBadRequest)
 	}
 	g.render(w, r, map[string]any{
-		"ReviewJobs": jobs, "ReviewFilter": filter, "ReviewRefresh": template.URL(refreshURL),
+		"ReviewJobs": jobs, "ReviewFocus": focus, "ReviewFilter": filter, "ReviewRefresh": template.URL(refreshURL),
 		"Unapproved":               counts[store.ReviewUnapproved],
 		"ReviewFilterRepositories": filterRepositories, "ReviewStatuses": store.ReviewStatuses,
 		"ReviewUsage": usage, "Pending": pending, "Error": message, "ReviewDemo": g.cfg.Demo, "Start": start,

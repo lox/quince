@@ -61,6 +61,8 @@ type workspace struct {
 	Protection                                   *reviews.UnprotectedBranchError
 	Feedback                                     string
 	Deploy                                       *deploymentSetup
+	Reports                                      []reviews.DeployReport
+	Detail, AttentionOnly                        bool
 	Blocked, Saved, Discover                     bool
 }
 
@@ -118,6 +120,20 @@ func (g *Gateway) workspacePage(w http.ResponseWriter, r *http.Request) {
 				v.Enabled++
 			}
 		}
+	}
+	if v.Tab == "deploys" {
+		repo := q.Get("repo")
+		reports, err := g.Reviews.Deploys(r.Context(), repo)
+		if err != nil {
+			http.Error(w, "Deployment history unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if repo != "" && len(reports) != 1 {
+			http.NotFound(w, r)
+			return
+		}
+		slices.SortFunc(reports, func(a, b reviews.DeployReport) int { return strings.Compare(a.Name, b.Name) })
+		v.Reports, v.Detail, v.AttentionOnly = reports, repo != "", q.Get("attention") == "1"
 	}
 	if v.Tab == "connections" {
 		for _, action := range []string{"default", "remove", "replace"} {

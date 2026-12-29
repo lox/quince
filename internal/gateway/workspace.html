@@ -1,6 +1,7 @@
 {{define "tabs"}}
 <nav class="workspace-tabs" aria-label="Workspace">
 <a href="/" {{if not .Tab}}aria-current="page"{{end}}>Reviews</a>
+<a href="/deploys" {{if eq .Tab "deploys"}}aria-current="page"{{end}}>Deploys</a>
 <a href="/repositories" {{if eq .Tab "repositories"}}aria-current="page"{{end}}>Repositories</a>
 <a href="/connections" {{if eq .Tab "connections"}}aria-current="page"{{end}}>Connections</a>
 <a href="/settings" {{if eq .Tab "settings"}}aria-current="page"{{end}}>Settings</a>
@@ -10,7 +11,8 @@
 {{define "workspace"}}
 <div class="workspace">
 {{if and .Error (not .Protection)}}<p class="error" role="alert">{{.Error}} <a href="/{{.Tab}}">Reload</a></p>{{else if .Saved}}<p class="success" role="status">Changes saved.</p>{{end}}
-{{if not .App.ID}}<h1>GitHub unavailable</h1><p>Ask the deployment owner to configure Quince’s GitHub App.</p>
+{{if eq .Tab "deploys"}}{{template "deploys" .}}
+{{else if not .App.ID}}<h1>GitHub unavailable</h1><p>Ask the deployment owner to configure Quince’s GitHub App.</p>
 {{else if and (eq .Tab "connections") (eq .Action "default")}}
 <a href="/connections">← Connections</a>
 <h1>Make {{.Account}} the default?</h1>
@@ -104,6 +106,51 @@
 {{end}}</form>{{end}}
 </div>{{end}}
 
+{{define "deploys"}}
+{{if not .Detail}}
+<div class="heading"><div><h1>Deploys</h1><p class="sub">Last reported production commits and review coverage on the default branch.</p></div>
+<a class="button primary" href="/repositories">Track deployments</a></div>
+{{if .Reports}}
+<div class="ws-list">
+<div class="ws-line deploy-grid deploy-labels"><span>Repository</span><span>Production</span><span>Since production</span><span>Review coverage</span></div>
+{{range .Reports}}
+<div class="ws-line deploy-grid"><div><strong><a href="/deploys?repo={{.Name}}">{{.Name}}</a></strong><small>{{.Branch}}</small></div>
+{{if .Current.SHA}}<div>{{template "production-sha" .}}</div>
+<span>{{if .Incomplete}}Incomplete range{{else if not .Tip}}Checking {{.Branch}}{{else if eq .Tip .Current.SHA}}Up to date{{else}}{{len .Changes}} push{{if ne (len .Changes) 1}}es{{end}}{{end}}</span>
+<div>{{if eq .Tip .Current.SHA}}—{{else}}{{template "coverage-badge" .}}{{end}}</div>
+{{else}}<span>Waiting for a deployment</span><span>—</span><span>—</span>{{end}}</div>
+{{end}}</div>
+{{else}}<section class="card"><h2>Connect your first repository</h2><p>In Repositories, edit a repository and choose Main or Both. Then choose <strong>Track deployments</strong> to connect a GitHub deployment bot or a CI script.</p><p class="sub">Quince reports coverage after changes land. It won’t run or block deployments.</p></section>{{end}}
+{{else}}
+<a href="/deploys">← Deploys</a>
+{{range .Reports}}{{$repo := .Name}}
+<div class="ws-line"><h1>{{.Name}}</h1><a class="button" href="/repositories?deploy={{.Name}}">Manage tracking</a></div>
+<section class="ws-list"><div class="ws-line"><div><h2>In production</h2><small>Reported by {{.Reporter}}</small></div>
+<div>{{if .Current.SHA}}{{template "production-sha" .}}{{else}}Waiting for a deployment{{end}}</div></div></section>
+{{if not .Current.SHA}}<p>After your first successful production report, Quince will compare it with {{.Branch}}.</p>
+{{else}}
+<div class="ws-line"><h2>Since production</h2>{{template "coverage-badge" .}}</div>
+{{if .Tip}}<p class="sub">{{.Branch}} · <a href="https://github.com/{{.Name}}/commit/{{.Tip}}"><code>{{printf "%.8s" .Tip}}</code></a> · Checked {{reviewDate .Checked}}{{if ne .Tip .Current.SHA}} · <a href="https://github.com/{{.Name}}/compare/{{.Current.SHA}}..{{.Tip}}">Compare commits ↗</a>{{end}}</p>
+{{if eq .Tip .Current.SHA}}<p>No changes since production.</p>{{end}}
+{{with .Incomplete}}<p class="note">{{.}}. Quince couldn’t verify the full range. <a href="/?repo={{$repo}}">Check trunk reviews</a></p>{{end}}
+{{if .Changes}}
+{{if or .Attention $.AttentionOnly}}<p>{{if $.AttentionOnly}}<a href="/deploys?repo={{.Name}}">Show all pushes</a>{{else}}<a href="/deploys?repo={{.Name}}&amp;attention=1">Only show pushes needing attention</a>{{end}}</p>{{end}}
+<div class="ws-list">{{range .Changes}}{{if or (not $.AttentionOnly) (not .Covered)}}
+<div class="ws-line"><div><strong>{{.Title}}</strong><small>{{if .PR}}<a href="https://github.com/{{$repo}}/pull/{{.PR}}">PR #{{.PR}}</a>{{else}}Trunk push{{end}} · <a href="https://github.com/{{$repo}}/compare/{{.Base}}..{{.Head}}"><code>{{printf "%.8s" .Base}}..{{printf "%.8s" .Head}}</code></a> · <a href="/?repo={{$repo}}&amp;review={{.ID}}#review-{{.ID}}">Review</a></small></div>
+<span class="badge {{if .Covered}}succeeded{{else}}queued{{end}}">{{.Status}}</span></div>
+{{end}}{{end}}{{if and $.AttentionOnly (not .Attention)}}<p>No matching pushes.</p>{{end}}</div>{{end}}
+{{else}}<p>Waiting for a fresh production check. Check again in a minute.</p>{{end}}
+<h2>Deployment history</h2><p class="sub">Recent successful reports from {{.Reporter}}.</p>
+<div class="ws-list">{{range $i,$entry := .History}}
+<div class="ws-line"><div><a href="https://github.com/{{$repo}}/commit/{{.SHA}}"><code>{{printf "%.8s" .SHA}}</code></a> {{if not $i}}<span class="badge succeeded">Current</span>{{end}} {{.Label}}
+<small>{{if .Reported}}{{reviewDate .Reported}} · {{end}}{{if .GitHubID}}<a href="https://github.com/{{$repo}}/deployments/production/{{.GitHubID}}">Deployment #{{.GitHubID}} ↗</a>{{else}}Report #{{.Sequence}}{{end}}</small></div>
+{{if and .From (ne .From .SHA)}}<a href="https://github.com/{{$repo}}/compare/{{.From}}..{{.SHA}}">Compare ↗</a>{{end}}</div>{{end}}</div>
+{{end}}{{end}}{{end}}
+{{end}}
+
+{{define "production-sha"}}<a href="https://github.com/{{.Name}}/commit/{{.Current.SHA}}"><code>{{printf "%.8s" .Current.SHA}}</code></a>{{with .Current.Reported}}<small>{{reviewDate .}}</small>{{end}}{{end}}
+{{define "coverage-badge"}}{{if .Incomplete}}<span class="badge failed">Incomplete</span>{{else if not .Tip}}—{{else if eq .Tip .Current.SHA}}<span class="badge neutral">Up to date</span>{{else if .Attention}}<span class="badge queued">{{.Attention}} need{{if eq .Attention 1}}s{{end}} attention</span>{{else}}<span class="badge succeeded">All covered</span>{{end}}{{end}}
+
 {{define "deployments"}}
 {{with .Deploy}}
 <div class="ws-assignment">
@@ -124,7 +171,7 @@
 {{if .Current.SHA}}<p>Last reported commit: <a href="https://github.com/{{.Repo.Name}}/commit/{{.Current.SHA}}"><code>{{printf "%.12s" .Current.SHA}}</code></a></p>
 {{else if and .Repo.Reporter.BotID (not .Managed)}}<p>This bot must create the deployment and mark it successful in <code>production</code>.</p>
 {{else}}<p>Report the running commit after a successful rollout.</p>{{end}}
-<p>Look for <strong>Quince / production</strong> on the latest <a href="https://github.com/{{.Repo.Name}}/commits/{{.Repo.TrunkRef}}">{{.Repo.TrunkRef}} commit</a>. It reports review coverage only.</p>
+<p><a href="/deploys?repo={{.Repo.Name}}">View Deploys</a> or open <strong>Quince / production</strong> on the latest <a href="https://github.com/{{.Repo.Name}}/commits/{{.Repo.TrunkRef}}">{{.Repo.TrunkRef}} commit</a>. It reports review coverage only.</p>
 {{if not .Managed}}
 {{if not .Repo.Reporter.BotID}}<details><summary>CI command</summary>{{template "deploy-command" .}}</details>{{end}}
 <details><summary>Stop tracking</summary><p>This disconnects the reporter and clears the baseline. Reconnect to change reporters or get a new token.</p>

@@ -474,6 +474,10 @@ quince gate -repo "$REPO_ID" -key review.pem -artifact image.json \
 
 ### Track production
 
+**Deploys** shows the last reported commit, when Quince received the report and the latest production check snapshot. Choose a repository for push-level coverage and the last 20 successful reports in this tracking period. Rollbacks move the baseline even when the commit is older. Replays don’t add history. Quince doesn’t import past deployments or infer a rollout from a merge. A legacy baseline has no report time.
+
+If the check snapshot is over five minutes old or the baseline changes, Quince waits for a fresh check. A gap in push history, a baseline inside a push or a range over 256 pushes can prevent a full comparison. Use the linked GitHub diff to inspect the endpoints. Coverage describes the current reviews, not what passed at deployment time.
+
 Tracking is optional. With **Main** or **Both** enabled, open **Repositories → Edit → Track deployments**. Pick a dedicated bot from recent GitHub production deployments, or create a write-only CI token for this repository. The latter is shown once. Save it as `QUINCE_DEPLOY_TOKEN` in the trusted rollout job and copy the generated command. The first successful report establishes the baseline. **Stop tracking** revokes the reporter and clears the baseline. Turning off trunk reviews also disconnects dashboard reporters. No release evidence token is needed for this check.
 
 Alternatively, for the primary repository with the evidence feed enabled, choose **one** server-managed reporter. This takes precedence over dashboard settings and cannot be edited in the browser.

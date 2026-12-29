@@ -2,10 +2,10 @@ package reviews
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -44,13 +44,31 @@ func (s *Service) Production(ctx context.Context) (Deployment, error) {
 }
 
 func (s *Service) production(ctx context.Context, a App) (Deployment, error) {
-	var d Deployment
+	d, err := s.rollouts(ctx, a)
+	return d.Deployment, err
+}
+
+// Keep the latest deployment at the top level for existing ledgers and readers.
+type Rollout struct {
+	Deployment
+	Reported int64 `json:"reported,omitempty"`
+	GitHubID int64 `json:"githubId,omitempty"`
+	Rollback bool  `json:"rollback,omitempty"`
+}
+
+type rolloutLog struct {
+	Rollout
+	Previous []Rollout `json:"previous,omitempty"`
+}
+
+func (s *Service) rollouts(ctx context.Context, a App) (rolloutLog, error) {
+	var d rolloutLog
 	b, err := s.store.LoadToken(ctx, s.productionKey(a))
 	if err != nil || b == nil {
 		return d, err
 	}
 	if json.Unmarshal(b, &d) != nil || d.RepositoryID != a.RepositoryID || d.Sequence <= 0 || !shaPattern.MatchString(d.SHA) {
-		return Deployment{}, errors.New("invalid production record")
+		return rolloutLog{}, errors.New("invalid production record")
 	}
 	return d, nil
 }
@@ -66,21 +84,29 @@ func (s *Service) ReportDeployment(ctx context.Context, d Deployment) error {
 	if err != nil {
 		return err
 	}
-	return s.recordDeployment(ctx, a, d)
+	return s.recordDeployment(ctx, a, d, 0)
 }
 
-func (s *Service) recordDeployment(ctx context.Context, a App, d Deployment) error {
+func (s *Service) recordDeployment(ctx context.Context, a App, d Deployment, githubID int64) error {
 	if d.Sequence <= 0 || !shaPattern.MatchString(d.SHA) || d.SHA == strings.Repeat("0", 40) {
 		return errors.New("expected a positive sequence and full commit SHA")
 	}
-	old, err := s.production(ctx, a)
-	if err != nil || old == d {
+	old, err := s.rollouts(ctx, a)
+	if err != nil || old.Deployment == d {
 		return err
 	}
 	if d.Sequence <= old.Sequence {
 		return errors.New("deployment sequence already used or superseded")
 	}
-	b, err := json.Marshal(d)
+	next := rolloutLog{Rollout: Rollout{Deployment: d, Reported: time.Now().UnixNano(), GitHubID: githubID}}
+	if old.Sequence > 0 {
+		next.Previous = append([]Rollout{old.Rollout}, old.Previous[:min(18, len(old.Previous))]...)
+	}
+	return s.saveRollouts(ctx, a, next)
+}
+
+func (s *Service) saveRollouts(ctx context.Context, a App, log rolloutLog) error {
+	b, err := json.Marshal(log)
 	if err != nil {
 		return err
 	}
@@ -153,23 +179,50 @@ func (s *Service) publishReadiness(ctx context.Context, a App, repo string) erro
 		return err
 	}
 	read, stop := context.WithTimeout(ctx, 5*time.Second)
-	title, conclusion, summary, retry := s.readiness(read, a, d, tip, repo)
+	report := Coverage{Tip: tip, Checked: time.Now().UnixNano(), deployment: d, binding: a.binding(), key: s.productionKey(a)}
+	title, conclusion, summary, retry := s.readiness(read, a, repo, &report)
 	stop()
+	// A mid-push or divergent deployment may never be reached. Don't show
+	// older pushes as changes since production without a connected chain.
+	if report.Incomplete != "" {
+		report.Changes, report.Attention = nil, 0
+	}
+	if s.scoped.sourceURL != "" {
+		summary += "\n\n[View Deploys](" + strings.TrimSuffix(s.scoped.sourceURL, "/review-source") + "/deploys?repo=" + url.QueryEscape(repo) + ")"
+	}
 	actions := []map[string]string{}
 	if retry != "" {
 		actions = append(actions, map[string]string{"label": "Retry review", "description": "Run a new hosted review for this push", "identifier": retryID(d, tip, retry)})
 	}
 	output := map[string]string{"title": title, "summary": summary}
 	external := "production:" + hash([]any{a.TrunkEpoch, tip, conclusion, output, actions})
-	if existing.ExternalID == external && existing.Conclusion == conclusion && existing.Status == "completed" {
-		return nil
-	}
 	s.mu.Lock()
 	current, configErr := s.releaseApp(a.RepositoryID)
-	latest, err := s.production(ctx, a)
-	s.mu.Unlock()
-	if err != nil || configErr != nil || current.binding() != a.binding() || current.reporter != a.reporter || latest != d || ctx.Err() != nil {
+	latest, err := s.rollouts(ctx, a)
+	if err != nil || configErr != nil || current.binding() != a.binding() || current.reporter != a.reporter || latest.Deployment != d || ctx.Err() != nil {
+		s.mu.Unlock()
 		return errors.New("production check snapshot expired")
+	}
+	// Preserve a confirmed rollback even after the next rollout changes the range.
+	if !latest.Rollback && len(latest.Previous) > 0 {
+		for _, change := range report.Changes {
+			if change.Head == latest.Previous[0].SHA {
+				latest.Rollback = true
+				if err := s.saveRollouts(ctx, a, latest); err != nil {
+					s.mu.Unlock()
+					return err
+				}
+				break
+			}
+		}
+	}
+	if s.coverage == nil {
+		s.coverage = make(map[int64]Coverage)
+	}
+	s.coverage[a.RepositoryID] = report
+	s.mu.Unlock()
+	if existing.ExternalID == external && existing.Conclusion == conclusion && existing.Status == "completed" {
+		return nil
 	}
 	body := map[string]any{"name": productionCheck, "status": "completed", "conclusion": conclusion, "output": output, "external_id": external, "actions": actions}
 	if existing.ID > 0 {
@@ -179,15 +232,16 @@ func (s *Service) publishReadiness(ctx context.Context, a App, repo string) erro
 	return gh.request(ctx, "POST", "/check-runs", body, nil)
 }
 
-func (s *Service) readiness(ctx context.Context, a App, d Deployment, tip, repo string) (title, conclusion, summary, retry string) {
+func (s *Service) readiness(ctx context.Context, a App, repo string, report *Coverage) (title, conclusion, summary, retry string) {
+	d, tip := report.deployment, report.Tip
 	if d.SHA == "" {
 		return "Production commit unknown", "action_required", "Report the running commit after a successful production deployment.", ""
 	}
 	if d.SHA == tip {
 		return "Already in production", "neutral", fmt.Sprintf("`%.12s` is the reported production commit. No changes to review.", tip), ""
 	}
-	prefix := fmt.Sprintf("[Changes since production](https://github.com/%s/compare/%s...%s) · `%.8s` → `%.8s`\n\n", repo, d.SHA, tip, d.SHA, tip)
-	chain, err := s.ReleaseEvidence(ctx, a.RepositoryID, d.SHA, tip, true)
+	prefix := fmt.Sprintf("[Changes since production](https://github.com/%s/compare/%s..%s) · `%.8s` → `%.8s`\n\n", repo, d.SHA, tip, d.SHA, tip)
+	err := s.inspectChanges(ctx, a, report)
 	if err != nil {
 		var state *reviewState
 		if errors.As(err, &state) {
@@ -205,20 +259,19 @@ func (s *Service) readiness(ctx context.Context, a App, d Deployment, tip, repo 
 	}
 	var problems []string
 	var prs, reused, unchanged int
-	for _, e := range chain {
-		p, src, err := e.Verify(s.signingKey.Public().(ed25519.PublicKey), a.RepositoryID, a.FailOn)
-		if err != nil {
+	for _, change := range report.Changes {
+		if change.invalid {
 			return "Review verification failed", "failure", prefix + "Check review signatures and policy in Quince.", ""
 		}
-		if problem := p.ReleaseProblem(src); problem != "" {
-			problems = append(problems, fmt.Sprintf("- [%.8s](https://github.com/%s/commit/%s) · %s", p.HeadCommit, repo, p.HeadCommit, problem))
+		if change.Problem != "" {
+			problems = append(problems, fmt.Sprintf("- [%.8s](https://github.com/%s/commit/%s) · %s", change.Head, repo, change.Head, change.Problem))
 		}
 		switch {
-		case p.Claim == "no-change":
+		case change.Claim == "no-change":
 			unchanged++
-		case src.PullRequest > 0:
+		case change.PR > 0:
 			prs++
-		case p.Claim == "coverage":
+		case change.Claim == "coverage":
 			reused++
 		}
 	}
@@ -229,7 +282,7 @@ func (s *Service) readiness(ctx context.Context, a App, d Deployment, tip, repo 
 	for _, item := range []struct {
 		count int
 		label string
-	}{{len(chain) - prs - reused - unchanged, "direct"}, {prs, "from PRs"}, {reused, "reused"}, {unchanged, "unchanged"}} {
+	}{{len(report.Changes) - prs - reused - unchanged, "direct"}, {prs, "from PRs"}, {reused, "reused"}, {unchanged, "unchanged"}} {
 		if item.count > 0 {
 			counts = append(counts, fmt.Sprintf("%d %s", item.count, item.label))
 		}

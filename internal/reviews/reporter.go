@@ -132,7 +132,7 @@ func (s *Service) ReportFromCI(ctx context.Context, d Deployment, token string) 
 	if err != nil || a.RepositoryID == s.productionRepo || subtle.ConstantTimeCompare([]byte(hash(token)), []byte(a.reporter.TokenHash)) != 1 {
 		return errors.New("invalid deployment token")
 	}
-	return s.recordDeployment(ctx, a, d)
+	return s.recordDeployment(ctx, a, d, 0)
 }
 
 // DeploymentStatus also identifies reporters managed by server configuration.

@@ -86,6 +86,7 @@ func TestTrunkReview(t *testing.T) {
 		t.Helper()
 		if code := deliver(t, s, a, p, id, "push", "", func(v map[string]any) {
 			v["ref"], v["before"], v["after"], v["created"] = "refs/heads/"+ref, before, after, ref != "main"
+			v["head_commit"] = map[string]string{"id": after, "message": git("log", "-1", "--format=%s", after)}
 		}); code != 202 {
 			t.Fatalf("push %d", code)
 		}
@@ -340,9 +341,28 @@ func TestTrunkReview(t *testing.T) {
 	if f.concludes != writes {
 		t.Fatal("unchanged readiness republished")
 	}
+	report := func() DeployReport {
+		t.Helper()
+		reports, err := s.Deploys(ctx, "lox/repo")
+		if err != nil || len(reports) != 1 {
+			t.Fatal("expected one deployment report", err)
+		}
+		r := reports[0]
+		t.Logf("report #%d: %d pushes, %d need attention, %d deployments", r.Current.Sequence, len(r.Changes), r.Attention, len(r.History))
+		return r
+	}
+	if r := report(); len(r.Changes) != 1 || r.Changes[0].PR != p.Number || !r.Changes[0].Covered || r.Changes[0].Title != "feature" {
+		t.Fatal("missing signed PR coverage", r)
+	}
 	deploy(14, 77, "production", "success", p.Head.SHA)
+	if r := report(); r.Tip != "" || r.Current.SHA != p.Head.SHA {
+		t.Fatal("stale coverage after deployment", r)
+	}
 	deploy(13, 77, "production", "success", after)
 	production("neutral", "Already in production")
+	if r := report(); r.Tip != r.Current.SHA || len(r.Changes) != 0 || len(r.History) != 2 {
+		t.Fatal("expected deployed tip", r)
+	}
 	if _, err := s.ReleaseEvidence(ctx, 44, after, ff.HeadSHA, true); err == nil {
 		t.Fatal("accepted old baseline after rollout")
 	}
@@ -350,7 +370,20 @@ func TestTrunkReview(t *testing.T) {
 		t.Fatal("lost historical range", err)
 	}
 	deploy(15, 77, "production", "success", after)
+	deploy(15, 77, "production", "success", after)
+	deploy(16, 77, "production", "failure", p.Head.SHA)
 	production("success", "1 from PRs")
+	if r := report(); len(r.Changes) != 1 || len(r.History) != 3 || r.History[0].From != p.Head.SHA || r.History[0].Label != "Rollback" || r.Current.SHA != after {
+		t.Fatal("rollback did not restore coverage", r)
+	}
+	deploy(16, 77, "production", "success", before)
+	if err := s.refreshProduction(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r := report(); len(r.Changes) != 3 || r.Changes[0].PR != p.Number || r.Changes[1].Covered || r.Changes[2].Head != moved || r.Attention != 2 {
+		t.Fatal("expected PR and two outdated push reviews", r)
+	}
+	deploy(17, 77, "production", "success", after)
 	decision, ok := s.VerifyAttestation(pr)
 	if !ok || decision.Claim != "hosted-review" || decision.PullRequest != p.Number || decision.BaseTree != ff.BaseTree {
 		t.Fatal("missing signed PR review")
@@ -426,7 +459,7 @@ func TestTrunkReview(t *testing.T) {
 			v["requested_action"] = button
 		})
 	}
-	deploy(16, 77, "production", "success", after)
+	deploy(18, 77, "production", "success", after)
 	if clickRetry("stale") != 409 {
 		t.Fatal("stale button accepted")
 	}
