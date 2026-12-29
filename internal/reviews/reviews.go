@@ -398,6 +398,7 @@ type Service struct {
 	trunkGaps map[string]string
 	// Optional production check for the primary account, set before Run.
 	productionRepo, deployerID int64
+	coverage                   map[int64]Coverage
 }
 
 // activeReview's cancel is an explicit stop: owner cancellation, revoked

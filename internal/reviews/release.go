@@ -65,48 +65,58 @@ func (s *Service) releaseEvidence(ctx context.Context, a App, from, to string) (
 		if len(chain) >= 256 {
 			return nil, errors.New("range exceeds 256 pushes")
 		}
-		probe := pushJob(a, "", "trunk", from, to, a.TrunkRef)
-		jobs, err := s.decodeAll(s.store.HeadReviews(ctx, a.ID, probe.headKey(), 1))
+		j, e, err := s.pushEvidence(ctx, a, from, to)
 		if err != nil {
 			return nil, err
-		}
-		if len(jobs) == 0 {
-			return nil, &reviewState{head: to, status: "missing"}
-		}
-		j := jobs[0]
-		if j.Status != store.ReviewSucceeded {
-			return nil, &reviewState{head: to, status: j.Status, id: j.ID}
-		}
-		if !shaPattern.MatchString(j.BaseSHA) || j.Binding != a.binding() || j.FailOn != a.FailOn || j.PolicyDigest != j.policyDigest() {
-			return nil, fmt.Errorf("%s: review pending or configuration changed", to)
-		}
-		if _, ok := s.VerifyAttestation(j); !ok {
-			return nil, fmt.Errorf("%s: no valid signed result (%s)", to, j.Status)
-		}
-		e := PushEvidence{Push: j.Attestation}
-		if !j.NoChange {
-			r, err := s.store.LatestEvidence(ctx, j.evidenceKey())
-			if err != nil {
-				return nil, fmt.Errorf("%s: original evidence unavailable", to)
-			}
-			if j.ReusedFrom != "" {
-				original, err := s.decode(r)
-				if err != nil {
-					return nil, err
-				}
-				if _, ok := s.VerifyAttestation(original); !ok || original.ID != j.ReusedFrom || original.AttestationDigest() != j.SourceDigest {
-					return nil, fmt.Errorf("%s: original review invalid or superseded", to)
-				}
-				e.Original = original.Attestation
-			} else if j.ID != r.ID {
-				return nil, fmt.Errorf("%s: review superseded", to)
-			}
 		}
 		chain = append(chain, e)
 		to = j.BaseSHA
 	}
 	slices.Reverse(chain)
 	return chain, nil
+}
+
+// Only the report may follow a known boundary after a review error. Release
+// evidence always stops at that error and discards the entire chain.
+func (s *Service) pushEvidence(ctx context.Context, a App, from, to string) (Job, PushEvidence, error) {
+	probe := pushJob(a, "", "trunk", from, to, a.TrunkRef)
+	jobs, err := s.decodeAll(s.store.HeadReviews(ctx, a.ID, probe.headKey(), 1))
+	if err != nil {
+		return Job{}, PushEvidence{}, err
+	}
+	if len(jobs) == 0 {
+		return Job{}, PushEvidence{}, &reviewState{head: to, status: "missing"}
+	}
+	j := jobs[0]
+	if j.Status != store.ReviewSucceeded {
+		return j, PushEvidence{}, &reviewState{head: to, status: j.Status, id: j.ID}
+	}
+	if !shaPattern.MatchString(j.BaseSHA) || j.Binding != a.binding() || j.FailOn != a.FailOn || j.PolicyDigest != j.policyDigest() {
+		return j, PushEvidence{}, fmt.Errorf("%s: review pending or configuration changed", to)
+	}
+	if _, ok := s.VerifyAttestation(j); !ok {
+		return j, PushEvidence{}, fmt.Errorf("%s: no valid signed result (%s)", to, j.Status)
+	}
+	e := PushEvidence{Push: j.Attestation}
+	if !j.NoChange {
+		r, err := s.store.LatestEvidence(ctx, j.evidenceKey())
+		if err != nil {
+			return j, PushEvidence{}, fmt.Errorf("%s: original evidence unavailable", to)
+		}
+		if j.ReusedFrom != "" {
+			original, err := s.decode(r)
+			if err != nil {
+				return j, PushEvidence{}, err
+			}
+			if _, ok := s.VerifyAttestation(original); !ok || original.ID != j.ReusedFrom || original.AttestationDigest() != j.SourceDigest {
+				return j, PushEvidence{}, fmt.Errorf("%s: original review invalid or superseded", to)
+			}
+			e.Original = original.Attestation
+		} else if j.ID != r.ID {
+			return j, PushEvidence{}, fmt.Errorf("%s: review superseded", to)
+		}
+	}
+	return j, e, nil
 }
 
 type reviewState struct{ head, status, id string }
