@@ -135,6 +135,12 @@ func TestReviewPack(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /review-source-v1.py", ServeSourceClientV1)
+	mux.HandleFunc("GET /blocked-v1.py", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(403) })
+	mux.HandleFunc("GET /tampered-v1.py", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, `print("unverified")`) })
+	mux.HandleFunc("GET /partial-v1.py", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(206)
+		w.Write(sourceClientV1) // Even a matching digest requires HTTP 200.
+	})
 	mux.HandleFunc("GET /review-source/{job}", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fixture" || r.UserAgent() != "Quince-Reviewer/1.0 (+https://quince.sh)" {
 			t.Error("wrong source credentials or client identity")
@@ -162,8 +168,16 @@ func TestReviewPack(t *testing.T) {
 		t.Fatal(err)
 	}
 	var checkout string
-	for _, tc := range []struct{ id, want string }{{"redirect", "HTTP 302"}, {"corrupt", "checksum"}, {"good", ""}} {
-		message := sourcePrompt(Job{ID: tc.id, MergeBase: base, HeadSHA: head}, srv.URL+"/review-source")
+	for _, tc := range []struct{ path, id, want string }{
+		{"blocked", "good", "bootstrap HTTP 403"},
+		{"missing", "good", "bootstrap HTTP 404"},
+		{"partial", "good", "bootstrap HTTP 206"},
+		{"tampered", "good", "bootstrap"},
+		{"review-source", "redirect", "HTTP 302"},
+		{"review-source", "corrupt", "checksum"},
+		{"review-source", "good", ""},
+	} {
+		message := sourcePrompt(Job{ID: tc.id, MergeBase: base, HeadSHA: head, Started: time.Now().UnixNano(), TimeoutMinutes: 30}, srv.URL+"/"+tc.path)
 		_, block, _ := strings.Cut(message, "```sh\n")
 		script, _, _ := strings.Cut(block, "\n```")
 		cmd := exec.CommandContext(t.Context(), "sh", "-c", script)

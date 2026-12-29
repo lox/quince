@@ -23,7 +23,9 @@ Quince needs Git on the server (included in Docker) and a reachable HTTPS `/revi
 
 The orb downloads the public client from `/review-source-v1.py` and checks its SHA-256 against the launch prompt before running it. Serve that path without redirects or content rewriting. When updating the client, publish a new versioned URL and keep the old one available until all reviews using it finish.
 
-A `bootstrap` failure means the orb couldn't fetch, verify or run the client. `token` means it couldn't mint the orb identity. `download` or an HTTP status points to the pack request. `checksum` means the pack didn't match its digest or the header was missing. `init`, `index-pack`, `checkout` and `verify` identify local Git steps. Quince reports only known stages or numeric HTTP statuses, never the reviewer's raw error text.
+`bootstrap HTTP 403` means the public client request was refused. Only HTTP 200 with the expected digest can run. Plain `bootstrap` indicates a transport, verification or launch failure. `token` means the orb couldn't mint its identity. `download` or an unprefixed HTTP status points to the pack request. `checksum` means the pack didn't match its digest or the header was missing. `init`, `index-pack`, `checkout` and `verify` identify local Git steps. Quince reports only known stages or numeric HTTP statuses, never the reviewer's raw error text.
+
+Setup allows up to 15 minutes or the remaining review time, whichever is shorter. The client reserves a minute for Git and 30 seconds for reporting. With the full budget, each of four attempts has up to 30 seconds to mint a token and 130 seconds to transfer the pack, with 10 seconds between attempts.
 
 If a reviewer reports HTTP 403, check whether the request reached Quince before changing account permissions. An unauthenticated GET to `/review-source/canary` with `User-Agent: Quince-Reviewer/1.0 (+https://quince.sh)` should return 401. A proxy can reject the request before Quince checks the orb identity. The user agent identifies the client and grants no access.
 

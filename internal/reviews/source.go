@@ -44,6 +44,9 @@ func (a httpAmp) verifySource(ctx context.Context, text, actor, thread string) e
 	if json.Unmarshal([]byte(reviewJSON(text)), &r) != nil {
 		return fmt.Errorf("%w: invalid reviewer response", errReviewSource)
 	}
+	if r.Stage == "bootstrap" && r.SourceError >= 100 && r.SourceError <= 599 && r.SourceError != 200 {
+		return fmt.Errorf("%w: bootstrap HTTP %d", errReviewSource, r.SourceError)
+	}
 	switch r.SourceError {
 	case 413:
 		return fmt.Errorf("%w: Git pack exceeds %d MiB (HTTP 413)", errReviewSource, packLimit>>20)
@@ -85,14 +88,27 @@ func ServeSourceClientV1(w http.ResponseWriter, _ *http.Request) {
 func sourcePrompt(j Job, audience string) string {
 	// Only the frozen comparison endpoints are available, not earlier reviews.
 	j.Previous = nil
-	return fmt.Sprintf(`Review %s. Run this exact shell block first. It verifies the Quince client before it retrieves the frozen comparison. Allow up to 12 minutes for retries.
-`+"```sh\n"+`client=$(mktemp) &&
-trap 'rm -f "$client"' EXIT &&
-curl -qfs --retry 3 --retry-max-time 60 --max-time 20 -H 'User-Agent: Quince-Reviewer/1.0 (+https://quince.sh)' '%s-v1.py' -o "$client" &&
-python3 -I -c 'import hashlib,sys; sys.exit(hashlib.sha256(sys.stdin.buffer.read()).hexdigest() != "%x")' < "$client" &&
-python3 -I "$client" %s/%s %s %s || echo '{"sourceError":-1,"stage":"bootstrap"}'
+	return fmt.Sprintf(`Review %s. Run this exact shell block first. It verifies the Quince client before it retrieves the frozen comparison. Allow up to 15 minutes for setup, subject to the review deadline.
+`+"```sh\n"+`bootstrap_failed() { echo '{"sourceError":-1,"stage":"bootstrap"}'; exit 0; }
+now=$(date +%%s) || bootstrap_failed
+deadline=%d
+if [ "$deadline" -gt "$((now + 900))" ]; then deadline=$((now + 900)); fi
+per_try=$(((deadline - now - 90) / 4))
+[ "$per_try" -gt 0 ] || bootstrap_failed
+if [ "$per_try" -gt 20 ]; then per_try=20; fi
+client=$(mktemp) || bootstrap_failed
+trap 'rm -f "$client"' EXIT
+ok=1
+status=$(curl -qfs --retry 3 --retry-max-time "$((per_try * 3))" --max-time "$per_try" -H 'User-Agent: Quince-Reviewer/1.0 (+https://quince.sh)' '%s-v1.py' -o "$client" -w '%%{http_code}') || ok=0
+case "$status" in
+  200) [ "$ok" = 1 ] || bootstrap_failed ;;
+  [1-5][0-9][0-9]) printf '{"sourceError":%%s,"stage":"bootstrap"}\n' "$status"; exit 0 ;;
+  *) bootstrap_failed ;;
+esac
+python3 -I -c 'import hashlib,sys; sys.exit(hashlib.sha256(sys.stdin.buffer.read()).hexdigest() != "%x")' < "$client" || bootstrap_failed
+python3 -I "$client" %s/%s %s %s "$deadline" || bootstrap_failed
 `+"```\n"+`If it prints JSON, stop and return just that JSON unchanged. Never contact GitHub, add remotes, initialise submodules or fetch credentials yourself. On success, use the printed directory and git diff %s %s (merge base and exact head) for the review below.
-`, j.String(), audience, sha256.Sum256(sourceClientV1), audience, j.ID, j.MergeBase, j.HeadSHA, j.MergeBase, j.HeadSHA) + instructions(j)
+`, j.String(), j.attemptDeadline().Unix(), audience, sha256.Sum256(sourceClientV1), audience, j.ID, j.MergeBase, j.HeadSHA, j.MergeBase, j.HeadSHA) + instructions(j)
 }
 
 // Reconstruct the grant from the durable launch checkpoint, never a title,

@@ -20,18 +20,31 @@ def fail(stage, status=-1):
     sys.exit(0)
 
 
-def download(url):
+def remaining(deadline):
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        fail(stage)
+    return seconds
+
+
+def timed_out(*_):
+    raise TimeoutError
+
+
+def download(url, deadline):
     global stage
     endpoint = urlsplit(url)
     for attempt in range(4):
         if attempt:
+            if remaining(deadline) <= 10:
+                fail("download")
             time.sleep(10)
         # Each attempt needs a fresh thread identity. Keep it out of argv and logs.
         stage = "token"
         try:
             token = subprocess.check_output(
                 ["amp", "orb", "id-token", "--audience", url.rsplit("/", 1)[0], "--ttl-seconds", "60"],
-                stderr=subprocess.DEVNULL, timeout=30, text=True,
+                stderr=subprocess.DEVNULL, timeout=min(30, remaining(deadline)), text=True,
             ).strip()
             if not token:
                 fail("token")
@@ -40,8 +53,11 @@ def download(url):
 
         # HTTPConnection never follows redirects or forwards the bearer token.
         stage = "download"
-        conn = http.client.HTTPSConnection(endpoint.netloc, timeout=130)
+        # Bound the entire transfer, not just individual socket reads.
+        timeout = min(130, remaining(deadline))
+        conn = http.client.HTTPSConnection(endpoint.netloc, timeout=timeout)
         try:
+            signal.setitimer(signal.ITIMER_REAL, timeout)
             conn.request("GET", endpoint.path, headers={
                 "Authorization": "Bearer " + token,
                 "User-Agent": "Quince-Reviewer/1.0 (+https://quince.sh)",
@@ -68,17 +84,20 @@ def download(url):
             if attempt == 3:
                 fail("download")
         finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
             conn.close()
 
 
 stage = "download"
-# Leave two minutes of the launch budget for curl, digest verification and reporting.
-signal.signal(signal.SIGALRM, lambda *_: fail(stage))
-signal.alarm(600)
+signal.signal(signal.SIGALRM, timed_out)
 try:
-    url, base, head = sys.argv[1:]
-    pack = download(url)
+    url, base, head, setup_end = sys.argv[1:]
+    # Reserve 30 seconds for reporting and a minute for Git. Even after an
+    # 80s bootstrap, the normal budget covers 4*(30+130) + 3*10 = 670s.
+    deadline = time.monotonic() + (int(setup_end) - time.time()) - 30
+    pack = download(url, deadline - 60)
     stage = "init"
+    signal.setitimer(signal.ITIMER_REAL, remaining(deadline))
     repo = Path(tempfile.mkdtemp(prefix="quince-", dir=Path.cwd()))
     env = {"PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
 
