@@ -26,3 +26,13 @@ steps:
     if: build.branch != "main" || build.source == "ui"
     command: .buildkite/build-reviewbench
     timeout_in_minutes: 15
+
+  - label: ":rocket: Request release"
+    trigger: quince
+    async: true
+    depends_on: [check, image]
+    if: pipeline.slug == "quince-ci" && organization.slug == "lox" && build.source == "webhook" && build.source_event == "push" && build.branch == "main" && build.pull_request.id == null && build.merge_queue.base_branch == null && build.tag == null
+    build:
+      branch: main
+      commit: HEAD
+      message: "${BUILDKITE_COMMIT}"
