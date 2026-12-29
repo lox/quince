@@ -3,7 +3,9 @@ package reviews
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -91,14 +93,22 @@ func TestProjectlessReviewModels(t *testing.T) {
 	}
 }
 
+func TestSourceDiagnostics(t *testing.T) {
+	for stage, want := range map[string]string{"checkout": ": checkout", "private detail": ""} {
+		err := (httpAmp{}).verifySource(t.Context(), fmt.Sprintf(`{"sourceError":-1,"stage":%q}`, stage), "", "")
+		if !errors.Is(err, errReviewSource) || err.Error() != errReviewSource.Error()+want {
+			t.Fatalf("stage %q: %v", stage, err)
+		}
+	}
+}
+
 func TestReviewPack(t *testing.T) {
 	repo, orb := t.TempDir(), t.TempDir()
-	git := func(dir string, input []byte, args ...string) string {
+	git := func(dir string, args ...string) string {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), "git", args...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.org", "GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.org")
-		cmd.Stdin = bytes.NewReader(input)
 		b, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v: %s", args, err, b)
@@ -109,11 +119,11 @@ func TestReviewPack(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(repo, "value"), []byte(value+"\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		git(repo, nil, "add", "value")
-		git(repo, nil, "commit", "-qm", value)
-		return git(repo, nil, "rev-parse", "HEAD")
+		git(repo, "add", "value")
+		git(repo, "commit", "-qm", value)
+		return git(repo, "rev-parse", "HEAD")
 	}
-	git(repo, nil, "init", "-q")
+	git(repo, "init", "-q")
 	old := commit("historical-only")
 	base := commit("before")
 	commit("intermediate")
@@ -123,18 +133,65 @@ func TestReviewPack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	git(orb, nil, "init", "-q")
-	if err := os.WriteFile(filepath.Join(orb, ".git/shallow"), []byte(base+"\n"+head+"\n"), 0600); err != nil {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /review-source.py", ServeSourceClient)
+	mux.HandleFunc("GET /review-source/{job}", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fixture" || r.UserAgent() != "Quince-Reviewer/1.0 (+https://quince.sh)" {
+			t.Error("wrong source credentials or client identity")
+			w.WriteHeader(401)
+			return
+		}
+		if r.PathValue("job") == "redirect" {
+			http.Redirect(w, r, "/review-source/good", 302)
+			return
+		}
+		w.Header().Set("X-Quince-SHA256", fmt.Sprintf("%x", sha256.Sum256(pack)))
+		if r.PathValue("job") == "corrupt" {
+			w.Write([]byte("bad"))
+			return
+		}
+		w.Write(pack)
+	})
+	srv := httptest.NewTLSServer(mux)
+	defer srv.Close()
+	ca := filepath.Join(orb, "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0600); err != nil {
 		t.Fatal(err)
 	}
-	git(orb, pack, "index-pack", "--stdin")
-	if got, want := git(orb, nil, "diff", base, head), git(repo, nil, "diff", base, head); got != want || !strings.Contains(got, "+after") {
+	if err := os.WriteFile(filepath.Join(orb, "amp"), []byte("#!/bin/sh\n[ \"$*\" = 'orb id-token --audience "+srv.URL+"/review-source --ttl-seconds 60' ] && echo fixture\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var checkout string
+	for _, tc := range []struct{ id, want string }{{"redirect", "HTTP 302"}, {"corrupt", "checksum"}, {"good", ""}} {
+		message := sourcePrompt(Job{ID: tc.id, MergeBase: base, HeadSHA: head}, srv.URL+"/review-source")
+		_, block, _ := strings.Cut(message, "```sh\n")
+		script, _, _ := strings.Cut(block, "\n```")
+		cmd := exec.CommandContext(t.Context(), "sh", "-c", script)
+		cmd.Dir = orb
+		cmd.Env = append(os.Environ(), "PATH="+orb+":"+os.Getenv("PATH"), "SSL_CERT_FILE="+ca, "CURL_CA_BUNDLE="+ca)
+		out, err := cmd.CombinedOutput()
+		if err != nil || bytes.Contains(out, []byte("fixture")) {
+			t.Fatalf("%s: %v: %s", tc.id, err, out)
+		}
+		if tc.want != "" {
+			err := (httpAmp{}).verifySource(t.Context(), string(out), "", "")
+			if !errors.Is(err, errReviewSource) || !strings.HasSuffix(err.Error(), ": "+tc.want) {
+				t.Fatalf("%s: %s, %v", tc.id, out, err)
+			}
+		} else {
+			checkout = strings.TrimSpace(string(out))
+		}
+	}
+	if got := git(checkout, "rev-parse", "HEAD"); got != head {
+		t.Fatalf("wrong checkout: %s", got)
+	}
+	if got, want := git(checkout, "diff", base, head), git(repo, "diff", base, head); got != want || !strings.Contains(got, "+after") {
 		t.Fatal(got)
 	}
-	if got := git(orb, nil, "cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"); strings.Contains(got, old) || strings.Count(got, "commit ") != 2 {
+	if got := git(checkout, "cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"); strings.Contains(got, old) || strings.Count(got, "commit ") != 2 {
 		t.Fatal(got)
 	}
-	if got := git(orb, nil, "remote"); got != "" {
+	if got := git(checkout, "remote"); got != "" {
 		t.Fatal(got)
 	}
 	t.Run("restarts before and after download", func(t *testing.T) { testScopedRestart(t, repo, base, head, "review", 0) })

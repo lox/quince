@@ -77,6 +77,7 @@ func NewAmpVerifier(ctx context.Context, baseURL string) (*AmpVerifier, error) {
 
 // RegisterSource keeps exchanged orb tokens separate from MCP credentials.
 func (v *AmpVerifier) RegisterSource(mux *http.ServeMux, serve func(http.ResponseWriter, *http.Request, string, string)) {
+	mux.HandleFunc("GET /review-source.py", reviews.ServeSourceClient)
 	mux.HandleFunc("GET /review-source/{job}", v.sourceHandler(serve))
 }
 

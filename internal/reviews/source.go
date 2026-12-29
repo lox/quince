@@ -3,6 +3,7 @@ package reviews
 import (
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -38,6 +39,7 @@ var errReviewSource = errors.New("reviewer could not retrieve or verify the sour
 func (a httpAmp) verifySource(ctx context.Context, text, actor, thread string) error {
 	var r struct {
 		SourceError int
+		Stage       string
 	}
 	if json.Unmarshal([]byte(reviewJSON(text)), &r) != nil {
 		return fmt.Errorf("%w: invalid reviewer response", errReviewSource)
@@ -45,8 +47,6 @@ func (a httpAmp) verifySource(ctx context.Context, text, actor, thread string) e
 	switch r.SourceError {
 	case 413:
 		return fmt.Errorf("%w: Git pack exceeds %d MiB (HTTP 413)", errReviewSource, packLimit>>20)
-	case 401, 403, 404, 429, 500, 502, 503, 504:
-		return fmt.Errorf("%w: HTTP %d", errReviewSource, r.SourceError)
 	case 0:
 		user, err := a.store.LoadToken(ctx, sourceKey(a.attempt, thread))
 		if err != nil {
@@ -56,18 +56,40 @@ func (a httpAmp) verifySource(ctx context.Context, text, actor, thread string) e
 			return fmt.Errorf("%w: no complete source delivery for this thread", errReviewSource)
 		}
 		return nil
+	case -1:
+		switch r.Stage {
+		case "bootstrap", "token", "download", "checksum", "init", "index-pack", "checkout", "verify":
+			return fmt.Errorf("%w: %s", errReviewSource, r.Stage)
+		}
 	default:
-		return errReviewSource
+		if r.SourceError >= 300 && r.SourceError <= 599 {
+			return fmt.Errorf("%w: HTTP %d", errReviewSource, r.SourceError)
+		}
 	}
+	return errReviewSource
+}
+
+//go:embed source.py
+var sourceClient []byte
+
+// ServeSourceClient serves only the public bootstrap, never a pack or credential.
+func ServeSourceClient(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(sourceClient)
 }
 
 func sourcePrompt(j Job, audience string) string {
 	// Only the frozen comparison endpoints are available, not earlier reviews.
 	j.Previous = nil
-	return fmt.Sprintf(`Review %s. First retrieve the frozen Git pack from %s/%s. Use a single Python process to capture amp orb id-token --audience %s --ttl-seconds 60 and GET that URL without redirects. Set both headers on every request: Authorization: Bearer <token> and User-Agent: Quince-Reviewer/1.0 (+https://quince.sh). Never log, save or pass the token in arguments. Quince may still be recording your thread. On HTTP 403, 5xx or connection failure retry up to three times, waiting 10 seconds and minting a fresh token each time. Never contact GitHub or use other credentials.
-Verify the pack SHA256 against X-Quince-SHA256. In a fresh git init with hooks disabled write %s and %s (one SHA per line) to .git/shallow, import with git index-pack --stdin, check out the second SHA detached and verify HEAD. Use git diff %s %s (GitHub's merge base and the exact PR head). Do not add remotes or initialise submodules.
-If retrieval or verification fails, stop and return only {"sourceError":403}, replacing 403 with the actual HTTP error status or -1 for a non-HTTP failure. Do not retry HTTP 413. Only after verification succeeds, follow the review instructions and output format below.
-`, j.String(), audience, j.ID, audience, j.MergeBase, j.HeadSHA, j.MergeBase, j.HeadSHA) + instructions(j)
+	return fmt.Sprintf(`Review %s. Run this exact shell block first. It verifies the Quince client before it retrieves the frozen comparison. Allow up to 12 minutes for retries.
+`+"```sh\n"+`client=$(mktemp) &&
+trap 'rm -f "$client"' EXIT &&
+curl -qfs --retry 3 --max-time 30 -H 'User-Agent: Quince-Reviewer/1.0 (+https://quince.sh)' '%s.py' -o "$client" &&
+echo "%x  $client" | sha256sum --check --status &&
+python3 -I "$client" %s/%s %s %s || echo '{"sourceError":-1,"stage":"bootstrap"}'
+`+"```\n"+`If it prints JSON, stop and return just that JSON unchanged. Never contact GitHub, add remotes, initialise submodules or fetch credentials yourself. On success, use the printed directory and git diff %s %s (merge base and exact head) for the review below.
+`, j.String(), audience, sha256.Sum256(sourceClient), audience, j.ID, j.MergeBase, j.HeadSHA, j.MergeBase, j.HeadSHA) + instructions(j)
 }
 
 // Reconstruct the grant from the durable launch checkpoint, never a title,
