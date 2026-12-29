@@ -134,7 +134,7 @@ func TestReviewPack(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /review-source.py", ServeSourceClient)
+	mux.HandleFunc("GET /review-source-v1.py", ServeSourceClientV1)
 	mux.HandleFunc("GET /review-source/{job}", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fixture" || r.UserAgent() != "Quince-Reviewer/1.0 (+https://quince.sh)" {
 			t.Error("wrong source credentials or client identity")

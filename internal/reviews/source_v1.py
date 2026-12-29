@@ -47,12 +47,17 @@ def download(url):
                 if attempt < 3 and (response.status == 403 or response.status >= 500):
                     continue
                 fail("download", response.status)
+            close_delimited = response.length is None and not response.chunked
             data = response.read(PACK_LIMIT + 1)
             if len(data) > PACK_LIMIT:
                 fail("download", 413)
             if response.length:
                 raise http.client.IncompleteRead(data)
-            if hashlib.sha256(data).hexdigest() != response.getheader("X-Quince-SHA256"):
+            digest = response.getheader("X-Quince-SHA256")
+            if hashlib.sha256(data).hexdigest() != digest:
+                # Without framing, a broken connection looks like a clean EOF.
+                if close_delimited and digest and attempt < 3:
+                    continue
                 fail("checksum")
             return data
         except (OSError, http.client.HTTPException):

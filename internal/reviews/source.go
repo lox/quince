@@ -69,14 +69,17 @@ func (a httpAmp) verifySource(ctx context.Context, text, actor, thread string) e
 	return errReviewSource
 }
 
-//go:embed source.py
-var sourceClient []byte
+// Released URLs are immutable. Add a new version alongside this one when
+// changing the client: queued threads still carry the old digest.
+//
+//go:embed source_v1.py
+var sourceClientV1 []byte
 
-// ServeSourceClient serves only the public bootstrap, never a pack or credential.
-func ServeSourceClient(w http.ResponseWriter, _ *http.Request) {
+// ServeSourceClientV1 serves only the public bootstrap, never a pack or credential.
+func ServeSourceClientV1(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Write(sourceClient)
+	w.Write(sourceClientV1)
 }
 
 func sourcePrompt(j Job, audience string) string {
@@ -85,11 +88,11 @@ func sourcePrompt(j Job, audience string) string {
 	return fmt.Sprintf(`Review %s. Run this exact shell block first. It verifies the Quince client before it retrieves the frozen comparison. Allow up to 12 minutes for retries.
 `+"```sh\n"+`client=$(mktemp) &&
 trap 'rm -f "$client"' EXIT &&
-curl -qfs --retry 3 --max-time 30 -H 'User-Agent: Quince-Reviewer/1.0 (+https://quince.sh)' '%s.py' -o "$client" &&
-echo "%x  $client" | sha256sum --check --status &&
+curl -qfs --retry 3 --max-time 30 -H 'User-Agent: Quince-Reviewer/1.0 (+https://quince.sh)' '%s-v1.py' -o "$client" &&
+python3 -I -c 'import hashlib,sys; sys.exit(hashlib.sha256(sys.stdin.buffer.read()).hexdigest() != "%x")' < "$client" &&
 python3 -I "$client" %s/%s %s %s || echo '{"sourceError":-1,"stage":"bootstrap"}'
 `+"```\n"+`If it prints JSON, stop and return just that JSON unchanged. Never contact GitHub, add remotes, initialise submodules or fetch credentials yourself. On success, use the printed directory and git diff %s %s (merge base and exact head) for the review below.
-`, j.String(), audience, sha256.Sum256(sourceClient), audience, j.ID, j.MergeBase, j.HeadSHA, j.MergeBase, j.HeadSHA) + instructions(j)
+`, j.String(), audience, sha256.Sum256(sourceClientV1), audience, j.ID, j.MergeBase, j.HeadSHA, j.MergeBase, j.HeadSHA) + instructions(j)
 }
 
 // Reconstruct the grant from the durable launch checkpoint, never a title,
