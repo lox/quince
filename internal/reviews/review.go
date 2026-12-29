@@ -140,6 +140,7 @@ func (s *Service) prepare(ctx context.Context, a App, j *Job) (outcome, map[stri
 		}
 		// Recovery must check the pin we dispatched, even across upgrades.
 		j.PrimaryPin = new(projectlessModels[ReviewMode])
+		j.MCPSource = true
 	} else if err := s.amp.Project(ctx, a.AmpKey, j.Project); err != nil {
 		// Retry the read once before dispatch. A launch into a missing project
 		// looks like a lost thread and would pause the whole account.

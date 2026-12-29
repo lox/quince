@@ -1,6 +1,6 @@
 # Reviewing changes with Quince
 
-[Connect GitHub and Amp](https://quince.sh/setup/), then enable reviews in **Repositories**. Saving a token alone starts no reviews. Once you confirm billing, eligible open pull requests updated in the last seven days can spend credits immediately.
+[Connect GitHub and Amp](https://quince.sh/setup/), check that the service account inherits the [Quince workspace MCP server](reviews.md#projectless-reviews) with Amp Workload Identity, then enable reviews in **Repositories**. Saving a token alone starts no reviews. Once you confirm billing, eligible open pull requests updated in the last seven days can spend credits immediately.
 
 ## Can I push straight to main?
 

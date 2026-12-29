@@ -209,7 +209,7 @@ func serveAccounts(ctx context.Context, group *errgroup.Group, c accountConfig, 
 	if err != nil {
 		return err
 	}
-	mux.HandleFunc("/mcp", registry.workload)
+	mux.Handle("/mcp", registry.workload(verifier))
 	if err := release.Register(mux, service, os.Getenv("QUINCE_RELEASE_REPOSITORY_ID"), os.Getenv("QUINCE_RELEASE_TOKEN_SHA256"), registry.installationOwner); err != nil {
 		return err
 	}

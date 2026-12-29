@@ -683,7 +683,7 @@ func TestShadowRisk(t *testing.T) {
 			amp := &fakeAmp{execute: func(_ context.Context, _ string, j Job, onThread func(string) error) (string, error) {
 				baseline := j
 				baseline.Contributor, baseline.ShadowRisk = nil, nil
-				if prompt(j) != prompt(baseline) || sourcePrompt(j, "https://example.org") != sourcePrompt(baseline, "https://example.org") {
+				if prompt(j) != prompt(baseline) || sourcePrompt(j) != sourcePrompt(baseline) {
 					t.Error("shadow metadata changed the production prompt")
 				}
 				return `{"summary":"Clean","findings":[]}`, onThread(testThread)

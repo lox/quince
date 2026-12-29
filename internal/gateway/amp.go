@@ -96,12 +96,16 @@ func (v *AmpVerifier) sourceHandler(serve func(http.ResponseWriter, *http.Reques
 			w.WriteHeader(401)
 			return
 		}
-		if !strings.HasPrefix(c.UserID, "user_sa_") || c.WorkspaceID == "" || c.ProjectID != "" || !reviews.ValidThreadID(c.ThreadID) || c.ThreadVisibility != "private" || c.ThreadMultiplayer == nil || *c.ThreadMultiplayer || c.ThreadNonOwnerCanInfluence == nil || *c.ThreadNonOwnerCanInfluence {
+		if !c.privateReviewer() {
 			w.WriteHeader(403)
 			return
 		}
 		serve(w, r, c.UserID, c.ThreadID)
 	}
+}
+
+func (c ampIdentity) privateReviewer() bool {
+	return strings.HasPrefix(c.UserID, "user_sa_") && c.WorkspaceID != "" && c.ProjectID == "" && reviews.ValidThreadID(c.ThreadID) && c.ThreadVisibility == "private" && c.ThreadMultiplayer != nil && !*c.ThreadMultiplayer && c.ThreadNonOwnerCanInfluence != nil && !*c.ThreadNonOwnerCanInfluence
 }
 
 // CanonicalOrigin returns the HTTPS origin used for Amp audiences and account routing.

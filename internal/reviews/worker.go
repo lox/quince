@@ -92,7 +92,18 @@ func (s *Service) Run(ctx context.Context) error {
 		}
 		return nil
 	})
-	return group.Wait()
+	err := group.Wait()
+	// Recovered slots have no local review goroutine to clean up on shutdown.
+	s.mu.Lock()
+	var sources []*reviewSource
+	for _, active := range s.active {
+		sources = append(sources, active.source)
+	}
+	s.mu.Unlock()
+	for _, source := range sources {
+		source.close()
+	}
+	return err
 }
 
 // Step runs one complete review synchronously: the integration-test entry point.
@@ -180,9 +191,11 @@ func (s *Service) claim(ctx context.Context) (run func() error, err error) {
 		release()
 		return nil, err
 	}
-	s.active[j.ID] = activeReview{pull: j.pullKey(), cancel: explicit}
+	source := &reviewSource{}
+	s.active[j.ID] = activeReview{pull: j.pullKey(), cancel: explicit, source: source}
 	return func() error {
 		defer s.slots.Release(1)
+		defer source.close()
 		defer func() { release(); s.mu.Lock(); delete(s.active, j.ID); s.mu.Unlock() }()
 		if err := s.review(jobCtx, a, &j, &stop); err != nil {
 			return err

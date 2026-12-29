@@ -165,8 +165,8 @@ var page = template.Must(template.New("onboarding").Parse(`<!doctype html>
 <p>A workspace admin can create a dedicated service account for Quince.</p>
 <ol class="amp-steps">
 <li>Open <a href="https://ampcode.com/workspace/service-accounts" target="_blank" rel="noreferrer">Amp Service Accounts ↗</a> and create an account.
-<dl><div><dt>Name</dt><dd>Quince</dd></div><div><dt>Members Can Drive Threads</dt><dd>Off</dd></div><div><dt>GitHub, integrations and secrets</dt><dd>None</dd></div><div><dt>Model</dt><dd>Default</dd></div></dl>
-<small>Quince supplies the code from GitHub. No Amp project needed.</small></li>
+<dl><div><dt>Name</dt><dd>Quince</dd></div><div><dt>Members Can Drive Threads</dt><dd>Off</dd></div><div><dt>GitHub and secrets</dt><dd>None</dd></div><div><dt>Model</dt><dd>Default</dd></div></dl></li>
+<li>For projectless reviews, check that the account inherits Quince from workspace MCP servers. If missing, add this site’s <code>/mcp</code> URL with <strong>Amp Workload Identity</strong>. Leave unrelated integrations off.</li>
 <li>Choose <strong>⋮ → Create Access Token</strong>. Allow only thread creation, metadata read and write, and contents read.
 <details {{if .Error}}open{{end}}><summary>Show the four permissions</summary>
 <ul><li><code>amp.api:threads:write</code></li><li><code>amp.api:threads.meta:read</code></li><li><code>amp.api:threads.meta:write</code></li><li><code>amp.api:threads.contents:read</code></li></ul>

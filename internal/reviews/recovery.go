@@ -40,7 +40,7 @@ func (s *Service) resumeReviews(ctx context.Context) error {
 			s.slots.Release(n)
 			return err
 		}
-		s.active[j.ID] = activeReview{pull: j.pullKey(), remote: n}
+		s.active[j.ID] = activeReview{pull: j.pullKey(), remote: n, source: &reviewSource{}}
 	}
 	return nil
 }
@@ -113,11 +113,15 @@ func (s *Service) pollRemote(ctx context.Context) error {
 				return err
 			}
 		}
-		if r, ok := s.active[id]; ok {
+		r, ok := s.active[id]
+		if ok {
 			delete(s.active, id)
-			s.slots.Release(r.remote)
 		}
 		s.mu.Unlock()
+		if ok {
+			r.source.close()
+			s.slots.Release(r.remote)
+		}
 	}
 	return nil
 }
