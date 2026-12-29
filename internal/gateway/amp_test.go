@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
@@ -147,6 +148,52 @@ func TestAmpIdentity(t *testing.T) {
 	if len(names) != 4 || !names["list_reviews"] || !names["get_review"] || !names["local_review_policy"] || !names["record_local_review"] {
 		t.Fatalf("unexpected tools %v", names)
 	}
+	t.Run("projectless reviewer", func(t *testing.T) {
+		v := AmpVerifier{verifier: verifier}
+		reviewer := httptest.NewServer(v.ReviewerMCP(func(_ context.Context, user, id string, req reviews.SourceRequest) (reviews.SourcePage, error) {
+			if user != "user_sa_reviewer" || id != thread || req.Tool != "get_review_diff" {
+				t.Error("unexpected source request")
+			}
+			return reviews.SourcePage{Text: "diff", Next: "ack"}, nil
+		}))
+		defer reviewer.Close()
+		identity := func(c map[string]any) {
+			delete(c, "project_id")
+			c["user_id"] = "user_sa_reviewer"
+			c["sub"] = "workspace:workspace-123:user:user_sa_reviewer:thread:" + thread
+		}
+		for claim, value := range map[string]any{"project_id": "other", "thread_visibility": "public_unlisted", "thread_non_owner_can_influence": true, "thread_multiplayer": true, "workspace_id": nil, "token_use": "exchanged", "aud": g.cfg.BaseURL + "/review-source"} {
+			r := httptest.NewRequest("POST", "/mcp", nil)
+			r.Header.Set("Authorization", "Bearer "+mint(func(c map[string]any) { identity(c); c[claim] = value }))
+			w := httptest.NewRecorder()
+			reviewer.Config.Handler.ServeHTTP(w, r)
+			if w.Code != 401 {
+				t.Errorf("%s: got %d", claim, w.Code)
+			}
+		}
+		session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: reviewer.URL, HTTPClient: &http.Client{Transport: bearer{mint(identity)}}, MaxRetries: -1, DisableStandaloneSSE: true}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer session.Close()
+		list, err := session.ListTools(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := map[string]bool{}
+		for _, tool := range list.Tools {
+			names[tool.Name] = tool.Annotations != nil && tool.Annotations.ReadOnlyHint
+		}
+		if len(names) != 3 || !names["get_review_diff"] || !names["list_review_files"] || !names["read_review_file"] {
+			t.Fatal(names)
+		}
+		if result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_review_diff", Arguments: map[string]string{"repository": "other"}}); err == nil && !result.IsError {
+			t.Fatal("accepted repository selector")
+		}
+		if result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_review_diff"}); err != nil || result.IsError || !strings.Contains(result.Content[0].(*mcp.TextContent).Text, `"next":"ack"`) {
+			t.Fatal(result, err)
+		}
+	})
 	t.Run("GitHub signup local reviews", func(t *testing.T) {
 		ctx := t.Context()
 		primary, st, in := workspaceFixture(t, &reviews.GitHub{})

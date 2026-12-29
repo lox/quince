@@ -10,6 +10,7 @@ import (
 
 	"ampcode.com/lox/quince/internal/browserauth"
 	"ampcode.com/lox/quince/internal/gateway"
+	"ampcode.com/lox/quince/internal/reviews"
 )
 
 func (r *accountRegistry) browser(w http.ResponseWriter, req *http.Request) {
@@ -36,25 +37,37 @@ func (r *accountRegistry) source(w http.ResponseWriter, req *http.Request, user,
 	s.ServeSource(w, req, user, thread)
 }
 
-func (r *accountRegistry) workload(w http.ResponseWriter, req *http.Request) {
-	// The unverified hint selects a runtime, never grants access. Its Amp
-	// middleware verifies signature, audience, expiry, token use and exact user.
-	raw, _ := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")
-	var hint struct {
-		UserID string `json:"user_id"`
-	}
-	parts := strings.Split(raw, ".")
-	if len(raw) <= 16384 && len(parts) == 3 {
-		if payload, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {
-			_ = json.Unmarshal(payload, &hint)
+func (r *accountRegistry) readSource(ctx context.Context, user, thread string, req reviews.SourceRequest) (reviews.SourcePage, error) {
+	for _, account := range r.accounts() {
+		s := account.gateway.Reviews
+		if id := s.SourceReview(ctx, thread); id != "" {
+			return s.ReadSource(ctx, id, user, thread, req)
 		}
 	}
-	if a := r.lookup(hint.UserID); a != nil && a.mcp != "" && !a.gateway.Reviews.Deleted() {
-		a.handler.ServeHTTP(w, req)
-		return
-	}
-	w.Header().Set("WWW-Authenticate", "Bearer")
-	http.Error(w, "unauthorized", 401)
+	return reviews.SourcePage{}, reviews.ErrSourceDenied
+}
+
+func (r *accountRegistry) workload(verifier *gateway.AmpVerifier) http.Handler {
+	reviewer := verifier.ReviewerMCP(r.readSource)
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		// The unverified hint selects a runtime, never grants access. Its Amp
+		// middleware verifies signature, audience, expiry, token use and exact user.
+		raw, _ := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")
+		var hint struct {
+			UserID string `json:"user_id"`
+		}
+		parts := strings.Split(raw, ".")
+		if len(raw) <= 16384 && len(parts) == 3 {
+			if payload, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {
+				_ = json.Unmarshal(payload, &hint)
+			}
+		}
+		if a := r.lookup(hint.UserID); a != nil && a.mcp != "" && !a.gateway.Reviews.Deleted() {
+			a.handler.ServeHTTP(w, req)
+			return
+		}
+		reviewer.ServeHTTP(w, req)
+	})
 }
 
 func accountHost(origin string) (string, error) {

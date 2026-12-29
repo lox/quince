@@ -272,7 +272,7 @@ func TestTrunkReview(t *testing.T) {
 	f.pulls["lox/repo"] = p
 	f.mu.Unlock()
 	amp.execute = func(_ context.Context, _ string, j Job, onThread func(string) error) (string, error) {
-		if strings.Contains(prompt(j), p.Title) || strings.Contains(sourcePrompt(j, "https://example.org"), p.Title) || j.Previous != nil {
+		if strings.Contains(prompt(j), p.Title) || strings.Contains(sourcePrompt(j), p.Title) || j.Previous != nil {
 			t.Error("PR metadata in snapshot review")
 		}
 		return `{"summary":"Clean","findings":[]}`, onThread(testThread)

@@ -125,7 +125,7 @@ func (a httpAmp) Execute(ctx context.Context, key, mode string, j Job, onThread 
 		return "", errors.New("unknown projectless reviewer mode")
 	}
 	body := map[string]any{
-		"message": sourcePrompt(j, a.sourceURL), "title": launchTitle(j, mode),
+		"message": sourcePrompt(j), "title": launchTitle(j, mode),
 		"visibility": "private", "orbProvider": "builtin",
 		"model": pin.Model, "reasoningEffort": pin.ReasoningEffort,
 	}

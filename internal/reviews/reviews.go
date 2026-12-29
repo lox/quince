@@ -123,6 +123,7 @@ type Job struct {
 	Evidence, ResultDigest, ReusedFrom    string         `json:",omitempty"`
 	PolicyDigest, SourceDigest, Submitter string         `json:",omitempty"`
 	PrimaryPin                            *reviewerPin   `json:",omitempty"` // Absent on pre-pin projectless launches.
+	MCPSource                             bool           `json:",omitempty"` // Older threads still carry the pinned pack client.
 	Attestation                           *dsse.Envelope `json:",omitempty"`
 	LocalThread                           string         `json:",omitempty"`
 	NoChange                              bool           `json:",omitempty"`
@@ -405,6 +406,7 @@ type Service struct {
 type activeReview struct {
 	pull   string
 	cancel context.CancelFunc
+	source *reviewSource
 	// Remote reviewers still running after a restart, polled by Maintain.
 	remote int64
 }
@@ -701,6 +703,7 @@ func (s *Service) rerun(ctx context.Context, id, delivery string, ack bool, chec
 	j.Evidence, j.LocalThread = "", ""
 	j.Attestation, j.SourceDigest, j.PolicyDigest, j.Submitter = nil, "", "", ""
 	j.PrimaryPin = nil
+	j.MCPSource = false
 	return s.enqueue(ctx, a, j)
 }
 

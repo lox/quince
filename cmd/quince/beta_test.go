@@ -25,11 +25,12 @@ import (
 	"ampcode.com/lox/quince/internal/gateway"
 	"ampcode.com/lox/quince/internal/reviews"
 	"ampcode.com/lox/quince/internal/store"
+	"github.com/go-jose/go-jose/v4"
 	"golang.org/x/sync/semaphore"
 )
 
 // Exercise real OAuth callbacks, SQLite ledgers, workspace forms, worker steps,
-// source packs and publication. No outbound requests or Amp CLI are involved.
+// MCP source reads and publication. No outbound requests or Amp CLI are involved.
 func TestBetaCustomers(t *testing.T) {
 	ctx := t.Context()
 	must := func(err error) {
@@ -53,12 +54,12 @@ func TestBetaCustomers(t *testing.T) {
 	t.Setenv("QUINCE_SESSION_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	cfg := accountConfig{Config: gateway.Config{Database: filepath.Join(t.TempDir(), "primary.db"), BaseURL: origin, AmpUserID: "user_original"}, EncryptionKey: base64.StdEncoding.EncodeToString(make([]byte, 32))}
 	type customer struct {
-		name                    string
-		id                      int
-		base, head, thread, job string
-		launches, published     int
-		cookies                 []*http.Cookie
-		service                 *reviews.Service
+		name                string
+		id                  int
+		base, head, thread  string
+		launches, published int
+		cookies             []*http.Cookie
+		service             *reviews.Service
 	}
 	alice, bob := &customer{name: "alice", id: 13}, &customer{name: "bob", id: 14}
 	customers := []*customer{alice, bob}
@@ -92,6 +93,35 @@ func TestBetaCustomers(t *testing.T) {
 	}
 	var reg *accountRegistry
 	var mux *http.ServeMux
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithHeader("kid", "test"))
+	must(err)
+	call := func(user, thread, name string, args map[string]string, denied bool) reviews.SourcePage {
+		t.Helper()
+		claims, err := json.Marshal(map[string]any{"iss": "https://ampcode.com/api/workload-identity", "aud": origin, "sub": "workspace:test:user:" + user + ":thread:" + thread, "user_id": user, "workspace_id": "test", "thread_id": thread, "thread_visibility": "private", "thread_multiplayer": false, "thread_non_owner_can_influence": false, "token_use": "mcp", "iat": time.Now().Unix(), "exp": time.Now().Add(5 * time.Minute).Unix()})
+		must(err)
+		signed, err := signer.Sign(claims)
+		must(err)
+		raw, err := signed.CompactSerialize()
+		must(err)
+		data, err := json.Marshal(args)
+		must(err)
+		req := httptest.NewRequest("POST", origin+"/mcp", strings.NewReader(fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, name, data)))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Authorization", "Bearer "+raw)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		var response struct {
+			Result *struct {
+				IsError           bool
+				StructuredContent reviews.SourcePage
+			}
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil || response.Result == nil || response.Result.IsError != denied {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+		return response.Result.StructuredContent
+	}
 	shared := false
 	old := http.DefaultTransport
 	defer func() { http.DefaultTransport = old }()
@@ -104,6 +134,14 @@ func TestBetaCustomers(t *testing.T) {
 		}
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		path := r.URL.Path
+		if path == "/api/workload-identity/.well-known/openid-configuration" {
+			return reply(`{"issuer":"https://ampcode.com/api/workload-identity","jwks_uri":"https://ampcode.com/api/workload-identity/jwks.json"}`)
+		}
+		if path == "/api/workload-identity/jwks.json" {
+			data, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "test", Algorithm: "RS256", Use: "sig"}}})
+			must(err)
+			return reply("%s", data)
+		}
 		if r.Host == "github.com" && path == "/login/oauth/access_token" {
 			return reply(`{"access_token":%q,"token_type":"bearer"}`, r.FormValue("code"))
 		}
@@ -181,26 +219,29 @@ func TestBetaCustomers(t *testing.T) {
 					return reply(`{}`)
 				}
 				c.thread = fmt.Sprintf("T-00000000-0000-0000-0000-%010d%02d", c.id, c.launches)
-				c.job = strings.Fields(strings.SplitN(body["message"], origin+"/review-source/", 2)[1])[0]
-				c.job = strings.TrimSuffix(c.job, ".")
+				if !strings.Contains(body["message"], "get_review_diff") {
+					t.Fatal("missing MCP source instructions")
+				}
 				w.WriteHeader(201)
 				return reply(`{"thread":{"id":%q}}`, c.thread)
 			case path == "/api/v2/threads/"+c.thread+"/metadata":
 				return reply(`{"id":%q,"creatorUserID":"user_sa_%s","agentState":{"state":"idle"}}`, c.thread, c.name)
 			case path == "/api/v2/threads/"+c.thread+"/messages":
-				source := func(user string) *httptest.ResponseRecorder {
-					req := httptest.NewRequest("GET", origin+"/review-source/"+c.job, nil)
-					req.SetPathValue("job", c.job)
-					out := httptest.NewRecorder()
-					reg.source(out, req, user, c.thread)
-					return out
+				user := "user_sa_" + c.name
+				call("user_sa_other", c.thread, "get_review_diff", map[string]string{}, true)
+				page := call(user, c.thread, "get_review_diff", map[string]string{}, false)
+				if page.Done || page.Next == "" || !strings.Contains(page.Text, "\n+"+c.name+"\n") {
+					t.Fatal("wrong diff", page)
 				}
-				if source("user_sa_other").Code != 403 {
-					t.Fatal("accepted wrong source actor")
+				if got := call(user, c.thread, "list_review_files", map[string]string{"side": "head"}, false); got.Text != "value\n" {
+					t.Fatal(got)
 				}
-				pack := source("user_sa_" + c.name)
-				if pack.Code != 200 || !strings.HasPrefix(pack.Body.String(), "PACK") {
-					t.Fatalf("%s pack %d", c.name, pack.Code)
+				if got := call(user, c.thread, "read_review_file", map[string]string{"side": "head", "path": "value"}, false); got.Text != c.name {
+					t.Fatal(got)
+				}
+				call("user_sa_other", c.thread, "get_review_diff", map[string]string{"cursor": page.Next}, true)
+				if !call(user, c.thread, "get_review_diff", map[string]string{"cursor": page.Next}, false).Done {
+					t.Fatal("missing diff receipt")
 				}
 				answer := fmt.Sprintf(`{"summary":"Reviewed by %s","findings":[]}`, c.name)
 				return reply(`{"messages":[{"role":"user","content":[{"type":"text"}]},{"role":"assistant","usage":{"model":"gpt-6.2-sol","reasoningEffort":"medium"},"content":[{"type":"text","text":%q}]}]}`, answer)
@@ -214,10 +255,13 @@ func TestBetaCustomers(t *testing.T) {
 	closeAll := func() { must(reg.primary.store.Close()) }
 	ready := 0
 	start := func() {
-		reg, err = loadAccounts(ctx, cfg, "quince.sh", &gateway.AmpVerifier{})
+		verifier, e := gateway.NewAmpVerifier(ctx, origin)
+		must(e)
+		reg, err = loadAccounts(ctx, cfg, "quince.sh", verifier)
 		must(err)
 		reg.start = func(a *accountRuntime) { a.gateway.Reviews.StartWhenConnected(func() { ready++ }) } // Step deterministically below.
 		mux = http.NewServeMux()
+		mux.Handle("/mcp", reg.workload(verifier))
 		auth, err := registerBrowser(mux, cfg.Config, reg, http.DefaultClient)
 		must(err)
 		auth.RegisterSite(mux, http.HandlerFunc(reg.browser))
@@ -344,6 +388,9 @@ func TestBetaCustomers(t *testing.T) {
 		t.Helper()
 		deliver(c, n, 202)
 		must(c.service.Step(ctx))
+		if status == "succeeded" {
+			call("user_sa_"+c.name, c.thread, "get_review_diff", map[string]string{}, true)
+		}
 		jobs, err := c.service.History(ctx, reviews.HistoryFilter{Number: n})
 		must(err)
 		if len(jobs) != 1 || jobs[0].Status != status || jobs[0].ExecutionCredential != c.name {
