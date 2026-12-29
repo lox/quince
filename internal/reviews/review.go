@@ -138,6 +138,8 @@ func (s *Service) prepare(ctx context.Context, a App, j *Job) (outcome, map[stri
 		if _, err := s.scoped.actor(ctx, a.AmpKey); err != nil {
 			return failed(gh, "Could not verify the scoped Amp service account. Check its token and four thread permissions."), nil
 		}
+		// Recovery must check the pin we dispatched, even across upgrades.
+		j.PrimaryPin = new(projectlessModels[ReviewMode])
 	} else if err := s.amp.Project(ctx, a.AmpKey, j.Project); err != nil {
 		// Retry the read once before dispatch. A launch into a missing project
 		// looks like a lost thread and would pause the whole account.
@@ -366,14 +368,15 @@ func (r *reviewRun) onThread(second bool) func(string) error {
 	}
 }
 
-// onUsage adds what the CLI stream reported; finish saves it with the outcome.
+// onUsage adds what Amp reported; finish saves it with the outcome.
 func (r *reviewRun) onUsage(id string, u StreamUsage) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := range r.j.Threads {
 		if t := &r.j.Threads[i]; t.ID == id {
-			if t.Stream == nil {
-				t.Stream = &StreamUsage{}
+			if t.Stream == nil || u.Model != "" || u.ModelMismatch {
+				t.Stream = &u
+				return
 			}
 			t.Stream.InputTokens += u.InputTokens
 			t.Stream.OutputTokens += u.OutputTokens

@@ -203,7 +203,7 @@ func TestBetaCustomers(t *testing.T) {
 					t.Fatalf("%s pack %d", c.name, pack.Code)
 				}
 				answer := fmt.Sprintf(`{"summary":"Reviewed by %s","findings":[]}`, c.name)
-				return reply(`{"messages":[{"role":"user","content":[{"type":"text"}]},{"role":"assistant","content":[{"type":"text","text":%q}]}]}`, answer)
+				return reply(`{"messages":[{"role":"user","content":[{"type":"text"}]},{"role":"assistant","usage":{"model":"gpt-6.2-sol","reasoningEffort":"medium"},"content":[{"type":"text","text":%q}]}]}`, answer)
 			case r.Method == "PATCH" && strings.HasSuffix(path, c.thread):
 				w.WriteHeader(204)
 				return w.Result(), nil

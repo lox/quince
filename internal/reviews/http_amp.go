@@ -22,16 +22,18 @@ func (s *Service) executor(key string, j Job) runner {
 	if scopedToken(key) {
 		a := s.scoped
 		a.store, a.attempt = s.store, j.sourceAttempt()
+		a.primaryPin = j.PrimaryPin
 		return a
 	}
 	return s.amp
 }
 
 type httpAmp struct {
-	transport http.RoundTripper
-	sourceURL string
-	store     *store.Store
-	attempt   string
+	transport  http.RoundTripper
+	sourceURL  string
+	store      *store.Store
+	attempt    string
+	primaryPin *reviewerPin
 }
 
 func scopedToken(key string) bool { return strings.HasPrefix(key, "amp_pat_") }
@@ -39,7 +41,7 @@ func scopedToken(key string) bool { return strings.HasPrefix(key, "amp_pat_") }
 // Projectless cannot collide with a namespace/project or a retired pilot UUID.
 const Projectless = "Projectless"
 
-var errScopedUsage = errors.New("Usage unavailable with a scoped Amp token")
+var errScopedUsage = errors.New("Charges unavailable with a scoped Amp token")
 
 func (a httpAmp) request(ctx context.Context, key, method, path string, body any, want int, out any) error {
 	var data []byte
@@ -103,13 +105,29 @@ func (a httpAmp) actor(ctx context.Context, key string) (string, error) {
 	return actor.ID, nil
 }
 
-func (a httpAmp) Execute(ctx context.Context, key, mode string, j Job, onThread func(string) error, _ func(string, StreamUsage)) (string, error) {
+type reviewerPin struct{ Model, ReasoningEffort string }
+
+// Keep these in sync with docs/reviews/pinned-models.js. HTTP threads do not
+// load the mapped-project plugin that defines the CLI modes.
+var projectlessModels = map[string]reviewerPin{
+	ReviewMode:     {localModel, "medium"},
+	EscalationMode: {"deepseek/deepseek-v4.1-flash", "high"},
+}
+
+var errReviewModel = errors.New("Amp did not confirm the requested reviewer model and reasoning effort")
+
+func (a httpAmp) Execute(ctx context.Context, key, mode string, j Job, onThread func(string) error, onUsage func(string, StreamUsage)) (string, error) {
 	if j.Visibility != "private" || j.Project != Projectless || !shaPattern.MatchString(j.MergeBase) {
 		return "", errors.New("projectless reviews require private visibility and a verified merge base")
+	}
+	pin, ok := projectlessModels[mode]
+	if !ok {
+		return "", errors.New("unknown projectless reviewer mode")
 	}
 	body := map[string]any{
 		"message": sourcePrompt(j, a.sourceURL), "title": launchTitle(j, mode),
 		"visibility": "private", "orbProvider": "builtin",
+		"model": pin.Model, "reasoningEffort": pin.ReasoningEffort,
 	}
 	var result struct{ Thread struct{ ID string } }
 	// Once dispatched, collect the ID even on cancellation so we can stop
@@ -144,7 +162,12 @@ func (a httpAmp) Execute(ctx context.Context, key, mode string, j Job, onThread 
 			if m.AgentState.State == "error" {
 				return "", errors.New("Amp stopped on an error without completing the review")
 			}
-			return a.answer(ctx, key, m)
+			var usage StreamUsage
+			text, err := a.answer(ctx, key, m, &pin, &usage)
+			if usage.Model != "" || usage.ModelMismatch {
+				onUsage(id, usage)
+			}
+			return text, err
 		}
 		if sleep(ctx, 10*time.Second) != nil {
 			return "", errAmbiguous
@@ -188,18 +211,24 @@ func (a httpAmp) Stopped(ctx context.Context, key, id string) (bool, error) {
 	return err == nil && m.stopped(), err
 }
 
-func (a httpAmp) Answer(ctx context.Context, key, id string) (string, error) {
-	m, err := a.metadata(ctx, key, id)
+func (a httpAmp) Answer(ctx context.Context, key string, thread *Thread) (string, error) {
+	m, err := a.metadata(ctx, key, thread.ID)
 	if err != nil || !m.stopped() {
 		return "", errAmbiguous
 	}
 	if m.AgentState.State == "error" {
 		return "", nil
 	}
-	return a.answer(ctx, key, m)
+	// Restart recovery only publishes the primary review.
+	var usage StreamUsage
+	text, err := a.answer(ctx, key, m, a.primaryPin, &usage)
+	if usage.Model != "" || usage.ModelMismatch {
+		thread.Stream = &usage
+	}
+	return text, err
 }
 
-func (a httpAmp) answer(ctx context.Context, key string, m threadMetadata) (string, error) {
+func (a httpAmp) answer(ctx context.Context, key string, m threadMetadata, pin *reviewerPin, usage *StreamUsage) (string, error) {
 	actor, err := a.actor(ctx, key)
 	if err != nil {
 		return "", errAmbiguous
@@ -216,6 +245,7 @@ func (a httpAmp) answer(ctx context.Context, key string, m threadMetadata) (stri
 			NextCursor string
 			Messages   []struct {
 				Role    string
+				Usage   StreamUsage
 				Content []struct{ Type, Text string }
 				State   *struct{ Type, StopReason string }
 			}
@@ -224,6 +254,15 @@ func (a httpAmp) answer(ctx context.Context, key string, m threadMetadata) (stri
 			return "", errAmbiguous
 		}
 		for _, msg := range page.Messages {
+			if msg.Role == "assistant" && pin != nil {
+				// Amp reports the provider's name, sometimes without its prefix.
+				_, bare, _ := strings.Cut(pin.Model, "/")
+				usage.Model, usage.ReasoningEffort = msg.Usage.Model, msg.Usage.ReasoningEffort
+				if (usage.Model != pin.Model && usage.Model != bare) || usage.ReasoningEffort != pin.ReasoningEffort {
+					usage.ModelMismatch = true
+					return "", errReviewModel
+				}
+			}
 			if msg.Role == "user" && slices.ContainsFunc(msg.Content, func(b struct{ Type, Text string }) bool { return b.Type == "text" || b.Type == "image" }) {
 				users++
 			}

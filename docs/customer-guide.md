@@ -50,7 +50,7 @@ When the review finishes, the **Quince** check on GitHub brings the findings and
 
 ## What can Amp read?
 
-New accounts use private Amp threads without an Amp project. Quince reads the repository on GitHub and sends the thread the source at the merge base and pull request head, including files outside the diff. Quince keeps its GitHub token on the server. Amp processes the source and pull request context in a standard orb using the service account’s default model.
+New accounts use private Amp threads without an Amp project. Quince reads the repository on GitHub and sends the thread the source at the merge base and pull request head, including files outside the diff. Quince keeps its GitHub token on the server. Amp processes the source and pull request context in a standard orb. Quince requests GPT-6.2 Sol at medium effort for the first review and DeepSeek V4.1 Flash at high effort for the second. Open **Review details** to see the model and effort Amp reported for each thread.
 
 **A standard orb is not a sandbox.** The agent can use integrations available to the service account. Use a dedicated account without unrelated integrations, secrets or GitHub access. Inspect external changes before approving them.
 

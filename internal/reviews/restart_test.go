@@ -284,7 +284,7 @@ type delayedAnswer struct {
 	deadline time.Time
 }
 
-func (a delayedAnswer) Answer(ctx context.Context, key, id string) (string, error) {
+func (a delayedAnswer) Answer(ctx context.Context, key string, thread *Thread) (string, error) {
 	time.Sleep(time.Until(a.deadline) + time.Millisecond)
-	return a.fakeAmp.Answer(ctx, key, id)
+	return a.fakeAmp.Answer(ctx, key, thread)
 }
